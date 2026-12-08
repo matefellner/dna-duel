@@ -23,6 +23,7 @@ function buildMap(seq) {
   var adj = {};
   var pIds = [];
   var baseIds = [];
+  var itemIds = [];
 
   // Right strand: complement reversed so Rj pairs with L(n-1-j)
   var rightSeq = complement(seq).split('').reverse().join('');
@@ -83,6 +84,8 @@ function buildMap(seq) {
     addEdge(pf + 'C3', pf + 'C4');
     addEdge(pf + 'C1', pf + 'B');
     addEdge(pf + 'C3', pf + 'O3');
+    itemIds.push(pf + 'OP1');
+    itemIds.push(pf + 'OP2');
 
     // Inter-nucleotide: P[i] bonded to O3[i-1]
     if (!isFirstL) addEdge(pf + 'P', 'L' + (i - 1) + '.O3');
@@ -131,6 +134,8 @@ function buildMap(seq) {
     addEdge(pf + 'C3', pf + 'C4');
     addEdge(pf + 'C1', pf + 'B');
     addEdge(pf + 'C3', pf + 'O3');
+    itemIds.push(pf + 'OP1');
+    itemIds.push(pf + 'OP2');
 
     // Inter-nucleotide: P[j] bonded to O3[j-1]
     if (!isFirstR) addEdge(pf + 'P', 'R' + (j - 1) + '.O3');
@@ -141,15 +146,16 @@ function buildMap(seq) {
     addEdge('L' + i + '.B', 'R' + (n - 1 - i) + '.B');
   }
 
-  // Four strand-end start positions
+  // v2: four phosphate start positions
+  var half = Math.floor(n / 2);
   var starts = [
-    'L0.OP3',
-    'L' + (n - 1) + '.O3',
-    'R0.OP3',
-    'R' + (n - 1) + '.O3'
+    'L0.P',
+    'L' + half + '.P',
+    'R0.P',
+    'R' + half + '.P'
   ];
 
-  return { nodes: nodes, adj: adj, starts: starts, baseIds: baseIds, pIds: pIds };
+  return { nodes: nodes, adj: adj, starts: starts, baseIds: baseIds, pIds: pIds, itemIds: itemIds };
 }
 
 // distances(map, fromId) — BFS distances from fromId to all reachable nodes
@@ -230,9 +236,9 @@ function shuffleArr(arr, rng) {
 }
 
 // newGame(seq, rng) -> State
-// State = { map, players, items, turn, actions, log, over }
-// Player = { id, name, isBot, node, hp, weapon, alive }
-// items = { [pId]: 'heal'|'weapon' }
+// State = { map, players, items, round, turn, actions, freeMoves, log, over }
+// Player = { id, name, isBot, node, hp, weapon, burst, alive }
+// items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed', readyAt: number } }
 function newGame(seq, rng) {
   var map = buildMap(seq);
 
@@ -247,27 +253,59 @@ function newGame(seq, rng) {
       node: startOrder[i],
       hp: 4,
       weapon: false,
+      burst: 0,
       alive: true
     });
   }
 
-  // 4 heal + 4 weapon shuffled over pIds
-  var itemTypes = ['heal', 'heal', 'heal', 'heal', 'weapon', 'weapon', 'weapon', 'weapon'];
+  // 4 heal + 4 weapon + 4 burst + 4 speed shuffled over itemIds (16 spots)
+  var itemTypes = ['heal','heal','heal','heal','weapon','weapon','weapon','weapon',
+                   'burst','burst','burst','burst','speed','speed','speed','speed'];
   shuffleArr(itemTypes, rng);
   var items = {};
-  for (var j = 0; j < map.pIds.length; j++) {
-    items[map.pIds[j]] = itemTypes[j];
+  for (var j = 0; j < map.itemIds.length; j++) {
+    items[map.itemIds[j]] = { type: itemTypes[j], readyAt: 1 };
   }
 
   return {
     map: map,
     players: players,
     items: items,
+    round: 1,
     turn: 0,
     actions: 0,
+    freeMoves: 0,
     log: [],
     over: null
   };
+}
+
+// itemAt(state, nodeId) -> type|null
+// Returns item type if the item exists and is available (round >= readyAt), else null.
+function itemAt(state, nodeId) {
+  var item = state.items[nodeId];
+  if (!item) return null;
+  return state.round >= item.readyAt ? item.type : null;
+}
+
+// itemCountdown(state, nodeId) -> number
+// Returns rounds left until item respawns (0 if ready or no item).
+function itemCountdown(state, nodeId) {
+  var item = state.items[nodeId];
+  if (!item) return 0;
+  var left = item.readyAt - state.round;
+  return left > 0 ? left : 0;
+}
+
+// canTake(state, pid, type) -> boolean
+// heal: hp < 4; weapon: !weapon; burst: burst < 3; speed: always true.
+function canTake(state, pid, type) {
+  var p = state.players[pid];
+  if (type === 'heal')   return p.hp < 4;
+  if (type === 'weapon') return !p.weapon;
+  if (type === 'burst')  return p.burst < 3;
+  if (type === 'speed')  return true;
+  return false;
 }
 
 // rollActions(state, rng) -> number — sets and returns state.actions = 1..6
@@ -286,17 +324,18 @@ function occupied(state, nodeId) {
 }
 
 // reachable(state, pid) -> {[nodeId]: cost}
-// Nodes with 0 < cost <= state.actions that are not occupied.
+// Nodes with 0 < cost <= actions+freeMoves that are not occupied.
 // Distances computed ignoring occupancy (pass-through allowed).
 function reachable(state, pid) {
   var player = state.players[pid];
   var dist = distances(state.map, player.node);
   var result = {};
+  var budget = state.actions + (state.freeMoves || 0);
   var ids = Object.keys(dist);
   for (var i = 0; i < ids.length; i++) {
     var id = ids[i];
     var cost = dist[id];
-    if (cost > 0 && cost <= state.actions && !occupied(state, id)) {
+    if (cost > 0 && cost <= budget && !occupied(state, id)) {
       result[id] = cost;
     }
   }
@@ -379,13 +418,16 @@ function shoot(state, sid, tid, rng) {
   var dist = distances(state.map, shooter.node)[target.node];
   var hit  = (roll === 6 || roll + atk > dist + def);
   var damage = 0;
+  var burstActive = shooter.burst > 0;
   state.actions -= 2;
   if (hit) {
-    damage = 1 + (baseAt(state, sid) === 'G' ? 1 : 0);
+    var G = baseAt(state, sid) === 'G' ? 1 : 0;
+    damage = (1 + G) * (burstActive ? 2 : 1);
     target.hp -= damage;
     if (target.hp <= 0) target.alive = false;
   }
-  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS'));
+  if (burstActive) shooter.burst--;
+  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : ''));
   // End condition: human (P0) dead → lose; no bots alive → win
   if (!state.players[0].alive) {
     state.over = 'lose';
@@ -396,18 +438,21 @@ function shoot(state, sid, tid, rng) {
     }
     if (!anyBotAlive) state.over = 'win';
   }
-  return { roll: roll, hit: hit, damage: damage };
+  return { roll: roll, hit: hit, damage: damage, burst: burstActive };
 }
 
-// endTurn(state) — no-op if over; else advance to next alive player, reset actions to 0.
+// endTurn(state) — no-op if over; else advance to next alive player, reset actions/freeMoves.
+// Increments state.round when the next player's id <= current (wrap around).
 function endTurn(state) {
   if (state.over !== null) return;
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
     if (state.players[next].alive) {
+      if (next <= state.turn) state.round++;
       state.turn = next;
       state.actions = 0;
+      state.freeMoves = 0;
       return;
     }
   }
@@ -432,21 +477,25 @@ function move(state, pid, toId) {
   var path = shortestPath(state.map, player.node, toId);
   var cost = path.length - 1;
 
+  // Pay cost first (freeMoves before actions); pickup effects do not retroactively cover this move
+  var fromFree = Math.min(cost, state.freeMoves || 0);
+  state.freeMoves = (state.freeMoves || 0) - fromFree;
+  state.actions -= (cost - fromFree);
+
   // Apply item pickups on every node visited after the start
   for (var i = 1; i < path.length; i++) {
     var nodeId = path[i];
-    var item = state.items[nodeId];
-    if (item === 'heal' && player.hp < 4) {
-      player.hp += 1;
-      delete state.items[nodeId];
-    } else if (item === 'weapon' && !player.weapon) {
-      player.weapon = true;
-      delete state.items[nodeId];
+    var itype = itemAt(state, nodeId);
+    if (itype !== null && canTake(state, pid, itype)) {
+      if (itype === 'heal')   player.hp += 1;
+      else if (itype === 'weapon') player.weapon = true;
+      else if (itype === 'burst')  player.burst = 3;
+      else if (itype === 'speed')  state.freeMoves = (state.freeMoves || 0) + 1;
+      state.items[nodeId].readyAt = state.round + 4;
     }
   }
 
   player.node = toId;
-  state.actions -= cost;
   state.log.push('P' + pid + ' moved to ' + toId + ' (cost ' + cost + ')');
   return true;
 }
@@ -504,7 +553,9 @@ function botAction(state, pid) {
     for (var j = 0; j < ids2.length; j++) {
       var nid = ids2[j];
       var cost = reach2[nid];
-      if (state.actions - cost < 2) continue;
+      var freeMoves2 = state.freeMoves || 0;
+      var actionsAfterMove = state.actions - Math.max(0, cost - freeMoves2);
+      if (actionsAfterMove < 2) continue;
       var maxCh = 0;
       for (var k = 0; k < state.players.length; k++) {
         if (k === pid) continue;
@@ -577,10 +628,9 @@ function botAction(state, pid) {
     if (d >= nearestEnemyDist || d > bestDist3 + 1) continue;
     var node = map.nodes[nid];
     var isBase = node && node.kind === 'base';
-    var itemType = state.items[nid];
-    var canPickup = itemType !== undefined &&
-                    ((itemType === 'heal' && player.hp < 4) || (itemType === 'weapon' && !player.weapon));
-    var isItem = node && node.kind === 'p' && canPickup;
+    var itype = itemAt(state, nid);
+    var canPickup = itype !== null && canTake(state, pid, itype);
+    var isItem = canPickup;
     if (!isBase && !isItem) continue;
     if (d < preferredDist) {
       preferredDist = d;
