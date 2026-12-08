@@ -14,7 +14,11 @@ Körökre osztott lövöldözés egy DNS-szakaszon, egyedül, 3 gépi ellenfél 
   - **T**imin (Találat): 1-gyel könnyebben találsz.
   - **C**itozin (Céltávcső): 1-gyel messzebbre lősz.
   - **G**uanin (Golyó): 1-gyel nagyobbat sebzel.
-- **Foszfát (P) mezők:** egyszer felvehető +1 élet vagy fegyver (a fegyver +1 lőtávot ad).
+- Mindenki egy foszfáton (P) kezd.
+- **Tárgyak** a foszfátok két szélső oxigénjén; felvétel után 4 kör múlva újratermelődnek (az oxigénen visszaszámláló):
+  - **+1 élet** (max 4), **fegyver** (+1 lőtáv),
+  - **burst**: a következő 3 lövésed dupla sebzést ad,
+  - **gyorsítás**: +1 ingyen lépés az adott körben.
 
 ## Fejlesztés
 
