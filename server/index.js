@@ -111,6 +111,7 @@ function startServer(port) {
     }, 30000);
     pingTimers.add(pingInterval);
 
+    ws.on('error', err => { /* swallow; 'close' fires next and calls hub.close */ });
     ws.on('pong', () => { isAlive = true; });
 
     ws.on('message', data => {

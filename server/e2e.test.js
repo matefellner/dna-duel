@@ -141,3 +141,29 @@ test('e2e: bad JSON closes the websocket', async () => {
   assert.ok(code !== undefined, 'socket closed after bad JSON');
   await close();
 });
+
+test('e2e: abrupt TCP teardown does not crash the server (error handler)', async () => {
+  const { port, close } = await startServer(0);
+
+  // Open a first client and connect it normally.
+  const c1 = await wsConnect(port);
+  await sendMsg(c1.ws, { t: 'hello', token: 'err-tok1', name: 'Alice' });
+  await waitMsg(c1.msgs, m => m.t === 'me');
+
+  // Open a second client and destroy its underlying TCP socket mid-flight,
+  // which causes the server-side ws to emit 'error' (ECONNRESET / broken pipe).
+  const c2 = new WebSocket(`ws://localhost:${port}/ws`);
+  await new Promise(r => c2.once('open', r));
+  // Destroy the raw socket — bypasses the WebSocket close handshake.
+  c2._socket.destroy();
+  // Give the server a moment to process the error/close event.
+  await new Promise(r => setTimeout(r, 100));
+
+  // Server must still be up: c1 can still exchange messages.
+  await sendMsg(c1.ws, { t: 'create', public: true });
+  const roomMsg = await waitMsg(c1.msgs, m => m.t === 'room' && m.status === 'waiting');
+  assert.ok(roomMsg.code, 'server still responds after abrupt client teardown');
+
+  await closeWs(c1.ws);
+  await close();
+});
