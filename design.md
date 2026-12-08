@@ -94,12 +94,14 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 
 ### Tárgyak a foszfátok oxigénjein *(v2)*
 - Tárgyhelyek: minden foszfát két szélső (kilógó) oxigénje — `OP1`, `OP2` — összesen 16 hely. A szálvégi harmadik oxigén (`OP3`) nem tárgyhely.
-- Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 4 **+1 élet**, 4 **fegyver**, 4 **burst**, 4 **gyorsítás**.
+- Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 4 **+1 élet**, 3 **fegyver**, 3 **burst**, 3 **gyorsítás**, 3 **pajzs**. *(v3)*
 - Felvétel: amikor a figura a mezőre lép, ingyen. A felvett tárgy **4 kör** múlva újratermelődik ugyanott, ugyanolyan típussal. Egy kör = minden élő játékos egyszer sorra került. Amíg nincs ott tárgy, az oxigénen visszaszámláló jelzi, hány kör van még hátra.
 - +1 élet: legfeljebb a kezdő 4-ig. Teli élettel nem veszi fel, a tárgy marad.
 - Fegyver: +1 lőtáv. Egyszerre egy; ha már van, nem veszi fel, a tárgy marad.
-- **Burst:** a következő 3 lövésed dupla sebzést ad (a Golyó bónusszal együtt duplázódik: 2×2 = 4). Minden lövés fogyaszt egyet, a mellé ment is. Felvétel feltöltés 3-ra; ha már 3 van, nem veszi fel.
-- **Gyorsítás:** felvételkor azonnal +1 ingyen lépés ebben a körben (csak lépésre, lövésre nem). Ami a kör végéig megmarad, elvész. Mindig felvehető.
+- **Burst** *(v3)*: +3 töltet, legfeljebb 9-ig halmozható. Minden lövés (a mellé ment is) elhasznál egyet, és amíg van töltet, a lövés dupla sebzést ad (a Golyó bónusszal együtt: 2×2 = 4). 9 töltetnél nem veszi fel.
+- **Gyorsítás** *(v3)*: +1 ingyen lépés körönként, 5 saját körön át (a felvétel köre az első). Halmozható: minden felvett gyorsítás külön számol, a körönkénti ingyen lépés = az aktív gyorsítások száma. Csak lépésre, lövésre nem; ami a kör végéig megmarad, elvész. Mindig felvehető.
+- **Pajzs** *(v3)*: a következő találatot teljesen elnyeli (sebzés 0), majd megsemmisül; a mellé ment lövés nem fogyasztja. Ára: amíg nálad van, a kördobásod 1-gyel kevesebb akciót ad (de legalább 1). Egyszerre egy; ha már van, nem veszi fel. Ha a pajzs a saját körödben semmisül meg, a már kidobott akciók nem változnak.
+- **Kijelzés** *(v3)*: minden játékosnál látszik (oldalsó panel + kis jelvények a figurán), mennyi bónusza van: fegyver, burst-töltet, aktív gyorsítások (és hátralévő körök), pajzs.
 
 ### Figurák *(v2)*
 A figurák legyenek jól láthatók: nagyobbak, mint az atomok, vastag, kontrasztos (sötét + világos dupla) körvonallal, egymástól jól elütő színekkel, mindkét témában.
