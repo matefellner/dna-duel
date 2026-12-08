@@ -1059,3 +1059,114 @@ test('speed lasts 5 turns', () => {
   assert.deepStrictEqual(Array.from(s.players[0].speed), [], 'stack expired on turn 6');
   assert.strictEqual(s.freeMoves, 0, 'freeMoves=0 on turn 6 (stack expired)');
 });
+
+// --- Task 1 multiplayer: seats and end condition ---
+
+test('seats', () => {
+  const G2 = load();
+  const seats = [
+    { name: 'Alice', human: true },
+    { name: 'Bob',   human: true },
+    { name: 'Bot1',  human: false },
+    { name: 'Bot2',  human: false }
+  ];
+  const s = G2.newGame('ACTG', G2.makeRng(1), seats);
+  assert.strictEqual(s.multi, true, 'multi true with seats');
+  for (let i = 0; i < 4; i++) {
+    assert.strictEqual(s.players[i].name,  seats[i].name,    'name set [' + i + ']');
+    assert.strictEqual(s.players[i].human, seats[i].human,   'human set [' + i + ']');
+    assert.strictEqual(s.players[i].isBot, !seats[i].human,  'isBot = !human [' + i + ']');
+  }
+});
+
+test('no seats unchanged', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  assert.strictEqual(s.multi, false, 'multi false without seats');
+  const p = s.players;
+  assert.strictEqual(p[0].name,  'Player', 'P0 name');
+  assert.strictEqual(p[0].isBot, false,    'P0 isBot');
+  assert.strictEqual(p[0].human, true,     'P0 human');
+  for (let i = 1; i < 4; i++) {
+    assert.strictEqual(p[i].name,  'Bot ' + i, 'Bot ' + i + ' name');
+    assert.strictEqual(p[i].isBot, true,        'Bot ' + i + ' isBot');
+    assert.strictEqual(p[i].human, false,       'Bot ' + i + ' human');
+  }
+});
+
+test('last standing wins', () => {
+  const G2 = load();
+  const seats = [
+    { name: 'Alice', human: true  },
+    { name: 'Bot1',  human: false },
+    { name: 'Bot2',  human: false },
+    { name: 'Bot3',  human: false }
+  ];
+  const s = G2.newGame('ACTG', G2.makeRng(1), seats);
+  s.players[1].alive = false;
+  s.players[2].alive = false;
+  s.players[3].node = 'L0.C2';  // dist 1 from L0.C1
+  s.players[3].hp = 1;
+  s.players[3].alive = true;
+  s.players[3].shield = false;
+  s.players[0].node = 'L0.C1';
+  s.turn = 0;
+  s.actions = 2;
+  G2.shoot(s, 0, 3, () => 0.99);  // roll 6, always hits; P3 hp 1→0 → dead
+  assert.strictEqual(s.players[3].alive, false, 'P3 killed');
+  assert.strictEqual(s.over,   'end', 'over is end');
+  assert.strictEqual(s.winner, 0,     'winner is P0 (last standing human)');
+});
+
+test('bots only ends', () => {
+  const G2 = load();
+  const seats = [
+    { name: 'Alice', human: true  },
+    { name: 'Bob',   human: true  },
+    { name: 'Bot2',  human: false },
+    { name: 'Bot3',  human: false }
+  ];
+  const s = G2.newGame('ACTG', G2.makeRng(1), seats);
+  s.players[0].alive = false;  // human dead
+  s.players[1].alive = false;  // human dead
+  s.players[2].node = 'L0.C1';
+  s.players[3].node = 'L0.C2';  // dist 1
+  s.players[3].hp = 4;           // won't die from one hit
+  s.players[3].shield = false;
+  s.turn = 2;
+  s.actions = 2;
+  G2.shoot(s, 2, 3, () => 0.99);  // roll 6, hits; both bots still alive
+  assert.strictEqual(s.over,   'end', 'over is end when no humans alive');
+  assert.strictEqual(s.winner, null,  'winner null when only bots remain (>1)');
+});
+
+test('single-player unchanged', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));  // no seats → single-player
+  s.players[0].node = 'L0.C1';
+  s.players[0].hp = 1;
+  s.players[0].alive = true;
+  s.players[1].node = 'L0.C2';
+  s.players[1].alive = true;
+  s.turn = 1;
+  s.actions = 2;
+  G2.shoot(s, 1, 0, () => 0.99);  // kill P0
+  assert.strictEqual(s.over, 'lose', 'over is lose (single-player logic)');
+  assert.strictEqual(s.winner, undefined, 'no winner field in single-player');
+});
+
+test('bot for pid 0', () => {
+  const G2 = load();
+  const seats = [
+    { name: 'Bot0',  human: false },
+    { name: 'Alice', human: true  },
+    { name: 'Bot2',  human: false },
+    { name: 'Bot3',  human: false }
+  ];
+  const s = G2.newGame('ACTG', G2.makeRng(1), seats);
+  s.turn = 0;
+  s.actions = 0;
+  s.freeMoves = 0;
+  const a = G2.botAction(s, 0);
+  assert.ok(['move', 'shoot', 'end'].includes(a.type), 'botAction(0) returns legal action type');
+});

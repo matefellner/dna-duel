@@ -237,21 +237,29 @@ function shuffleArr(arr, rng) {
   return arr;
 }
 
-// newGame(seq, rng) -> State
-// State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over }
-// Player = { id, name, isBot, node, hp, weapon, burst, speed, shield, alive }
+// newGame(seq, rng, seats?) -> State
+// seats: optional array of 4 {name, human} — enables multiplayer mode.
+//   Each player gets name/human from seats[i]; isBot = !human; state.multi = true.
+//   Without seats: P0 human 'Player', Bots 1-3 isBot; state.multi = false.
+// State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over, multi }
+// Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, alive }
 // items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
-function newGame(seq, rng) {
+function newGame(seq, rng, seats) {
   var map = buildMap(seq);
+  var multi = !!(seats && seats.length);
 
   // Shuffle starts and assign to players
   var startOrder = shuffleArr(map.starts.slice(), rng);
   var players = [];
   for (var i = 0; i < 4; i++) {
+    var isBot  = seats ? !seats[i].human : (i !== 0);
+    var human  = seats ? !!seats[i].human : (i === 0);
+    var name   = seats ? seats[i].name : (i === 0 ? 'Player' : 'Bot ' + i);
     players.push({
       id: i,
-      name: i === 0 ? 'Player' : 'Bot ' + i,
-      isBot: i !== 0,
+      name: name,
+      isBot: isBot,
+      human: human,
       node: startOrder[i],
       hp: 4,
       weapon: false,
@@ -284,6 +292,7 @@ function newGame(seq, rng) {
     freeMoves: 0,
     lastRoll: 0,
     log: [],
+    multi: multi,
     over: null
   };
 }
@@ -460,15 +469,34 @@ function shoot(state, sid, tid, rng) {
   }
   if (burstActive) shooter.burst--;
   state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') + (shielded ? ' SHIELD' : ''));
-  // End condition: human (P0) dead → lose; no bots alive → win
-  if (!state.players[0].alive) {
-    state.over = 'lose';
-  } else {
-    var anyBotAlive = false;
-    for (var i = 1; i < state.players.length; i++) {
-      if (state.players[i].isBot && state.players[i].alive) { anyBotAlive = true; break; }
+  // End condition
+  if (state.multi) {
+    // Multiplayer: alive ≤ 1 or no alive human → 'end'; winner = single alive id or null
+    var aliveCount = 0;
+    var aliveId = null;
+    var anyHumanAlive = false;
+    for (var i = 0; i < state.players.length; i++) {
+      if (state.players[i].alive) {
+        aliveCount++;
+        aliveId = state.players[i].id;
+        if (state.players[i].human) anyHumanAlive = true;
+      }
     }
-    if (!anyBotAlive) state.over = 'win';
+    if (aliveCount <= 1 || !anyHumanAlive) {
+      state.over = 'end';
+      state.winner = aliveCount === 1 ? aliveId : null;
+    }
+  } else {
+    // Single-player: human (P0) dead → lose; no bots alive → win
+    if (!state.players[0].alive) {
+      state.over = 'lose';
+    } else {
+      var anyBotAlive = false;
+      for (var i = 1; i < state.players.length; i++) {
+        if (state.players[i].isBot && state.players[i].alive) { anyBotAlive = true; break; }
+      }
+      if (!anyBotAlive) state.over = 'win';
+    }
   }
   return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded };
 }
