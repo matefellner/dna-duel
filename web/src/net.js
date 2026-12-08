@@ -1,0 +1,137 @@
+// net.js — singleton WebSocket store for the multiplayer client
+// Shared across the app via useSyncExternalStore
+
+const TOKEN_KEY = 'dnaMp.token';
+const NAME_KEY  = 'dnaMp.name';
+
+export function getToken() {
+  let t;
+  try { t = localStorage.getItem(TOKEN_KEY); } catch {}
+  if (!t) {
+    t = crypto.randomUUID();
+    try { localStorage.setItem(TOKEN_KEY, t); } catch {}
+  }
+  return t;
+}
+
+export function getStoredName() {
+  try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; }
+}
+
+export function setStoredName(name) {
+  try { localStorage.setItem(NAME_KEY, name); } catch {}
+}
+
+function getWsUrl() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws`;
+}
+
+// Module-level store — reference is replaced on every update so
+// useSyncExternalStore's === check detects changes correctly.
+let store = {
+  connected: false,
+  me: null,        // { name } — set after server confirms hello
+  lobby: null,     // { rooms: [{code,host,humans,max}] }
+  room: null,      // room state from server
+  gameState: null, // state message from server
+  error: null,     // last { code, msg } error
+};
+
+let ws          = null;
+let reconnTimer = null;
+let backoff     = 500;
+let replaced    = false; // true when server sent error{replaced}; stops reconnect
+
+const listeners = new Set();
+
+function emit() {
+  for (const fn of listeners) fn(store);
+}
+
+function setState(update) {
+  store = { ...store, ...update };
+  emit();
+}
+
+export function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+    return true;
+  }
+  return false;
+}
+
+export function clearError() {
+  if (store.error) setState({ error: null });
+}
+
+function handleMessage(msg) {
+  switch (msg.t) {
+    case 'me':
+      setState({ me: { name: msg.name }, error: null });
+      break;
+    case 'lobby':
+      setState({ lobby: msg });
+      break;
+    case 'room':
+      setState({ room: msg });
+      break;
+    case 'state':
+      setState({ gameState: msg });
+      break;
+    case 'error':
+      if (msg.code === 'replaced') {
+        replaced = true;
+        setState({ connected: false, me: null, lobby: null, room: null, gameState: null, error: msg });
+      } else {
+        setState({ error: msg });
+      }
+      break;
+  }
+}
+
+function connect() {
+  if (ws || replaced) return;
+  ws = new WebSocket(getWsUrl());
+
+  ws.onopen = () => {
+    backoff = 500;
+    setState({ connected: true, error: null });
+    const name = getStoredName();
+    if (name) {
+      ws.send(JSON.stringify({ t: 'hello', token: getToken(), name }));
+    }
+  };
+
+  ws.onmessage = ev => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    handleMessage(msg);
+  };
+
+  ws.onclose = () => {
+    ws = null;
+    if (replaced) return;
+    setState({ connected: false, me: null, lobby: null, room: null, gameState: null });
+    reconnTimer = setTimeout(() => {
+      reconnTimer = null;
+      backoff = Math.min(backoff * 2, 16000);
+      connect();
+    }, backoff);
+  };
+
+  ws.onerror = () => {};
+}
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getSnapshot() {
+  return store;
+}
+
+// Start connecting immediately on import
+connect();
