@@ -212,7 +212,7 @@ export default function Room({ code, navigate }) {
           {ended && <p className="muted">{t('room_ended_hint')}</p>}
           {errMsg && <p className="field-error" role="alert">{errMsg}</p>}
 
-          <ul className="seat-list" aria-label={t('rooms_heading')}>
+          <ul className="seat-list" aria-label={t('col_players')}>
             {slots.map((seat, i) => (
               <li key={i} className={`seat ${seat ? 'occupied' : 'empty'} ${seat?.you ? 'you' : ''} ${!seat?.connected && seat ? 'disconnected' : ''}`}>
                 {seat ? (

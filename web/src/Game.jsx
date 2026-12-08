@@ -153,6 +153,7 @@ export default function Game({ room, code, onLeave }) {
     const pn = (pid, s) => {
       if (pid === L.me) return (tr())('you');
       const p = s && s.players[pid];
+      if (p && p.human === false) return (tr())('profile_' + p.profile);
       const seat = L.room.seats[pid];
       return (p && p.name) || (seat && seat.name) || String(pid + 1);
     };
@@ -368,7 +369,12 @@ export default function Game({ room, code, onLeave }) {
 
   // Tutorial: closed on unmount or language switch.
   useEffect(() => () => { if (tutCloseRef.current) tutCloseRef.current(); }, []);
-  useEffect(() => { if (tutCloseRef.current) { tutCloseRef.current(); tutCloseRef.current = null; } }, [lang]);
+  useEffect(() => {
+    if (!tutCloseRef.current) return;
+    tutCloseRef.current();   // onClose fires, sets tutCloseRef.current = null and tutOpen = false
+    openRules();             // reopen in new language at slide 0
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
   function openRules() {
     if (boardRef.current) boardRef.current.clearHover();
     setTutOpen(true);
@@ -464,7 +470,7 @@ export default function Game({ room, code, onLeave }) {
                 const b = p.alive ? G.baseAt(s, p.id) : null;
                 const extras = [];
                 if (b) extras.push(t('base_' + b + '_bonus') + ': ' + t('base_' + b + '_eff'));
-                if (!p.alive) extras.push(t('log_elim_you').replace('.', ''));
+                if (!p.alive) extras.push(t('player_dead'));
                 const chips = bonusList(s, p, t);
                 const h = Math.max(0, p.hp);
                 return (
