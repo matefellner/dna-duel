@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError } from './net.js';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave } from './net.js';
 import Theme from './Theme.jsx';
 import Game from './Game.jsx';
 
@@ -62,7 +62,7 @@ export default function Room({ code, navigate }) {
   }
 
   function leaveRoom() {
-    send({ t: 'leave' });
+    netLeave();
     navigate('/');
   }
 

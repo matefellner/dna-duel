@@ -201,9 +201,10 @@ export default function Game({ room, code, onLeave }) {
       L.busy = true;
       setBusy(true);
       board.refresh();
+      let item = null;   // message being played (fallback target if playback throws)
       try {
         while (alive && queue.length) {
-          const item = queue.shift();
+          item = queue.shift();
           const st = item.msg.state;
           const prev = shown;
           const fresh = apply(item);
@@ -222,9 +223,13 @@ export default function Game({ room, code, onLeave }) {
         }
       } catch (e) {
         console.error('DNA Duel: state playback failed', e);   // never leave the input locked
-        const last = queue.length ? queue[queue.length - 1] : null;
+        const last = queue.length ? queue[queue.length - 1] : item;   // newest known state
         queue.length = 0;
-        if (alive && last) { shown = last.msg.state; board.render(shown, L.me); setView({ state: shown, deadline: last.deadline }); }
+        if (alive && last) {
+          shown = last.msg.state;
+          setView({ state: shown, deadline: last.deadline });
+          try { board.render(shown, L.me); } catch (e2) { console.error('DNA Duel: render failed', e2); }
+        }
       } finally {
         running = false;
         if (alive) {

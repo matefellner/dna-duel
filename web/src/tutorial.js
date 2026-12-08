@@ -1,6 +1,7 @@
 // ponytail: copied from index.html — single player must stay one HTML + one JS
 //
-// Rules tutorial (modal), ported from index.html: same slides, text and SVGs.
+// Rules tutorial (modal), ported from index.html: same slides, text and SVGs, except the
+// multiplayer-specific sentences (opponents, win/elimination, turn timer, disconnects).
 // The board SVG's <defs> (gradients, shadow) must be in the document, as in index.html.
 // Slide text is static markup (no player data), so innerHTML is safe here.
 //
@@ -35,10 +36,11 @@ const TUT = [
   {
     title: 'A cél és a kör',
     text: [
-      'Te (a rózsaszín <b>„Te”</b> figura) és <b>3 bot</b>, mindenki mindenki ellen. Az nyer, aki utolsóként áll.',
+      'Te (a <b>„Te”</b> feliratú figura) a többi játékos ellen; az üres helyeken <b>botok</b> játszanak. Mindenki mindenki ellen, az nyer, aki utolsóként áll.',
       'A köröd elején dobsz egy kockával: <b>a dobás = ennyi akciód</b> van.',
       '<b>Lépés:</b> 1 akció kötésenként. <b>Lövés:</b> 2 akció. Szabadon keverheted, pl. lép 1, lő, lép 2.',
-      'A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.'
+      'A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.',
+      'Egy körre <b>60 másodperc</b> jut; ha lejár, a kör véget ér.'   // TURN_MS in server/hub.js
     ],
     pic() {
       const s = tSvg(470, 150);
@@ -196,7 +198,8 @@ const TUT = [
     text: [
       'A bónuszok jelvényként látszanak a figurán: fegyver, burst-töltet, gyorsítás (hány aktív), pajzs.',
       'A botok, ha tudnak, a <b>legjobb esélyű célra</b> lőnek; ha nem, lőállásba vagy a legközelebbi ellenfél felé lépnek, útba ejtve bázist vagy tárgyat.',
-      'Ha mindhárom bot kiesik, <b>nyertél</b>. Ha te esel ki, vége a játéknak.'
+      'Az utolsó talpon maradó nyer; ha már egy ember sem áll, <b>a botok nyernek</b>. Aki kiesett, nézőként követi a meccset.',
+      'Ha valakinek megszakad a kapcsolata, a helyén egy bot játszik, amíg vissza nem tér.'
     ],
     pic() {
       const s = tSvg(580, 160);
@@ -211,7 +214,7 @@ const TUT = [
       tText(s, 234, 116, 'gyorsítás: 2 aktív', '');
       tText(s, 84, 116, 'pajzs', 'end');
       [1, 2, 3].forEach((pid, i) => { tFig(s, pid, 425 + i * 58, 70); });
-      tText(s, 483, 24, '3 bot', 'mid muted');
+      tText(s, 483, 24, 'ellenfelek', 'mid muted');
       tText(s, 483, 124, 'utolsó álló nyer', 'mid big');
       return s;
     }

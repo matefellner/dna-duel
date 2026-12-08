@@ -55,9 +55,10 @@ export default function Lobby({ navigate }) {
     navigate('/r/' + code);
   }
 
-  // After create: hub sends room state; navigate there (in effect, not during render)
+  // After create, or a reconnect that restored my seat (any status: waiting, playing, ended):
+  // the hub sends room state; navigate there (in effect, not during render)
   useEffect(() => {
-    if (net.me && net.room && net.room.status === 'waiting') {
+    if (net.me && net.room && net.room.seats && net.room.seats.some(s => s.you)) {
       navigate('/r/' + net.room.code);
     }
   }, [net.me, net.room, navigate]);

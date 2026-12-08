@@ -62,6 +62,13 @@ export function send(obj) {
   return false;
 }
 
+// Leave the current room; forget it locally right away so the lobby does not
+// redirect back into it before the server's `lobby` message arrives.
+export function leaveRoom() {
+  send({ t: 'leave' });
+  setState({ room: null, gameState: null });
+}
+
 export function clearError() {
   if (store.error) setState({ error: null });
 }
@@ -72,8 +79,8 @@ function handleMessage(msg) {
       setState({ me: { name: msg.name }, error: null });
       break;
     case 'lobby':
-      // Only sent to connections outside a room: a kept game state would be stale.
-      setState({ lobby: msg, gameState: null });
+      // Only sent to connections outside a room: a kept room / game state would be stale.
+      setState({ lobby: msg, room: null, gameState: null });
       break;
     case 'room':
       // Another room (or a fresh waiting room): drop the previous game's state.
