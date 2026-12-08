@@ -52,61 +52,71 @@ function canActFor(s, me, blocked) {
     !!s.players[me] && s.players[me].alive && !s.players[me].isBot;
 }
 
-// Render a structured log entry to HTML string.
-function renderLogEntry(entry, t, map) {
-  const tr = t || (k => k);
+// What displayName needs, snapshotted when the event is logged, so a later language switch
+// re-translates the name while "(bot)" / profile stay historically accurate.
+function snap(st, pid) {
+  const p = st && st.players[pid];
+  return p ? { human: p.human, isBot: p.isBot, profile: p.profile, name: p.name } : null;
+}
+
+// Log entries and the die caption are data ({ tag, data }: event tag + pids + numbers + name
+// snapshots). They are turned into plain text at render time with the current t (never HTML:
+// player names are user input). ctx = { t, map, me, seats }.
+function renderLogEntry(entry, ctx) {
+  const { t: tr, map, me, seats } = ctx;
   const { tag, data } = entry;
+  const nm = (pid, sn) => displayName(sn, seats[pid], pid, me, tr);
   if (tag === 'turn') {
-    const { pnName, roll, actions, shield } = data;
+    const { roll, actions, shield } = data;
     const rollTxt = !shield
       ? tr('log_roll_plain', { n: actions })
       : actions < roll
         ? tr('log_roll_shield_reduced', { roll, n: actions })
         : tr('log_roll_shield_min', { roll, n: actions });
-    return data.isMe
+    return data.pid === me
       ? tr('log_turn_you', { rollTxt })
-      : tr('log_turn_bot', { name: pnName, rollTxt });
+      : tr('log_turn_bot', { name: nm(data.pid, data.who), rollTxt });
   }
   if (tag === 'move') {
-    const { pnName, destId, cost, pickups } = data;
-    const dest = describeNode(map, destId, tr);
-    return tr('log_move', { name: pnName, node: dest, cost });
+    return tr('log_move', { name: nm(data.pid, data.who), node: describeNode(map, data.destId, tr), cost: data.cost });
   }
   if (tag === 'pickup') {
-    const { pnName, item } = data;
-    return tr('log_pickup', { name: pnName, item: tr('item_' + item + '_name') });
+    return tr('log_pickup', { name: nm(data.pid, data.who), item: tr('item_' + data.item + '_name') });
   }
   if (tag === 'shot') {
-    const { who, target, roll, hit, shielded, damage, burst } = data;
+    const { roll, hit, shielded, damage, burst } = data;
     const outcome = shielded
       ? tr('log_shot_shielded_outcome')
       : hit
         ? tr('log_shot_hit_outcome', { dmg: damage, burst: burst ? tr('log_burst_suffix') : '' })
         : tr('log_shot_miss_outcome');
-    return tr('log_shot_mp', { who, target, roll, outcome });
+    return tr('log_shot_mp', { who: nm(data.pid, data.who), target: nm(data.target, data.tgt), roll, outcome });
   }
-  if (tag === 'elim') {
-    return data.isMe ? tr('log_elim_you') : tr('log_elim_bot', { name: data.name });
-  }
-  if (tag === 'timeout') {
-    return data.isMe ? tr('log_timeout_you') : tr('log_timeout', { name: data.name });
-  }
-  if (tag === 'takeover') {
-    return data.isMe ? tr('log_takeover_you') : tr('log_takeover', { name: data.name });
-  }
-  if (tag === 'humanBack') {
-    return data.isMe ? tr('log_humanback_you') : tr('log_humanback', { name: data.name });
-  }
+  const mine = data.pid === me;
+  if (tag === 'elim') return mine ? tr('log_elim_you') : tr('log_elim_bot', { name: nm(data.pid, data.who) });
+  if (tag === 'timeout') return mine ? tr('log_timeout_you') : tr('log_timeout', { name: nm(data.pid, data.who) });
+  if (tag === 'takeover') return mine ? tr('log_takeover_you') : tr('log_takeover', { name: nm(data.pid, data.who) });
+  if (tag === 'humanBack') return mine ? tr('log_humanback_you') : tr('log_humanback', { name: nm(data.pid, data.who) });
   if (tag === 'over') {
-    const { winner, me: myId, winnerName } = data;
-    if (winner === null || winner === undefined) return tr('log_over_bots');
-    if (winner === myId) return tr('log_over_you');
-    return tr('log_over_other', { name: winnerName });
+    const w = data.winner;
+    if (w === null || w === undefined) return tr('log_over_bots');
+    if (w === me) return tr('log_over_you');
+    return tr('log_over_other', { name: nm(w, data.who) });
   }
-  if (tag === 'newmatch') {
-    return tr('log_newmatch_mp', { you: tr('you') });
-  }
-  return data.text || '';
+  if (tag === 'newmatch') return tr('log_newmatch_mp', { you: tr('you') });
+  return '';
+}
+
+// Die caption from the stored die event: the turn line + roll text, or the shot line.
+function dieCaption(die, ctx) {
+  const line = renderLogEntry(die, ctx);
+  if (die.tag !== 'turn') return line;
+  const { roll, actions, shield } = die.data;
+  const tr = ctx.t;
+  const rollTxt = !shield ? tr('log_roll_plain', { n: actions })
+    : actions < roll ? tr('log_roll_shield_reduced', { roll, n: actions })
+    : tr('log_roll_shield_min', { roll, n: actions });
+  return <>{line}<br />{rollTxt}</>;
 }
 
 export default function Game({ room, code, onLeave }) {
@@ -120,8 +130,8 @@ export default function Game({ room, code, onLeave }) {
   const [pending, setPending] = useState(false); // intent sent, waiting for the server
   const [tutOpen, setTutOpen] = useState(false);
   const [log, setLog] = useState([]);            // [{ tag, data, cls, n }]
-  const [die, setDie] = useState(null);          // { value, cap, n }
-  const [errMsg, setErrMsg] = useState('');
+  const [die, setDie] = useState(null);          // { value, tag, data, n } — caption built at render time
+  const [errCode, setErrCode] = useState(null);  // server error code, translated at render time
   const [endHidden, setEndHidden] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -135,12 +145,6 @@ export default function Game({ room, code, onLeave }) {
   live.current.me = me;
   live.current.tutOpen = tutOpen;
   live.current.t = t;
-
-  function nameOf(pid, s) {
-    const st = s || (view && view.state);
-    const p = st && st.players[pid];
-    return (p && p.name) || (room.seats[pid] && room.seats[pid].name) || String(pid + 1);
-  }
 
   // ---------------------------------------------------------------- playback queue + board
   useEffect(() => {
@@ -156,6 +160,7 @@ export default function Game({ room, code, onLeave }) {
     let logN = 0, dieN = 0;
     L.busy = false;
     L.pending = false;
+    setPending(false);
 
     const tr = () => L.t || (k => k);
     const pn = (pid, s) => displayName(s && s.players[pid], L.room.seats[pid], pid, L.me, tr());
@@ -190,47 +195,39 @@ export default function Game({ room, code, onLeave }) {
         return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out;
       });
     }
-    function showDie(value, cap) { setDie({ value, cap, n: ++dieN }); }
+    function showDie(tag, data) { setDie({ value: data.roll, tag, data, n: ++dieN }); }
 
-    // Log lines + die caption for one event (using structured entries for re-translation).
+    // Log lines + die caption for one event, stored as data (translated at render time).
     function describe(ev, st) {
-      const a = pn(ev.pid, st);
-      const tFn = tr();
+      const pid = ev.pid;
+      const who = snap(st, pid);
       if (ev.type === 'turn') {
-        const p = st.players[ev.pid];
-        const shield = (p && p.shield) || ev.actions < ev.roll;
-        pushLog([{ tag: 'turn', data: { pnName: a, roll: ev.roll, actions: ev.actions, shield, isMe: ev.pid === L.me }, cls: 'sys' }]);
-        const rollTxt = !shield ? tFn('log_roll_plain', { n: ev.actions })
-          : ev.actions < ev.roll ? tFn('log_roll_shield_reduced', { roll: ev.roll, n: ev.actions })
-          : tFn('log_roll_shield_min', { roll: ev.roll, n: ev.actions });
-        showDie(ev.roll, <>{ev.pid === L.me ? tFn('log_turn_you', { rollTxt }) : tFn('log_turn_bot', { name: a, rollTxt })}<br />{rollTxt}</>);
+        const p = st.players[pid];
+        const shield = !!(p && p.shield) || ev.actions < ev.roll;
+        const data = { pid, who, roll: ev.roll, actions: ev.actions, shield };
+        pushLog([{ tag: 'turn', data, cls: 'sys' }]);
+        showDie('turn', data);
       } else if (ev.type === 'move') {
         const path = ev.path || [];
-        const destId = path[path.length - 1];
-        const cost = path.length - 1;
-        pushLog([{ tag: 'move', data: { pnName: a, destId, cost }, cls: '' }]);
+        pushLog([{ tag: 'move', data: { pid, who, destId: path[path.length - 1], cost: path.length - 1 }, cls: '' }]);
         (ev.pickups || []).forEach(pu => {
-          if (ITEMS[pu.item]) pushLog([{ tag: 'pickup', data: { pnName: a, item: pu.item }, cls: 'sys' }]);
+          if (ITEMS[pu.item]) pushLog([{ tag: 'pickup', data: { pid, who, item: pu.item }, cls: 'sys' }]);
         });
       } else if (ev.type === 'shot') {
-        const tgt = pn(ev.target, st);
-        const hitEntry = { tag: 'shot', data: { who: a, target: tgt, roll: ev.roll, hit: ev.hit, shielded: ev.shielded, damage: ev.damage, burst: ev.burst }, cls: ev.hit && !ev.shielded ? 'hit' : '' };
-        pushLog([hitEntry]);
-        if (ev.kills) pushLog([{ tag: 'elim', data: { isMe: ev.target === L.me, name: tgt }, cls: 'big' }]);
-        const outcome = ev.shielded
-          ? tFn('log_shot_shielded_outcome')
-          : ev.hit ? tFn('log_shot_hit_outcome', { dmg: ev.damage, burst: ev.burst ? tFn('log_burst_suffix') : '' })
-          : tFn('log_shot_miss_outcome');
-        showDie(ev.roll, <>{tFn('log_shot_mp', { who: a, target: tgt, roll: ev.roll, outcome })}</>);
+        const tgt = snap(st, ev.target);
+        const data = { pid, who, target: ev.target, tgt, roll: ev.roll, hit: ev.hit, shielded: ev.shielded, damage: ev.damage, burst: ev.burst };
+        pushLog([{ tag: 'shot', data, cls: ev.hit && !ev.shielded ? 'hit' : '' }]);
+        if (ev.kills) pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+        showDie('shot', data);
       } else if (ev.type === 'timeout') {
-        pushLog([{ tag: 'timeout', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
+        pushLog([{ tag: 'timeout', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'botTakeover') {
-        pushLog([{ tag: 'takeover', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
+        pushLog([{ tag: 'takeover', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'humanBack') {
-        pushLog([{ tag: 'humanBack', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
+        pushLog([{ tag: 'humanBack', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'over') {
         const w = ev.winner;
-        pushLog([{ tag: 'over', data: { winner: w, me: L.me, winnerName: w != null ? pn(w, st) : '' }, cls: 'big' }]);
+        pushLog([{ tag: 'over', data: { winner: w, who: w != null ? snap(st, w) : null }, cls: 'big' }]);
       }
     }
 
@@ -319,7 +316,7 @@ export default function Game({ room, code, onLeave }) {
       clearTimeout(autoEndTimer);
       queue.push({ msg, deadline: typeof msg.turnMs === 'number' ? Date.now() + msg.turnMs : null });
       if (L.pending) { L.pending = false; setPending(false); }
-      setErrMsg('');
+      setErrCode(null);
       pump();
     }
 
@@ -329,13 +326,7 @@ export default function Game({ room, code, onLeave }) {
       if (store.error !== lastErr) {
         lastErr = store.error;
         if (store.error) {
-          if (store.error.code !== 'replaced') {
-            const code = store.error.code || 'unknown';
-            const tFn = L.t || (k => k);
-            const key = 'error_' + code;
-            const msg = tFn(key);
-            setErrMsg(msg === key ? tFn('error_unknown') : msg);
-          }
+          if (store.error.code !== 'replaced') setErrCode(store.error.code || 'unknown');
           if (L.pending) { L.pending = false; setPending(false); board.refresh(); }
         }
       }
@@ -355,7 +346,10 @@ export default function Game({ room, code, onLeave }) {
       L.intent = null;
       L.gateChanged = null;
     };
-  }, [map, lang]);   // lang in deps → board + log rebuild on language switch
+  }, [map]);   // not lang: a switch must not reset the session (log, pending, auto-end)
+
+  // Language switch: re-translate the board in place; log, die and status re-render from data.
+  useEffect(() => { if (boardRef.current) boardRef.current.relabel(t); }, [lang]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-evaluate highlights whenever an input gate changes (tutorial, room status, seat).
   useEffect(() => { if (live.current.gateChanged) live.current.gateChanged(); }, [tutOpen, room.status, me, busy, pending]);
@@ -393,13 +387,15 @@ export default function Game({ room, code, onLeave }) {
   const s = view ? Object.assign({}, view.state, { map }) : null;
   const myTurnOpen = canActFor(s, me, busy || pending || tutOpen || room.status !== 'playing');
   const pname = pid => displayName(s && s.players[pid], room.seats[pid], pid, me, t);
+  const logCtx = { t, map, me, seats: room.seats };
+  const errMsg = errCode ? (t('error_' + errCode) === 'error_' + errCode ? t('error_unknown') : t('error_' + errCode)) : '';
   const isOver = room.status === 'ended' || (s && s.over !== null);
   const winner = room.status === 'ended' ? room.winner : (s && s.winner !== undefined ? s.winner : null);
   const isHost = me >= 0 && room.hostSeat === me;
   const endTitle = isOver
     ? (winner === null || winner === undefined ? t('end_bots_win')
        : winner === me ? t('end_you_win')
-       : t('end_other_win', { name: nameOf(winner) }))
+       : t('end_other_win', { name: pname(winner) }))
     : '';
   const showEnd = isOver && !busy && !endHidden;
   const meDead = s && me >= 0 && s.players[me] && !s.players[me].alive;
@@ -412,7 +408,7 @@ export default function Game({ room, code, onLeave }) {
   if (s) {
     if (isOver) status = endTitle + '.';
     else if (s.turn === me) status = myTurnOpen ? t('status_your_turn') : t('status_your_turn_wait');
-    else status = t('status_their_turn', { name: nameOf(s.turn) });
+    else status = t('status_their_turn', { name: pname(s.turn) });
   }
   const secs = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
   const timerMine = s && s.turn === me;
@@ -425,7 +421,7 @@ export default function Game({ room, code, onLeave }) {
       <header>
         <h1>DNS-párbaj / DNA Duel <small>{code}</small></h1>
         <div className="hdr-right">
-          <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={openRules}>{t('tut0_title')}</button>
+          <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={() => openRules()}>{t('tut0_title')}</button>
           <LangSwitch />
           <Theme />
           <button type="button" className="btn btn-secondary btn-sm" onClick={onLeave}>{t('btn_leave')}</button>
@@ -441,12 +437,12 @@ export default function Game({ room, code, onLeave }) {
           {meDead && !isOver && <div className="meta">{t('dead_spectating')}</div>}
           {secs !== null && (
             <div className={'timer' + (timerMine ? ' mine' : '') + (secs <= 10 ? ' low' : '')}>
-              {timerMine ? t('timer_mine') : t('timer_theirs', { name: nameOf(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>
+              {timerMine ? t('timer_mine') : t('timer_theirs', { name: pname(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>
             </div>
           )}
           <div className="row">
             <div className={'die' + (die ? ' pop' : '')} key={die ? die.n : 0}>{die ? die.value : '–'}</div>
-            <div className="die-cap">{die ? die.cap : t('die_initial')}</div>
+            <div className="die-cap">{die ? dieCaption(die, logCtx) : t('die_initial')}</div>
           </div>
           {s && (
             <div className="row between">
@@ -509,7 +505,7 @@ export default function Game({ room, code, onLeave }) {
           <div className="log-title">{t('lbl_log')}</div>
           <ul className="log">
             {log.slice().reverse().map(x => (
-              <li key={x.n} className={x.cls} dangerouslySetInnerHTML={{ __html: renderLogEntry(x, t, map) }} />
+              <li key={x.n} className={x.cls}>{renderLogEntry(x, logCtx)}</li>
             ))}
           </ul>
         </aside>

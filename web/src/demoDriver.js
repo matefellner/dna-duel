@@ -10,7 +10,7 @@ const PAUSE_MS = 3000;  // ms pause after game over before restarting
 
 // startDemo(board, { onPlayers }) — start the demo loop.
 // board: a createBoard() instance; it must already be mounted in the DOM.
-// onPlayers(players): called after each game init with state.players, so the
+// onPlayers(players, state): called after each game init with state.players (and the state), so the
 //   caller can update a legend. Optional.
 // Returns a cleanup function: call it on unmount.
 export function startDemo(board, { onPlayers } = {}) {
@@ -146,7 +146,7 @@ export function startDemo(board, { onPlayers } = {}) {
     const seatDefs = G.PROFILES.map((_, i) => ({ name: 'Bot ' + (i + 1), human: false }));
     const state = G.newGame(SEQ, rng, seatDefs);
     board.render(state, -1);
-    if (onPlayers) onPlayers(state.players.slice());
+    if (onPlayers) onPlayers(state.players.slice(), state);
     // No loop, cleanup still removes the visibilitychange listener
   } else {
     loop();

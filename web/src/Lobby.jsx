@@ -130,7 +130,7 @@ export default function Lobby({ navigate }) {
             </div>
 
             <form className="code-form" onSubmit={joinByCode}>
-              <label htmlFor="mp-code" className="sr-only">{t('rooms_heading')}</label>
+              <label htmlFor="mp-code" className="sr-only">{t('code_label')}</label>
               <input
                 id="mp-code"
                 type="text"
@@ -139,7 +139,6 @@ export default function Lobby({ navigate }) {
                 maxLength={4}
                 placeholder={t('code_placeholder')}
                 onChange={e => setCodeInput(e.target.value.toUpperCase())}
-                aria-label={t('btn_join_code')}
               />
               <button className="btn" type="submit" disabled={codeInput.trim().length !== 4}>
                 {t('btn_join_code')}
@@ -207,7 +206,7 @@ export default function Lobby({ navigate }) {
                   <th>{t('col_code')}</th>
                   <th>{t('col_host')}</th>
                   <th>{t('col_players')}</th>
-                  <th>{t('lbl_round')}</th>
+                  <th>{t('col_round')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -216,7 +215,7 @@ export default function Lobby({ navigate }) {
                     <td className="room-code">{r.code}</td>
                     <td>{r.host}</td>
                     <td>{t('active_players', { humans: r.humans, bots: r.bots })}</td>
-                    <td>{t('active_round', { n: r.round })}</td>
+                    <td>{r.round}</td>
                   </tr>
                 ))}
               </tbody>

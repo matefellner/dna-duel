@@ -63,15 +63,25 @@ export function t(key, params) {
 // Returns [lang, setLang, t] where t is bound to the current lang.
 import { useSyncExternalStore } from 'react';
 
+// One t per language: its identity changes only when the language changes, so effects
+// keyed on `t` do not re-run on unrelated re-renders.
+const T_BY_LANG = {};
+function tFor(lang) {
+  if (!T_BY_LANG[lang]) {
+    T_BY_LANG[lang] = (key, params) => {
+      const str = (DICT[lang] && DICT[lang][key] !== undefined)
+        ? DICT[lang][key]
+        : (DICT.en[key] !== undefined ? DICT.en[key] : key);
+      if (!params) return str;
+      return str.replace(/\{(\w+)\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : '{' + k + '}'));
+    };
+  }
+  return T_BY_LANG[lang];
+}
+
 export function useLang() {
   const lang = useSyncExternalStore(subscribe, getLang);
-  return [lang, setLang, (key, params) => {
-    const str = (DICT[lang] && DICT[lang][key] !== undefined)
-      ? DICT[lang][key]
-      : (DICT.en[key] !== undefined ? DICT.en[key] : key);
-    if (!params) return str;
-    return str.replace(/\{(\w+)\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : '{' + k + '}'));
-  }];
+  return [lang, setLang, tFor(lang)];
 }
 
 // LangSwitch — small HU | EN toggle, same style as the theme buttons.

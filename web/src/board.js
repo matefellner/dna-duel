@@ -386,6 +386,27 @@ export function createBoard(svg, opts) {
     if (S && !destroyed) renderInteractive();
   }
 
+  // Language switch: rewrite the translated texts in place (room names/bonuses drawn by drawRoom,
+  // the own token's „Te”/"You" label, badge titles). Figures, fx and running animations stay untouched.
+  function relabel(t) {
+    if (destroyed) return;
+    if (t) opts.t = t;
+    Object.keys(nodeEls).forEach(id => {
+      const n = nodes[id];
+      if (n.kind !== 'base') return;
+      const nameEl = nodeEls[id].querySelector('.room-name');
+      const bonusEl = nodeEls[id].querySelector('.room-bonus');
+      if (nameEl) nameEl.textContent = tr('base_' + n.base + '_name');
+      if (bonusEl) bonusEl.textContent = tr('base_' + n.base + '_bonus');
+    });
+    if (S) {
+      const own = me >= 0 && figEls[me] ? figEls[me].querySelector('text') : null;   // token label
+      if (own) own.textContent = tr('you');
+      S.players.forEach(p => { if (figEls[p.id]) renderBadges(p); });
+    }
+    hideTip();
+  }
+
   // ---------------------------------------------------------------- tooltip / hover
   // Tooltip lines are arrays of parts: a string, or [cls, text] with cls 'b' (bold) or 'warn'.
   // Built with text nodes only: player names come from strangers.
@@ -569,5 +590,5 @@ export function createBoard(svg, opts) {
     clear(svg);
   }
 
-  return { render, refresh, play, clearHover, destroy };
+  return { render, refresh, relabel, play, clearHover, destroy };
 }

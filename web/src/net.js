@@ -3,7 +3,6 @@
 
 const TOKEN_KEY = 'dnaMp.token';
 
-export const REPLACED_MSG = 'Ezt a játékot egy másik lapon nyitottad meg.';
 const NAME_KEY  = 'dnaMp.name';
 
 export function getToken() {

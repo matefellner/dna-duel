@@ -53,12 +53,12 @@ h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 
 .hdr-right { display: flex; align-items: center; gap: 10px; }
 
 /* Theme switcher */
-.theme { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }
-.theme button {
+.theme, .lang { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }
+.theme button, .lang button {
   border: 0; background: transparent; color: var(--text); padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer;
 }
-.theme button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
-.theme button:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
+.theme button[aria-pressed="true"], .lang button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+.theme button:focus-visible, .lang button:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
 
 /* Buttons */
 .btn {

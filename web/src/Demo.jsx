@@ -9,13 +9,9 @@ import { useLang } from './i18n.js';
 const FIG_COLORS = ['var(--f0)', 'var(--f1)', 'var(--f2)', 'var(--f3)'];
 
 export default function Demo() {
-  const [, , t] = useLang();
+  const [lang, , t] = useLang();
   const svgRef = useRef(null);
   const [players, setPlayers] = useState(null);
-  // Mutable opts so the board can re-read t after a language switch.
-  const optsRef = useRef(null);
-  // Last rendered state so we can re-render on language switch.
-  const lastStateRef = useRef(null);
   const boardRef = useRef(null);
 
   // Mount the board and start the demo once.
@@ -24,14 +20,11 @@ export default function Demo() {
     if (!svg) return;
 
     const opts = { seq: 'ACTG', t, canAct: () => false, onNode: () => {}, onFig: () => {} };
-    optsRef.current = opts;
-
     const board = createBoard(svg, opts);
     boardRef.current = board;
 
     const cleanup = startDemo(board, {
-      onPlayers: (ps, state) => {
-        lastStateRef.current = state;
+      onPlayers: ps => {
         setPlayers(ps.map(p => ({ id: p.id, profile: p.profile })));
       }
     });
@@ -40,17 +33,16 @@ export default function Demo() {
       cleanup();
       board.destroy();
       boardRef.current = null;
-      optsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-render the board when language changes (without restarting the demo).
+  // Language switch: rewrite the board's texts in place (no render(): that would clear the
+  // shot line and snap figures mid-animation). Keyed on lang, so lobby broadcasts don't re-run it.
   useEffect(() => {
-    if (!optsRef.current || !boardRef.current) return;
-    optsRef.current.t = t;
-    if (lastStateRef.current) boardRef.current.render(lastStateRef.current, -1);
-  }, [t]);
+    if (boardRef.current) boardRef.current.relabel(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
 
   return (
     <div className="demo-wrap">
