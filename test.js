@@ -1402,3 +1402,16 @@ test('i18n keys match (single)', () => {
     assert.ok(I18N.en[k] !== '', `en.${k} is not empty`);
   });
 });
+
+test('i18n keys match (web)', () => {
+  const dict = require('./web/src/i18n.json');
+  const { hu, en } = dict;
+  assert.ok(hu && en, 'i18n.json has hu and en');
+  const huKeys = Object.keys(hu).sort();
+  const enKeys = Object.keys(en).sort();
+  assert.deepStrictEqual(huKeys, enKeys, 'hu and en have identical key sets');
+  huKeys.forEach(k => {
+    assert.ok(hu[k] !== '', `hu.${k} is not empty`);
+    assert.ok(en[k] !== '', `en.${k} is not empty`);
+  });
+});

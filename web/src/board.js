@@ -6,33 +6,31 @@
 // animation). Engine functions are the classic globals from /rules.js; they are
 // only used for display (reach, hit chance, tooltips) — the server decides.
 //
-// createBoard(svg, { seq, onNode(id), onFig(pid), name(pid), canAct() })
+// createBoard(svg, { seq, t, onNode(id), onFig(pid), name(pid), canAct() })
 //   -> { render(state, me), refresh(), play(event) -> Promise, clearHover(), destroy() }
 // canAct() is the caller's input gate (own turn, not animating, no intent in flight);
 // refresh() re-applies reach/target highlights after that gate changes.
+// t(key, params?) is the i18n translation function; falls back to English text if omitted.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
 
 const SVGNS = 'http://www.w3.org/2000/svg';
-export const BASES = {
-  A: { name: 'Adenin',  bonus: 'Álca',      eff: 'védő bónusz +1' },
-  T: { name: 'Timin',   bonus: 'Találat',   eff: 'támadó bónusz +1' },
-  G: { name: 'Guanin',  bonus: 'Golyó',     eff: 'sebzés +1' },
-  C: { name: 'Citozin', bonus: 'Céltávcső', eff: 'lőtáv +1' }
-};
+// BASES: base letter → no translated text; use t('base_A_name') etc. via callers.
+// Keys A/T/G/C used for CSS class lookups; colour handled by SVG gradients.
+export const BASES = { A: {}, T: {}, G: {}, C: {} };
 const RING = { C4: 1, O4: 1, C1: 1, C2: 1, C3: 1 };
 const RING_ORDER = ['C4', 'O4', 'C1', 'C2', 'C3'];
 export const STEP_MS = 150;   // figure animation per bond
 export const SHOT_MS = 750;   // shot animation hold
 const FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
 const FIG_R = 24;             // figure body radius (atoms are 13, P is 17)
-// Tooltip line: "Tárgy — <b>Title:</b> desc"; `name` is the lowercase form used in running text.
+// ITEMS: type → colour only; display text fetched via t('item_TYPE_title') etc.
 export const ITEMS = {
-  heal:   { name: '+1 élet',   title: '+1 élet',   desc: 'legfeljebb 4 életig',                                         color: 'var(--heal)',   no: 'teli életed van' },
-  weapon: { name: 'fegyver',   title: 'Fegyver',   desc: '+1 lőtáv (egyszerre egy)',                                    color: 'var(--weapon)', no: 'már van fegyvered' },
-  burst:  { name: 'burst',     title: 'Burst',     desc: '+3 töltet (legfeljebb 9); minden lövés egyet fogyaszt, töltettel dupla sebzés', color: 'var(--burst)', no: 'már 9 burst töltésed van' },
-  speed:  { name: 'gyorsítás', title: 'Gyorsítás', desc: '+1 ingyen lépés körönként, 5 saját körön át (halmozható)',     color: 'var(--speed)',  no: 'most nem vehető fel' },
-  shield: { name: 'pajzs',     title: 'Pajzs',     desc: 'elnyel 1 találatot, −1 akció/kör (min. 1)',                   color: 'var(--shield-ring)', no: 'már van pajzsod' }
+  heal:   { color: 'var(--heal)' },
+  weapon: { color: 'var(--weapon)' },
+  burst:  { color: 'var(--burst)' },
+  speed:  { color: 'var(--speed)' },
+  shield: { color: 'var(--shield-ring)' }
 };
 // Countdown ring scale = RESPAWN_ROUNDS (rules.js).
 export const ROOM_W = 100, ROOM_H = 112;
@@ -69,11 +67,13 @@ export function shieldPath(x, y, k) {
 }
 
 // SVG drawing primitives shared by the board and the rules tutorial (so both look identical).
-export function drawRoom(g, base, x, y) {
+// drawRoom(g, base, x, y, t?) — t is the i18n function; falls back to key name.
+export function drawRoom(g, base, x, y, t) {
+  const tr = t || (k => k);
   el('rect', { x: x - ROOM_W / 2, y: y - ROOM_H / 2, width: ROOM_W, height: ROOM_H, rx: 22, 'class': 'room', fill: 'url(#grad-' + base + ')' }, g);
   el('text', { x, y: y - 30, 'class': 'room-letter' }, g, base);
-  el('text', { x, y: y - 8, 'class': 'room-name' }, g, BASES[base].name);
-  el('text', { x, y: y + 9, 'class': 'room-bonus' }, g, BASES[base].bonus);
+  el('text', { x, y: y - 8, 'class': 'room-name' }, g, tr('base_' + base + '_name'));
+  el('text', { x, y: y + 9, 'class': 'room-bonus' }, g, tr('base_' + base + '_bonus'));
 }
 export function drawP(g, x, y, hit) {
   el('circle', { cx: x, cy: y, r: 34, fill: 'url(#pglow)', 'pointer-events': 'none' }, g);
@@ -148,15 +148,17 @@ export function drawBadge(g, type, x, y, short) {
 }
 
 // ---------------------------------------------------------------- names / text (shared with the panel)
-export function describeNode(map, id) {
+// describeNode(map, id, t?) — t is the i18n function.
+export function describeNode(map, id, t) {
+  const tr = t || (k => k);
   const n = map.nodes[id];
   if (!n) return id;
-  if (n.kind === 'base') return n.base + ' bázis (' + BASES[n.base].bonus + ')';
-  if (n.kind === 'p') return 'foszfát (P)';
-  if (n.label === '') return 'szénatom';
-  if (n.label === 'OH') return 'OH-vég';
-  if (n.label === 'O⁻') return 'oxigén (O⁻)';
-  return 'oxigén';
+  if (n.kind === 'base') return tr('node_base', { base: n.base, bonus: tr('base_' + n.base + '_bonus') });
+  if (n.kind === 'p') return tr('node_phosphate');
+  if (n.label === '') return tr('node_carbon');
+  if (n.label === 'OH') return tr('node_oh');
+  if (n.label === 'O⁻') return tr('node_ominus');
+  return tr('node_oxygen');
 }
 
 // Speed stacks as "own turns still boosted": on the player's own turn the current turn counts
@@ -166,21 +168,24 @@ function speedLeft(s, p) {
   return (p.speed || []).map(v => own ? v : v - 1).filter(v => v > 0);
 }
 
-// Display list of a player's bonuses: [{ type, short (badge number or ''), text (chip/tooltip) }].
-export function bonusList(s, p) {
+// bonusList(s, p, t?) — t is the i18n function. Returns display list for a player's bonuses.
+// [{ type, short (badge number or ''), chip (panel label), title (tooltip) }]
+export function bonusList(s, p, t) {
+  const tr = t || (k => k);
   const out = [];
   if (!p.alive) return out;
-  if (p.weapon) out.push({ type: 'weapon', short: '', text: 'fegyver', chip: 'fegyver', title: 'Fegyver: +1 lőtáv' });
-  if (p.burst > 0) out.push({ type: 'burst', short: String(p.burst), text: 'burst ×' + p.burst, chip: '×' + p.burst,
-    title: 'Burst: ' + p.burst + ' töltet — a következő ' + p.burst + ' lövés dupla sebzés' });
+  if (p.weapon) out.push({ type: 'weapon', short: '', chip: tr('bonus_weapon_chip'), title: tr('bonus_weapon_title') });
+  if (p.burst > 0) out.push({ type: 'burst', short: String(p.burst),
+    chip: tr('bonus_burst_chip', { n: p.burst }),
+    title: tr('bonus_burst_title', { n: p.burst }) });
   const sp = speedLeft(s, p);
   if (sp.length) {
     const minLeft = Math.min(...sp);
-    out.push({ type: 'speed', short: String(sp.length), text: 'gyorsítás ×' + sp.length + ' (' + minLeft + ' kör)',
-      chip: '×' + sp.length + ' (' + minLeft + ' kör)',
-      title: 'Gyorsítás: ' + sp.length + ' aktív, +' + sp.length + ' ingyen lépés körönként; a legkorábban lejáró még ' + minLeft + ' saját körig tart' });
+    out.push({ type: 'speed', short: String(sp.length),
+      chip: tr('bonus_speed_chip', { n: sp.length, min: minLeft }),
+      title: tr('bonus_speed_title', { n: sp.length, min: minLeft }) });
   }
-  if (p.shield) out.push({ type: 'shield', short: '', text: 'pajzs', chip: 'pajzs', title: 'Pajzs: elnyeli a következő találatot; −1 akció/kör (min. 1)' });
+  if (p.shield) out.push({ type: 'shield', short: '', chip: tr('bonus_shield_chip'), title: tr('bonus_shield_title') });
   return out;
 }
 
@@ -206,6 +211,7 @@ export const BADGE_POS = {   // offsets from the figure centre (body radius 24)
 // ---------------------------------------------------------------- board
 export function createBoard(svg, opts) {
   const map = G.buildMap(opts.seq);
+  const tr = opts.t || (k => k);   // translation function
   const nodes = map.nodes;
   let S = null;            // board's own copy of the displayed state (with map); play() moves figures in it
   let me = -1;
@@ -277,7 +283,7 @@ export function createBoard(svg, opts) {
     const g = el('g', { 'class': 'node node-' + n.kind, 'data-id': id }, L.nodes);
     if (n.kind === 'base') {
       el('rect', { x: n.x - ROOM_W / 2 - 7, y: n.y - ROOM_H / 2 - 7, width: ROOM_W + 14, height: ROOM_H + 14, rx: 28, 'class': 'hitarea' }, g);
-      drawRoom(g, n.base, n.x, n.y);
+      drawRoom(g, n.base, n.x, n.y, tr);
     } else if (n.kind === 'p') {
       drawP(g, n.x, n.y, true);
     } else {
@@ -304,7 +310,7 @@ export function createBoard(svg, opts) {
     figEls = S.players.map(p => {
       const g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
-      drawFigToken(g, p.id, p.id === me ? 'Te' : String(p.id + 1));
+      drawFigToken(g, p.id, p.id === me ? tr('you') : String(p.id + 1));
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === me) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
       g.addEventListener('mouseenter', e => onFigHover(p.id, e));
@@ -330,7 +336,7 @@ export function createBoard(svg, opts) {
     const g = figEls[p.id].querySelector('.badges');
     clear(g);
     const pos = BADGE_POS[nodes[p.node].kind === 'base' ? 'base' : 'node'];
-    bonusList(S, p).forEach(b => {
+    bonusList(S, p, tr).forEach(b => {
       const bg = el('g', { 'class': 'badge badge-' + b.type }, g);
       el('title', {}, bg, b.title);
       drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
@@ -410,16 +416,16 @@ export function createBoard(svg, opts) {
 
   function nodeInfo(id) {
     const n = nodes[id];
-    const lines = [[['b', describeNode(map, id)]]];
-    if (n.kind === 'base') lines.push([BASES[n.base].name + ' — ' + BASES[n.base].eff]);
+    const lines = [[['b', describeNode(map, id, tr)]]];
+    if (n.kind === 'base') lines.push([tr('base_' + n.base + '_name') + ' — ' + tr('base_' + n.base + '_eff')]);
     if (S.items[id]) {
       const spot = S.items[id];
       const type = G.itemAt(S, id);
       if (type !== null) {
-        lines.push(['Tárgy — ', ['b', ITEMS[type].title + ':'], ' ' + ITEMS[type].desc]);
-        if (me >= 0 && S.turn === me && S.players[me].alive && !G.canTake(S, me, type)) lines.push([['warn', 'Nem veszed fel: ' + ITEMS[type].no]]);
+        lines.push([tr('tip_item').split('{title}')[0], ['b', tr('item_' + type + '_title') + ':'], ' ' + tr('item_' + type + '_desc')]);
+        if (me >= 0 && S.turn === me && S.players[me].alive && !G.canTake(S, me, type)) lines.push([['warn', tr('tip_item_no', { reason: tr('item_' + type + '_no') })]]);
       } else {
-        lines.push(['Tárgyhely (' + ITEMS[spot.type].name + ') — újratermelődik ' + G.itemCountdown(S, id) + ' kör múlva']);
+        lines.push([tr('tip_item_slot', { name: tr('item_' + spot.type + '_name'), n: G.itemCountdown(S, id) })]);
       }
     }
     return lines;
@@ -436,10 +442,11 @@ export function createBoard(svg, opts) {
         const pts = path.map(nid => { const p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         const freeUse = Math.min(r[id], S.freeMoves || 0);
-        lines.push(['→ ' + r[id] + ' lépés' + (freeUse ? ' (' + freeUse + ' ingyen)' : '') + ', marad ' + (S.actions - (r[id] - freeUse)) + ' akció']);
+        const free = freeUse ? tr('tip_move_free', { n: freeUse }) : '';
+        lines.push([tr('tip_move', { cost: r[id], free, left: S.actions - (r[id] - freeUse) })]);
       } else if (id !== S.players[me].node) {
         const d = G.distances(map, S.players[me].node)[id];
-        lines.push([['warn', G.occupied(S, id) ? 'Foglalt mező' : 'Nem elérhető (' + d + ' lépés)']]);
+        lines.push([['warn', G.occupied(S, id) ? tr('tip_occupied') : tr('tip_unreachable', { n: d })]]);
       }
     }
     showTip(lines, e);
@@ -457,23 +464,23 @@ export function createBoard(svg, opts) {
     const p = S.players[pid];
     if (!p.alive) return;
     clear(L.path);
-    const lines = [[['b', opts.name(pid)], ' — ' + p.hp + ' élet']];
-    const bl = bonusList(S, p);
-    if (bl.length) lines.push(['Bónusz: ' + bl.map(x => x.text).join(' · ')]);
+    const lines = [[['b', opts.name(pid)], ' — ' + tr('hp_title', { n: p.hp })]];
+    const bl = bonusList(S, p, tr);
+    if (bl.length) lines.push([tr('tip_fig_bonus', { bonuses: bl.map(x => x.chip).join(' · ') })]);
     const b = G.baseAt(S, pid);
-    if (b) lines.push([BASES[b].bonus + ': ' + BASES[b].eff]);
+    if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
     if (pid !== me && canAct()) {
       const d = G.distances(map, S.players[me].node)[p.node];
-      lines.push(['Távolság: ' + d + ' (lőtávod ' + G.range(S, me) + ')']);
-      lines.push(['Találati esély: ', ['b', Math.round(G.hitChance(S, me, pid) * 100) + '%']]);
+      lines.push([tr('tip_dist', { d, range: G.range(S, me) })]);
+      lines.push([tr('tip_hit_chance').split('{pct}')[0], ['b', Math.round(G.hitChance(S, me, pid) * 100) + '%'], tr('tip_hit_chance').split('{pct}')[1] || '']);
       if (G.canShoot(S, me, pid)) {
-        lines.push(['Kattints a lövéshez (2 akció)']);
-        const a = figPos(S.players[me].node), t = figPos(p.node);
-        el('line', { x1: a.x, y1: a.y, x2: t.x, y2: t.y, 'class': 'aim' }, L.path);
+        lines.push([tr('tip_shoot')]);
+        const a = figPos(S.players[me].node), tgt = figPos(p.node);
+        el('line', { x1: a.x, y1: a.y, x2: tgt.x, y2: tgt.y, 'class': 'aim' }, L.path);
       } else if (S.actions < 2) {
-        lines.push([['warn', 'Lövéshez 2 akció kell']]);
+        lines.push([['warn', tr('tip_no_actions')]]);
       } else {
-        lines.push([['warn', 'Lőtávon kívül']]);
+        lines.push([['warn', tr('tip_out_of_range')]]);
       }
     }
     showTip(lines, e);

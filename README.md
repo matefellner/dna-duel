@@ -1,75 +1,72 @@
-# DNA Duel (DNS-párbaj)
+# DNA Duel
 
-Körökre osztott lövöldözés egy DNS-szakaszon, egyedül, 3 gépi ellenfél ellen.
+Turn-based shooter on a DNA strand — single-player against 3 bots, or multiplayer (2–4 players).
 
-**Játék:** https://matefellner.github.io/dna-duel/ (vagy töltsd le, és nyisd meg az `index.html`-t)
+**Play (single-player):** https://matefellner.github.io/dna-duel/
 
-## Szabályok röviden
+For the Hungarian version of this document see [README.hu.md](README.hu.md).
 
-A játékban is megnézheted: **Szabályok** gomb a fejlécben (első megnyitáskor magától feljön).
+## Quick Rules
 
-- Te + 3 bot, mindenki mindenki ellen. Az nyer, aki utolsóként áll; ha te esel ki, vége.
-- Kör elején dobsz egy kockával: annyi akciód van, amennyit dobtál. Ami megmarad, elvész.
-- **Lépés:** kötésenként 1 akció. Foglalt mezőn át lehet haladni, de megállni nem.
-- **Lövés:** 2 akció, legfeljebb 3 kötés távolságra. Talál, ha dobás + támadó bónusz > távolság + védő bónusz; lőtávon belül a 6-os mindig talál. Sebzés 1, mindenki 4 élettel indul.
-- **Bázisok** (egy-egy szoba a két szál között). A bónusz csak addig él, amíg a bázison állsz:
-  - **A**denin (Álca): téged 1-gyel nehezebb eltalálni.
-  - **T**imin (Találat): 1-gyel könnyebben találsz.
-  - **C**itozin (Céltávcső): 1-gyel messzebbre lősz.
-  - **G**uanin (Golyó): 1-gyel nagyobbat sebzel.
-- Mindenki egy foszfáton (P) kezd.
-- **Tárgyak** a foszfátok két szélső oxigénjén; rálépéssel, ingyen veszed fel. Felvétel után 4 kör múlva újratermelődnek (az oxigénen visszaszámláló):
-  - **+1 élet** (legfeljebb 4-ig), **fegyver** (+1 lőtáv, egyszerre egy),
-  - **burst**: +3 töltet (legfeljebb 9); minden lövés egyet elhasznál, és amíg van töltet, dupla sebzést ad,
-  - **gyorsítás**: +1 ingyen lépés körönként, 5 saját körön át; halmozható, csak lépésre,
-  - **pajzs**: elnyeli a következő találatot, aztán eltörik; amíg nálad van, 1-gyel kevesebb akciót kapsz (legalább 1). Egyszerre egy.
-- A bónuszok (fegyver, burst-töltet, gyorsítás, pajzs) jelvényként látszanak a figurákon és oldalt a panelen.
+The in-game tutorial covers everything — click **Rules** in the header (it opens automatically on first visit).
 
-## Többjátékos
+- You + up to 3 bots (or other players), everyone against everyone. Last one standing wins.
+- Each turn you roll a die: that many **actions** to spend. Leftovers are lost.
+- **Move:** 1 action per bond. You can pass through occupied nodes but can't stop on them.
+- **Shoot:** 2 actions, range 3 bonds (measured along the strand). Hits when roll + attack bonus > distance + defence bonus; a 6 always hits within range. Deals 1 damage; everyone starts with 4 HP.
+- **Bases** (rooms connecting the two strands). Bonus applies only while you stand on the base:
+  - **A**denine — **Armor**: defence +1 (harder to hit)
+  - **T**hymine — **Telescope**: range +1 (shoot one bond further)
+  - **C**ytosine — **Crosshair**: attack +1 (easier to hit)
+  - **G**uanine — **Gunpowder**: damage +1 (deal 2 instead of 1)
+- Everyone starts on a phosphate (P). Items spawn on oxygen nodes; walk onto one to pick it up for free.
 
-Körökre osztott többjátékos mód (legfeljebb 4 fő), szobákban. Az egyjátékos oldal változatlan marad GitHubon és a `/solo/` útvonalon.
+## Items
 
-### Hogyan működik
+| Item | Effect |
+|-|-|
+| Heal (+1 HP) | Restore 1 HP, up to 4. |
+| Weapon | +1 range. Only one at a time. |
+| Burst | +3 ammo (max 9). Each shot costs one charge; with ammo deals double damage. |
+| Speed | +1 free move per turn for 5 of your turns. Stacks. Free moves can only be used to move. |
+| Shield | Absorbs the next hit, then breaks. While held: −1 action per turn (min 1). |
 
-- Szobát kóddal vagy linkkel lehet csatlakozni; a nyilvános szobák a főoldalon láthatók.
-- Ha valamelyik ülőhely üres, bot tölti ki.
-- Körönként 60 másodperc van; ha lejár, a kör automatikusan lezárul.
-- Ha lecsatlakozol, egy bot veszi át a helyedet; ha visszatérsz, folytathatod ott, ahol abbahagytad.
+## Bot Personalities
 
-### Helyi fejlesztés
+| Profile | Behaviour |
+|-|-|
+| Sniper | Prioritises the target with the best hit chance. |
+| Rusher | Moves aggressively toward the nearest opponent. |
+| Cautious | Avoids low-HP situations; prefers cover. |
+| Hunter | Chases the weakest opponent. |
+
+## Single-player
+
+Open `index.html` directly in a browser — no server needed.
+
+## Multiplayer
+
+The multiplayer client lives in `web/` and requires the Node.js server in `server/`.
+
+```bash
+# Install dependencies
+npm install
+
+# Start the server (default port 8080)
+npm start          # or: node server/hub.js
+
+# Open the client
+open http://localhost:8080
+```
+
+The UI supports **HU / EN** language switching (button in the header on every screen).
+
+## Local development
 
 ```bash
 npm install
-
-# Vite fejlesztői szerver (5173) + Node szerver (8790):
-npm run dev
-
-# Vagy gyártási build + indítás:
-npm run build && npm start  # → http://localhost:8790
+npm start          # server on :8080 with static file serving
+cd web && npx vite # hot-reload dev server on :5173 (proxies WS to :8080)
+npm test           # run all tests
+npm run build      # production build of the web client
 ```
-
-### Tesztek
-
-```bash
-npm test
-```
-
-### Deploy (fly.io)
-
-```bash
-# Első alkalommal (egyszer kell):
-fly launch --no-deploy
-
-# Minden deploy:
-fly deploy --ha=false   # egy gép kötelező; a szobák memóriában élnek
-```
-
-## Fejlesztés
-
-- `rules.js`: a pálya, a szabályok és a botok, DOM nélkül.
-- `index.html`: az egyjátékos felület.
-- `server/`: Node WebSocket-szerver (szobák, hub).
-- `web/`: React kliens (többjátékos felület).
-- `design.md`: az egyjátékos terv.
-- `design-multiplayer.md`: a többjátékos terv.
-- Tesztek: `npm test`

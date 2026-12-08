@@ -1,56 +1,50 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom, REPLACED_MSG } from './net.js';
-import Theme from './Theme.jsx';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom } from './net.js';
+import Theme, { LangSwitch } from './Theme.jsx';
 import Game from './Game.jsx';
+import { useLang } from './i18n.js';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 const MAX_SEATS = 4;
-const ROOM_GONE_MSG = 'A szoba megszűnt.';
 
 // Error codes that kick us back to lobby
 const ROOM_ERRORS = ['nosuch', 'full', 'running'];
 
+function errorMsg(code, t) {
+  const key = 'error_' + code;
+  const msg = t(key);
+  return msg === key ? t('error_unknown') : msg;
+}
+
 export default function Room({ code, navigate }) {
+  const [, , t] = useLang();
   const net = useSyncExternalStore(subscribe, getSnapshot);
 
-  // Name prompt state (when arriving without a stored name)
   const [nameInput, setNameInput] = useState(() => getStoredName());
   const [nameError, setNameError] = useState('');
-
-  // Notice shown before redirecting (e.g. room not found)
   const [notice, setNotice] = useState('');
 
-  // Join is sent at most once per visit of /r/CODE (this mount + code).
   const joinSentRef = useRef(false);
-  // Once seated here: the lobby object seen while seated. A newer `lobby`
-  // with no room means the server no longer has us in this room.
   const seatedRef = useRef(false);
   const lobbyRef = useRef(null);
 
-  // Errors that force us back to lobby
   useEffect(() => {
-    if (net.error && ROOM_ERRORS.includes(net.error.code)) setNotice(net.error.msg);
-  }, [net.error]);
+    if (net.error && ROOM_ERRORS.includes(net.error.code)) setNotice(errorMsg(net.error.code, t));
+  }, [net.error, t]);
 
-  // A notice always ends on the main page
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => navigate('/'), 2500);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => navigate('/'), 2500);
+    return () => clearTimeout(timer);
   }, [notice, navigate]);
 
-  // New code (shouldn't normally happen without unmount): a fresh visit
   useEffect(() => {
     joinSentRef.current = false;
     seatedRef.current = false;
   }, [code]);
 
-  // Join once we have a confirmed identity; notice when our room disappears
-  // (ended room expired, waiting seat freed during a long disconnect, server
-  // restart): the server then answers with `lobby` instead of `room`.
   useEffect(() => {
     if (!net.me) {
-      // Disconnected before the join was answered: the reconnect may retry it.
       if (!seatedRef.current) joinSentRef.current = false;
       return;
     }
@@ -61,19 +55,19 @@ export default function Room({ code, navigate }) {
       return;
     }
     if (seatedRef.current) {
-      if (!net.room && net.lobby && net.lobby !== lobbyRef.current) setNotice(ROOM_GONE_MSG);
+      if (!net.room && net.lobby && net.lobby !== lobbyRef.current) setNotice(t('room_gone'));
       return;
     }
     if (joinSentRef.current) return;
     joinSentRef.current = true;
     joinRoom(code);
-  }, [net.me, net.room, net.lobby, code]);
+  }, [net.me, net.room, net.lobby, code, t]);
 
   function submitName(e) {
     e && e.preventDefault();
     const trimmed = nameInput.trim();
     if (!NAME_RE.test(trimmed)) {
-      setNameError('Érvénytelen név (3–16 karakter: betű, szám, szóköz, _ -).');
+      setNameError(t('name_error'));
       return;
     }
     setNameError('');
@@ -97,59 +91,56 @@ export default function Room({ code, navigate }) {
     send({ t: 'start' });
   }
 
-  // Another tab took over this player: the connection is gone for good
   if (net.error?.code === 'replaced') {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj</h1>
-          <Theme />
+          <h1>DNS-párbaj / DNA Duel</h1>
+          <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-notice">
-          <p className="notice-msg" role="alert">{REPLACED_MSG}</p>
-          <p className="muted">Ha itt folytatnád, töltsd újra az oldalt.</p>
+          <p className="notice-msg" role="alert">{t('replaced_msg')}</p>
+          <p className="muted">{t('replaced_reload')}</p>
         </main>
       </div>
     );
   }
 
-  // Show notice + loading when redirecting
   if (notice) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj</h1>
-          <Theme />
+          <h1>DNS-párbaj / DNA Duel</h1>
+          <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-notice">
           <p className="notice-msg" role="alert">{notice}</p>
-          <p className="muted">Visszairányítás a főoldalra…</p>
+          <p className="muted">{t('notice_redirect')}</p>
         </main>
       </div>
     );
   }
 
-  // No name yet — ask for it before joining
   const hasName = !!getStoredName() || !!net.me;
   if (!hasName) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj</h1>
-          <Theme />
+          <h1>DNS-párbaj / DNA Duel</h1>
+          <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-name-prompt">
           <div className="panel">
-            <h2>Add meg a neved a belépéshez</h2>
+            <h2>{t('name_prompt_title')}</h2>
             <form onSubmit={submitName}>
-              <label htmlFor="room-name">Neved:</label>
+              <label htmlFor="room-name">{t('lbl_name')}</label>
               <input
                 id="room-name"
                 type="text"
                 className="name-input"
                 value={nameInput}
                 maxLength={16}
-                placeholder="3–16 karakter"
+                placeholder={t('name_placeholder')}
                 autoFocus
                 onChange={e => setNameInput(e.target.value)}
                 aria-describedby={nameError ? 'room-name-err' : undefined}
@@ -157,7 +148,7 @@ export default function Room({ code, navigate }) {
               {nameError && (
                 <p id="room-name-err" className="field-error" role="alert">{nameError}</p>
               )}
-              <button className="btn" type="submit">Belépés</button>
+              <button className="btn" type="submit">{t('btn_enter')}</button>
             </form>
           </div>
         </main>
@@ -165,50 +156,45 @@ export default function Room({ code, navigate }) {
     );
   }
 
-  // Waiting for server / in transit
   const room = net.room?.code === code ? net.room : null;
 
   if (!room) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj</h1>
-          <Theme />
+          <h1>DNS-párbaj / DNA Duel</h1>
+          <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-loading">
           <p className="muted">
-            {net.connected ? `Belépés a szobába: ${code}…` : 'Kapcsolódás…'}
+            {net.connected ? t('room_loading', { code }) : t('connecting')}
           </p>
         </main>
       </div>
     );
   }
 
-  // Playing, or ended for a player of that match → game screen (owns its
-  // header: rules, theme, leave). Seats 0–3 are the match seats; in an ended
-  // room a newcomer sits at index ≥ 4 and gets the waiting view instead.
   const myIdx = room.seats.findIndex(s => s.you);
   const ended = room.status === 'ended';
   if (room.status === 'playing' || (ended && myIdx >= 0 && myIdx < MAX_SEATS)) {
     return <Game room={room} code={code} onLeave={leaveRoom} />;
   }
 
-  // Waiting room (also: newcomer in an ended room — shows who plays next)
   const hostSeat = room.seats[room.hostSeat];
   const isHost = !!hostSeat?.you;
-  const errorMsg = net.error && !ROOM_ERRORS.includes(net.error.code) ? net.error.msg : null;
+  const errMsg = net.error && !ROOM_ERRORS.includes(net.error.code) ? errorMsg(net.error.code, t) : null;
 
-  // Build 4-slot display
   const nextSeats = ended ? room.seats.filter(s => s.next) : room.seats;
   const slots = Array.from({ length: MAX_SEATS }, (_, i) => nextSeats[i] || null);
 
   return (
     <div className="page">
       <header>
-        <h1>DNS-párbaj <small>{code}</small></h1>
+        <h1>DNS-párbaj / DNA Duel <small>{code}</small></h1>
         <div className="hdr-right">
+          <LangSwitch />
           <Theme />
-          <button className="btn btn-secondary btn-sm" onClick={leaveRoom}>Kilépés</button>
+          <button className="btn btn-secondary btn-sm" onClick={leaveRoom}>{t('btn_leave')}</button>
         </div>
       </header>
 
@@ -216,17 +202,17 @@ export default function Room({ code, navigate }) {
         <div className="panel waiting-panel">
           <div className="waiting-meta">
             <span className={`room-vis ${room.public ? 'public' : 'private'}`}>
-              {room.public ? 'Nyilvános' : 'Privát'}
+              {room.public ? t('room_public') : t('room_private')}
             </span>
             <button className="btn btn-sm btn-secondary" onClick={copyLink}>
-              Link másolása
+              {t('btn_copy_link')}
             </button>
           </div>
 
-          {ended && <p className="muted">Az előző meccs véget ért — a házigazda indíthat újat.</p>}
-          {errorMsg && <p className="field-error" role="alert">{errorMsg}</p>}
+          {ended && <p className="muted">{t('room_ended_hint')}</p>}
+          {errMsg && <p className="field-error" role="alert">{errMsg}</p>}
 
-          <ul className="seat-list" aria-label="Helyek">
+          <ul className="seat-list" aria-label={t('rooms_heading')}>
             {slots.map((seat, i) => (
               <li key={i} className={`seat ${seat ? 'occupied' : 'empty'} ${seat?.you ? 'you' : ''} ${!seat?.connected && seat ? 'disconnected' : ''}`}>
                 {seat ? (
@@ -234,15 +220,15 @@ export default function Room({ code, navigate }) {
                     <span className="seat-num">{i + 1}</span>
                     <span className="seat-name">
                       {seat.name}
-                      {seat.you && <span className="you-tag"> (te)</span>}
+                      {seat.you && <span className="you-tag">{t('you_tag')}</span>}
                       {seat === hostSeat && <span className="host-tag"> ★</span>}
                     </span>
-                    {!seat.connected && <span className="seat-status muted">kapcsolódik…</span>}
+                    {!seat.connected && <span className="seat-status muted">{t('reconnecting_tag')}</span>}
                   </>
                 ) : (
                   <>
                     <span className="seat-num">{i + 1}</span>
-                    <span className="seat-name muted">Üres hely</span>
+                    <span className="seat-name muted">{t('seat_empty')}</span>
                   </>
                 )}
               </li>
@@ -252,11 +238,11 @@ export default function Room({ code, navigate }) {
           <div className="waiting-actions">
             {isHost && (
               <button className="btn btn-primary" onClick={startGame}>
-                Indítás
+                {t('btn_start')}
               </button>
             )}
             {!isHost && (
-              <p className="muted waiting-hint">Várakozás a házigazdára…</p>
+              <p className="muted waiting-hint">{t('waiting_for_host')}</p>
             )}
           </div>
         </div>

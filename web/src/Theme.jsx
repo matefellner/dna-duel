@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useLang, LangSwitch } from './i18n.js';
 
 const THEME_KEY = 'dnaGame.theme';
 
@@ -11,7 +12,10 @@ function applyTheme(choice) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
 }
 
+export { LangSwitch };
+
 export default function Theme() {
+  const [, , t] = useLang();
   const [choice, setChoice] = useState(() => {
     try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; }
   });
@@ -31,14 +35,14 @@ export default function Theme() {
   }
 
   return (
-    <div className="theme" role="group" aria-label="Témaválasztó">
+    <div className="theme" role="group" aria-label={t('theme_aria')}>
       {['auto', 'light', 'dark'].map(c => (
         <button
           key={c}
           aria-pressed={choice === c}
           onClick={() => pick(c)}
         >
-          {c === 'auto' ? 'Auto' : c === 'light' ? 'Világos' : 'Sötét'}
+          {c === 'auto' ? t('theme_auto') : c === 'light' ? t('theme_light') : t('theme_dark')}
         </button>
       ))}
     </div>

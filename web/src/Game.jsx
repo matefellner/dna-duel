@@ -3,9 +3,10 @@
 // next `state` message decides. Engine globals from /rules.js are used for display only.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send } from './net.js';
-import Theme from './Theme.jsx';
+import Theme, { LangSwitch } from './Theme.jsx';
 import { createBoard, bonusList, describeNode, BASES, ITEMS, figColor, boltPath, chevronPath, crossPath, shieldPath } from './board.js';
 import { openTutorial } from './tutorial.js';
+import { useLang } from './i18n.js';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt (rules.js)
@@ -37,20 +38,72 @@ function Icon({ type }) {
   return null;
 }
 
-// Own turn, input open: the single gate for clicks, „Kör vége” and auto-end.
+// Own turn, input open: the single gate for clicks, end-turn and auto-end.
 function canActFor(s, me, blocked) {
   return !blocked && !!s && me >= 0 && s.over === null && s.turn === me &&
     !!s.players[me] && s.players[me].alive && !s.players[me].isBot;
 }
 
-function winnerTitle(winner, me, nameOf) {
-  if (winner === null || winner === undefined) return 'A botok nyertek';
-  if (winner === me) return 'Te nyertél';
-  return nameOf(winner) + ' nyert';
+// Render a structured log entry to HTML string.
+function renderLogEntry(entry, t, map) {
+  const tr = t || (k => k);
+  const { tag, data } = entry;
+  if (tag === 'turn') {
+    const { pnName, roll, actions, shield } = data;
+    const rollTxt = !shield
+      ? tr('log_roll_plain', { n: actions })
+      : actions < roll
+        ? tr('log_roll_shield_reduced', { roll, n: actions })
+        : tr('log_roll_shield_min', { roll, n: actions });
+    return data.isMe
+      ? tr('log_turn_you', { rollTxt })
+      : tr('log_turn_bot', { name: pnName, rollTxt });
+  }
+  if (tag === 'move') {
+    const { pnName, destId, cost, pickups } = data;
+    const dest = describeNode(map, destId, tr);
+    return tr('log_move', { name: pnName, node: dest, cost });
+  }
+  if (tag === 'pickup') {
+    const { pnName, item } = data;
+    return tr('log_pickup', { name: pnName, item: tr('item_' + item + '_name') });
+  }
+  if (tag === 'shot') {
+    const { who, target, roll, hit, shielded, damage, burst } = data;
+    const outcome = shielded
+      ? tr('log_shot_shielded_outcome')
+      : hit
+        ? tr('log_shot_hit_outcome', { dmg: damage, burst: burst ? tr('log_burst_suffix') : '' })
+        : tr('log_shot_miss_outcome');
+    return tr('log_shot_mp', { who, target, roll, outcome });
+  }
+  if (tag === 'elim') {
+    return data.isMe ? tr('log_elim_you') : tr('log_elim_bot', { name: data.name });
+  }
+  if (tag === 'timeout') {
+    return data.isMe ? tr('log_timeout_you') : tr('log_timeout', { name: data.name });
+  }
+  if (tag === 'takeover') {
+    return data.isMe ? tr('log_takeover_you') : tr('log_takeover', { name: data.name });
+  }
+  if (tag === 'humanBack') {
+    return data.isMe ? tr('log_humanback_you') : tr('log_humanback', { name: data.name });
+  }
+  if (tag === 'over') {
+    const { winner, me: myId, winnerName } = data;
+    if (winner === null || winner === undefined) return tr('log_over_bots');
+    if (winner === myId) return tr('log_over_you');
+    return tr('log_over_other', { name: winnerName });
+  }
+  if (tag === 'newmatch') {
+    return tr('log_newmatch_mp', { you: tr('you') });
+  }
+  return data.text || '';
 }
 
 export default function Game({ room, code, onLeave }) {
   const net = useSyncExternalStore(subscribe, getSnapshot);
+  const [lang, , t] = useLang();
   const me = room.seats.findIndex(s => s.you);
   const map = useMemo(() => G.buildMap(room.seq), [room.seq]);
 
@@ -58,7 +111,7 @@ export default function Game({ room, code, onLeave }) {
   const [busy, setBusy] = useState(false);       // animations playing
   const [pending, setPending] = useState(false); // intent sent, waiting for the server
   const [tutOpen, setTutOpen] = useState(false);
-  const [log, setLog] = useState([]);            // [{ text, cls, n }]
+  const [log, setLog] = useState([]);            // [{ tag, data, cls, n }]
   const [die, setDie] = useState(null);          // { value, cap, n }
   const [errMsg, setErrMsg] = useState('');
   const [endHidden, setEndHidden] = useState(false);
@@ -73,6 +126,7 @@ export default function Game({ room, code, onLeave }) {
   live.current.room = room;
   live.current.me = me;
   live.current.tutOpen = tutOpen;
+  live.current.t = t;
 
   function nameOf(pid, s) {
     const st = s || (view && view.state);
@@ -95,8 +149,9 @@ export default function Game({ room, code, onLeave }) {
     L.busy = false;
     L.pending = false;
 
+    const tr = () => L.t || (k => k);
     const pn = (pid, s) => {
-      if (pid === L.me) return 'Te';
+      if (pid === L.me) return (tr())('you');
       const p = s && s.players[pid];
       const seat = L.room.seats[pid];
       return (p && p.name) || (seat && seat.name) || String(pid + 1);
@@ -116,6 +171,7 @@ export default function Game({ room, code, onLeave }) {
     L.gateChanged = () => { board.refresh(); if (!running) maybeAutoEnd(); };
 
     const board = createBoard(svgRef.current, {
+      t: L.t,
       seq: L.room.seq,
       name: pid => pn(pid, shown),
       canAct,
@@ -124,54 +180,54 @@ export default function Game({ room, code, onLeave }) {
     });
     boardRef.current = board;
 
-    function pushLog(lines) {
-      if (!lines.length) return;
+    function pushLog(entries) {
+      if (!entries.length) return;
       setLog(l => {
-        const out = l.concat(lines.map(x => ({ text: x[0], cls: x[1] || '', n: ++logN })));
+        const out = l.concat(entries.map(e => ({ ...e, n: ++logN })));
         return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out;
       });
     }
     function showDie(value, cap) { setDie({ value, cap, n: ++dieN }); }
 
-    // Log lines + die caption for one event (wording as index.html translateLog / pushLog).
+    // Log lines + die caption for one event (using structured entries for re-translation).
     function describe(ev, st) {
       const a = pn(ev.pid, st);
+      const tFn = tr();
       if (ev.type === 'turn') {
         const p = st.players[ev.pid];
         const shield = (p && p.shield) || ev.actions < ev.roll;
-        // Shield cost: the server already applied it; the UI only explains the difference.
-        const rollTxt = !shield ? 'dobás ' + ev.actions
-          : ev.actions < ev.roll ? 'dobás ' + ev.roll + ', pajzs −1 → ' + ev.actions + ' akció'
-          : 'dobás ' + ev.roll + ', pajzs (min. 1) → ' + ev.actions + ' akció';
-        pushLog([[(ev.pid === L.me ? 'Te köröd' : a + ' köre') + ': ' + rollTxt, 'sys']]);
-        showDie(ev.roll, <>Kördobás: <b>{a}</b><br />{shield ? rollTxt : ev.actions + ' akció'}</>);
+        pushLog([{ tag: 'turn', data: { pnName: a, roll: ev.roll, actions: ev.actions, shield, isMe: ev.pid === L.me }, cls: 'sys' }]);
+        const rollTxt = !shield ? tFn('log_roll_plain', { n: ev.actions })
+          : ev.actions < ev.roll ? tFn('log_roll_shield_reduced', { roll: ev.roll, n: ev.actions })
+          : tFn('log_roll_shield_min', { roll: ev.roll, n: ev.actions });
+        showDie(ev.roll, <>{ev.pid === L.me ? tFn('log_turn_you', { rollTxt }) : tFn('log_turn_bot', { name: a, rollTxt })}<br />{rollTxt}</>);
       } else if (ev.type === 'move') {
         const path = ev.path || [];
-        const lines = [[a + ' → ' + describeNode(map, path[path.length - 1]) + ' (' + (path.length - 1) + ' lépés)']];
+        const destId = path[path.length - 1];
+        const cost = path.length - 1;
+        pushLog([{ tag: 'move', data: { pnName: a, destId, cost }, cls: '' }]);
         (ev.pickups || []).forEach(pu => {
-          if (ITEMS[pu.item]) lines.push([a + ': ' + ITEMS[pu.item].name + ' felvéve', 'sys']);
+          if (ITEMS[pu.item]) pushLog([{ tag: 'pickup', data: { pnName: a, item: pu.item }, cls: 'sys' }]);
         });
-        pushLog(lines);
       } else if (ev.type === 'shot') {
-        const t = pn(ev.target, st);
-        const lines = [[a + ' → ' + t + ': lövés, dobás ' + ev.roll + ' — ' +
-          (ev.shielded ? 'TALÁLT, de a pajzs elnyelte (pajzs elveszett)' : ev.hit ? 'TALÁLT (−' + ev.damage + ')' : 'mellé') +
-          (ev.burst ? ' [burst ×2]' : ''), ev.hit && !ev.shielded ? 'hit' : '']];
-        if (ev.kills) lines.push([ev.target === L.me ? 'Kiestél.' : t + ' kiesett.', 'big']);
-        pushLog(lines);
-        showDie(ev.roll, <>Lövés: <b>{a} → {t}</b><br />
-          {ev.shielded ? <>Talált, de a <b>pajzs</b> elnyelte</> : ev.hit ? 'Talált, −' + ev.damage + ' élet' : 'Mellé'}
-          {ev.burst ? <> <b>(burst ×2)</b></> : null}</>);
+        const tgt = pn(ev.target, st);
+        const hitEntry = { tag: 'shot', data: { who: a, target: tgt, roll: ev.roll, hit: ev.hit, shielded: ev.shielded, damage: ev.damage, burst: ev.burst }, cls: ev.hit && !ev.shielded ? 'hit' : '' };
+        pushLog([hitEntry]);
+        if (ev.kills) pushLog([{ tag: 'elim', data: { isMe: ev.target === L.me, name: tgt }, cls: 'big' }]);
+        const outcome = ev.shielded
+          ? tFn('log_shot_shielded_outcome')
+          : ev.hit ? tFn('log_shot_hit_outcome', { dmg: ev.damage, burst: ev.burst ? tFn('log_burst_suffix') : '' })
+          : tFn('log_shot_miss_outcome');
+        showDie(ev.roll, <>{tFn('log_shot_mp', { who: a, target: tgt, roll: ev.roll, outcome })}</>);
       } else if (ev.type === 'timeout') {
-        pushLog([[ev.pid === L.me ? 'Lejárt az időd, a köröd véget ért.' : a + ': lejárt az idő, a kör véget ért.', 'sys']]);
+        pushLog([{ tag: 'timeout', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
       } else if (ev.type === 'botTakeover') {
-        pushLog([[ev.pid === L.me ? 'A helyedet egy bot vette át.' : a + ' helyét egy bot vette át.', 'sys']]);
+        pushLog([{ tag: 'takeover', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
       } else if (ev.type === 'humanBack') {
-        pushLog([[ev.pid === L.me ? 'Visszatértél, újra te irányítasz.' : a + ' visszatért.', 'sys']]);
+        pushLog([{ tag: 'humanBack', data: { isMe: ev.pid === L.me, name: a }, cls: 'sys' }]);
       } else if (ev.type === 'over') {
         const w = ev.winner;
-        pushLog([['A játék véget ért: ' + (w === null || w === undefined ? 'a botok nyertek.'
-          : w === L.me ? 'győzelem.' : pn(w, st) + ' nyert.'), 'big']]);
+        pushLog([{ tag: 'over', data: { winner: w, me: L.me, winnerName: w != null ? pn(w, st) : '' }, cls: 'big' }]);
       }
     }
 
@@ -190,7 +246,7 @@ export default function Game({ room, code, onLeave }) {
       if (!shown || fresh) {
         setEndHidden(false);
         if (fresh) { setLog([]); setDie(null); }
-        if (st.round === 1 && st.over === null) pushLog([['Új meccs. Te vagy a „Te” feliratú figura.', 'sys']]);
+        if (st.round === 1 && st.over === null) pushLog([{ tag: 'newmatch', data: {}, cls: 'sys' }]);
       }
       return fresh;
     }
@@ -270,7 +326,13 @@ export default function Game({ room, code, onLeave }) {
       if (store.error !== lastErr) {
         lastErr = store.error;
         if (store.error) {
-          if (store.error.code !== 'replaced') setErrMsg(store.error.msg || '');
+          if (store.error.code !== 'replaced') {
+            const code = store.error.code || 'unknown';
+            const tFn = L.t || (k => k);
+            const key = 'error_' + code;
+            const msg = tFn(key);
+            setErrMsg(msg === key ? tFn('error_unknown') : msg);
+          }
           if (L.pending) { L.pending = false; setPending(false); board.refresh(); }
         }
       }
@@ -290,7 +352,7 @@ export default function Game({ room, code, onLeave }) {
       L.intent = null;
       L.gateChanged = null;
     };
-  }, [map]);
+  }, [map, lang]);   // lang in deps → board + log rebuild on language switch
 
   // Re-evaluate highlights whenever an input gate changes (tutorial, room status, seat).
   useEffect(() => { if (live.current.gateChanged) live.current.gateChanged(); }, [tutOpen, room.status, me, busy, pending]);
@@ -304,8 +366,9 @@ export default function Game({ room, code, onLeave }) {
     return () => clearInterval(id);
   }, [deadline]);
 
-  // Tutorial: closed on unmount.
+  // Tutorial: closed on unmount or language switch.
   useEffect(() => () => { if (tutCloseRef.current) tutCloseRef.current(); }, []);
+  useEffect(() => { if (tutCloseRef.current) { tutCloseRef.current(); tutCloseRef.current = null; } }, [lang]);
   function openRules() {
     if (boardRef.current) boardRef.current.clearHover();
     setTutOpen(true);
@@ -314,30 +377,38 @@ export default function Game({ room, code, onLeave }) {
       tutCloseRef.current = null;
       live.current.tutOpen = false;
       setTutOpen(false);
-    });
+    }, t);
   }
 
   // ---------------------------------------------------------------- derived view
   const s = view ? Object.assign({}, view.state, { map }) : null;
   const myTurnOpen = canActFor(s, me, busy || pending || tutOpen || room.status !== 'playing');
-  const pname = pid => (pid === me ? 'Te' : nameOf(pid));
+  const pname = pid => {
+    if (pid === me) return t('you');
+    const p = s && s.players[pid];
+    if (p && p.human === false) return t('profile_' + p.profile) || nameOf(pid);
+    return nameOf(pid);
+  };
   const isOver = room.status === 'ended' || (s && s.over !== null);
   const winner = room.status === 'ended' ? room.winner : (s && s.winner !== undefined ? s.winner : null);
   const isHost = me >= 0 && room.hostSeat === me;
-  const endTitle = isOver ? winnerTitle(winner, me, pid => nameOf(pid)) : '';
+  const endTitle = isOver
+    ? (winner === null || winner === undefined ? t('end_bots_win')
+       : winner === me ? t('end_you_win')
+       : t('end_other_win', { name: nameOf(winner) }))
+    : '';
   const showEnd = isOver && !busy && !endHidden;
   const meDead = s && me >= 0 && s.players[me] && !s.players[me].alive;
-  // Ended room: who holds a seat in the next match (newcomers sit after the 4 match seats).
-  const nextLine = room.status === 'ended'
-    ? 'Következő meccs: ' + room.seats.filter(x => x.next).map(x => (x.you ? 'te' : x.name)).join(', ')
-      + (room.seats.filter(x => x.next).length < 4 ? ' + botok' : '') + '.'
+  const nextPlayers = room.status === 'ended' ? room.seats.filter(x => x.next) : [];
+  const nextLine = nextPlayers.length
+    ? t('next_match_line', { players: nextPlayers.map(x => (x.you ? t('you').toLowerCase() : x.name)).join(', '), bots: nextPlayers.length < 4 ? t('next_match_bots') : '' })
     : '';
 
   let status = '';
   if (s) {
     if (isOver) status = endTitle + '.';
-    else if (s.turn === me) status = myTurnOpen ? 'Te következel — lépj vagy lőj.' : 'Te következel…';
-    else status = nameOf(s.turn) + ' köre…';
+    else if (s.turn === me) status = myTurnOpen ? t('status_your_turn') : t('status_your_turn_wait');
+    else status = t('status_their_turn', { name: nameOf(s.turn) });
   }
   const secs = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
   const timerMine = s && s.turn === me;
@@ -348,40 +419,41 @@ export default function Game({ room, code, onLeave }) {
   return (
     <div className="page game-page">
       <header>
-        <h1>DNS-párbaj <small>{code}</small></h1>
+        <h1>DNS-párbaj / DNA Duel <small>{code}</small></h1>
         <div className="hdr-right">
-          <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={openRules}>Szabályok</button>
+          <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={openRules}>{t('tut0_title')}</button>
+          <LangSwitch />
           <Theme />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onLeave}>Kilépés</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onLeave}>{t('btn_leave')}</button>
         </div>
       </header>
       <main className="game-main">
         <div className={'board-wrap' + (busy ? ' busy' : '')}>
-          <svg ref={svgRef} className="board-svg" xmlns="http://www.w3.org/2000/svg" aria-label="Játéktábla" />
-          {!s && <p className="muted board-wait">Játék betöltése…</p>}
+          <svg ref={svgRef} className="board-svg" xmlns="http://www.w3.org/2000/svg" aria-label={t('game_loading')} />
+          {!s && <p className="muted board-wait">{t('game_loading')}</p>}
         </div>
         <aside className="game-aside">
           <div className="status" role="status">{status}</div>
-          {meDead && !isOver && <div className="meta">Kiestél — nézőként követed a meccset.</div>}
+          {meDead && !isOver && <div className="meta">{t('dead_spectating')}</div>}
           {secs !== null && (
             <div className={'timer' + (timerMine ? ' mine' : '') + (secs <= 10 ? ' low' : '')}>
-              {timerMine ? 'Hátralévő időd: ' : nameOf(s.turn) + ' ideje: '}<b>{secs} mp</b>
+              {timerMine ? t('timer_mine') : t('timer_theirs', { name: nameOf(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>
             </div>
           )}
           <div className="row">
             <div className={'die' + (die ? ' pop' : '')} key={die ? die.n : 0}>{die ? die.value : '–'}</div>
-            <div className="die-cap">{die ? die.cap : 'Még nem volt dobás.'}</div>
+            <div className="die-cap">{die ? die.cap : t('die_initial')}</div>
           </div>
           {s && (
             <div className="row between">
-              <div className="actions">Akciók: <b>{s.actions}</b>
+              <div className="actions">{t('lbl_actions')} <b>{s.actions}</b>
                 <span className="pips">
                   {Array.from({ length: 6 }, (_, i) => <i key={i} className={i < s.actions ? 'on' : ''} />)}
-                  {Array.from({ length: s.freeMoves || 0 }, (_, i) => <i key={'f' + i} className="free" title="ingyen lépés" />)}
+                  {Array.from({ length: s.freeMoves || 0 }, (_, i) => <i key={'f' + i} className="free" title={t('pip_free_title')} />)}
                 </span>
-                <span className="free-txt">{s.freeMoves > 0 ? '+' + s.freeMoves + ' ingyen lépés' : ''}</span>
+                <span className="free-txt">{s.freeMoves > 0 ? t('free_moves', { n: s.freeMoves }) : ''}</span>
               </div>
-              <div className="round">Kör: <b>{s.round}</b></div>
+              <div className="round">{t('lbl_round')} <b>{s.round}</b></div>
             </div>
           )}
           {s && (
@@ -391,29 +463,29 @@ export default function Game({ room, code, onLeave }) {
                 const active = p.alive && s.over === null && s.turn === p.id;
                 const b = p.alive ? G.baseAt(s, p.id) : null;
                 const extras = [];
-                if (b) extras.push(BASES[b].bonus + ': ' + BASES[b].eff);
-                if (!p.alive) extras.push('kiesett');
-                const chips = bonusList(s, p);
+                if (b) extras.push(t('base_' + b + '_bonus') + ': ' + t('base_' + b + '_eff'));
+                if (!p.alive) extras.push(t('log_elim_you').replace('.', ''));
+                const chips = bonusList(s, p, t);
                 const h = Math.max(0, p.hp);
                 return (
                   <li key={p.id} className={!p.alive ? 'dead' : active ? 'active' : ''}>
-                    <span className="chip" style={{ background: figColor(p.id) }}>{p.id === me ? 'Te' : p.id + 1}</span>
+                    <span className="chip" style={{ background: figColor(p.id) }}>{p.id === me ? t('you') : p.id + 1}</span>
                     <div>
                       <div>
                         {pname(p.id)}
                         {p.id === me && p.name ? <span className="meta"> ({p.name})</span> : null}
-                        {p.human && p.isBot ? <span className="meta"> (bot)</span> : null}
-                        {p.human && !p.isBot && seat && !seat.connected ? <span className="meta"> (kapcsolódik…)</span> : null}
+                        {p.human && p.isBot ? <span className="meta">{t('bot_tag')}</span> : null}
+                        {p.human && !p.isBot && seat && !seat.connected ? <span className="meta"> {t('reconnecting_tag')}</span> : null}
                       </div>
                       <div className="bonuses">
                         {chips.map(x => (
                           <span key={x.type} className={'bchip bchip-' + x.type} title={x.title}><Icon type={x.type} />{x.chip}</span>
                         ))}
                         {extras.length ? <span className="meta">{extras.join(' · ')}</span> : null}
-                        {!chips.length && !extras.length ? <span className="meta">{' '}</span> : null}
+                        {!chips.length && !extras.length ? <span className="meta">{' '}</span> : null}
                       </div>
                     </div>
-                    <span className="hp" title={h + ' élet'}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, 4 - h))}</span></span>
+                    <span className="hp" title={t('hp_title', { n: h })}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, 4 - h))}</span></span>
                   </li>
                 );
               })}
@@ -423,17 +495,19 @@ export default function Game({ room, code, onLeave }) {
           {isOver && endHidden && (
             <div className="end-banner">
               <b>{endTitle}</b>
-              {isHost ? <button type="button" className="btn btn-primary btn-sm" onClick={newMatch}>Új meccs</button>
-                : <span className="meta">A házigazda indíthat új meccset.</span>}
+              {isHost ? <button type="button" className="btn btn-primary btn-sm" onClick={newMatch}>{t('btn_new_match')}</button>
+                : <span className="meta">{t('in_game_nonhost')}</span>}
               {nextLine && <span className="meta">{nextLine}</span>}
             </div>
           )}
           <div className="buttons">
-            <button type="button" disabled={!myTurnOpen} onClick={endTurn}>Kör vége</button>
+            <button type="button" disabled={!myTurnOpen} onClick={endTurn}>{t('lbl_end_turn')}</button>
           </div>
-          <div className="log-title">Eseménynapló</div>
+          <div className="log-title">{t('lbl_log')}</div>
           <ul className="log">
-            {log.slice().reverse().map(x => <li key={x.n} className={x.cls}>{x.text}</li>)}
+            {log.slice().reverse().map(x => (
+              <li key={x.n} className={x.cls} dangerouslySetInnerHTML={{ __html: renderLogEntry(x, t, map) }} />
+            ))}
           </ul>
         </aside>
       </main>
@@ -441,13 +515,13 @@ export default function Game({ room, code, onLeave }) {
         <div className="overlay show" role="dialog" aria-modal="true" aria-labelledby="ov-title">
           <div className="card">
             <h2 id="ov-title">{endTitle}</h2>
-            <p>{meDead ? 'Kiestél.' : 'Vége a meccsnek.'} {s ? s.round + '. kör.' : ''}</p>
+            <p>{meDead ? t('end_you_dead') : t('end_match_over')} {s ? t('end_round', { n: s.round }) : ''}</p>
             <div className="ov-buttons">
-              {isHost && <button type="button" onClick={newMatch}>Új meccs</button>}
-              <button type="button" className="secondary" onClick={() => setEndHidden(true)}>Vissza a szobába</button>
-              <button type="button" className="secondary" onClick={onLeave}>Kilépés</button>
+              {isHost && <button type="button" onClick={newMatch}>{t('btn_new_match')}</button>}
+              <button type="button" className="secondary" onClick={() => setEndHidden(true)}>{t('back_room')}</button>
+              <button type="button" className="secondary" onClick={onLeave}>{t('btn_leave')}</button>
             </div>
-            {!isHost && <p className="ov-hint">Új meccset a házigazda indíthat.</p>}
+            {!isHost && <p className="ov-hint">{t('end_host_only')}</p>}
             {nextLine && <p className="ov-hint">{nextLine}</p>}
           </div>
         </div>
