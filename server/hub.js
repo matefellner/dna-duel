@@ -77,12 +77,31 @@ function createHub({ rules, rng, log } = {}) {
     return list;
   }
 
+  // Build active list: public rooms currently being played
+  function getActiveList() {
+    const list = [];
+    for (const r of rooms.values()) {
+      if (r.public && r.status === 'playing') {
+        const hostSeat = r.seats[r.hostSeat];
+        list.push({
+          code: r.code,
+          host: hostSeat ? hostSeat.name : '',
+          humans: r.seats.filter(s => s.human && !s.left).length,
+          bots:   r.seats.filter(s => !s.human).length,
+          round:  r.game ? r.game.getRound() : 0
+        });
+      }
+    }
+    return list;
+  }
+
   // Send lobby to every connected non-room connection that has said hello
   function broadcastLobby() {
-    const list = getLobbyList();
+    const rooms_list = getLobbyList();
+    const active = getActiveList();
     for (const conn of conns.values()) {
       if (conn.name && !conn.roomCode) {
-        conn.send({ t: 'lobby', rooms: list });
+        conn.send({ t: 'lobby', rooms: rooms_list, active });
       }
     }
   }
@@ -275,7 +294,7 @@ function createHub({ rules, rng, log } = {}) {
     }
 
     // No room: send current lobby
-    sendTo(cid, { t: 'lobby', rooms: getLobbyList() });
+    sendTo(cid, { t: 'lobby', rooms: getLobbyList(), active: getActiveList() });
   }
 
   function handleCreate(cid, obj) {
@@ -453,6 +472,7 @@ function createHub({ rules, rng, log } = {}) {
     fixHost(room);
     sendRoom(room);
     room.game.flush();
+    if (room.public && room.status === 'playing') broadcastLobby(); // human regained
   }
 
   // Connection closed while playing/ended: seat stays, marked disconnected.
@@ -464,6 +484,7 @@ function createHub({ rules, rng, log } = {}) {
     fixHost(room);
     checkAbandon(room);
     sendRoom(room);
+    if (room.public && room.status === 'playing') broadcastLobby(); // human lost
   }
 
   // Explicit leave from playing/ended: seat goes to a bot for good.
@@ -531,7 +552,8 @@ function createHub({ rules, rng, log } = {}) {
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
       broadcast: msg => { for (const s of seats) if (s.cid && s.connected) sendTo(s.cid, msg); },
       onOver: winner => onGameOver(room, game, winner),
-      onError: err => { log(err); deleteRoom(room); }
+      onError: err => { log(err); deleteRoom(room); },
+      onRound: () => { if (room.public) broadcastLobby(); }
     });
     room.game = game;
     // Humans still in their waiting-room grace get the in-game grace instead.

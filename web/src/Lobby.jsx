@@ -2,6 +2,7 @@ import { useState, useEffect, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate } from './net.js';
 import Theme, { LangSwitch } from './Theme.jsx';
 import { useLang } from './i18n.js';
+import Demo from './Demo.jsx';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 
@@ -65,6 +66,7 @@ export default function Lobby({ navigate }) {
   }, [net.me, net.room, navigate]);
 
   const rooms = net.lobby?.rooms || [];
+  const active = net.lobby?.active || [];
   const replaced = net.error?.code === 'replaced';
   const serverError = net.error && !['nosuch', 'full', 'running', 'replaced'].includes(net.error.code)
     ? errorMsg(net.error.code, t) : null;
@@ -80,7 +82,9 @@ export default function Lobby({ navigate }) {
       </header>
 
       <main className="lobby">
-        <section className="lobby-controls">
+        <div className="lobby-top">
+          <Demo />
+          <section className="lobby-controls">
           <div className="field-row">
             <label htmlFor="mp-name">{t('lbl_name')}</label>
             <input
@@ -147,6 +151,7 @@ export default function Lobby({ navigate }) {
             </a>
           </div>
         </section>
+        </div>{/* lobby-top */}
 
         <section className="lobby-list">
           <h2 className="list-heading">{t('rooms_heading')}</h2>
@@ -192,6 +197,32 @@ export default function Lobby({ navigate }) {
             </table>
           )}
         </section>
+
+        {active.length > 0 && (
+          <section className="lobby-list">
+            <h2 className="list-heading">{t('active_heading')}</h2>
+            <table className="room-table">
+              <thead>
+                <tr>
+                  <th>{t('col_code')}</th>
+                  <th>{t('col_host')}</th>
+                  <th>{t('col_players')}</th>
+                  <th>{t('lbl_round')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {active.map(r => (
+                  <tr key={r.code}>
+                    <td className="room-code">{r.code}</td>
+                    <td>{r.host}</td>
+                    <td>{t('active_players', { humans: r.humans, bots: r.bots })}</td>
+                    <td>{t('active_round', { n: r.round })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
       </main>
     </div>
   );

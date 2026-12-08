@@ -10,7 +10,7 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // seats: the room's 4 seat objects (index = pid); game writes seat.isBot.
 // broadcast(msg): send to every connected seat. onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
-function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver, onError }) {
+function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver, onError, onRound }) {
   let state    = null;
   let events   = [];
   let token    = 0;     // bumped on every turn change / driver change / dispose
@@ -90,8 +90,11 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
 
   function nextTurn() {
     rules.endTurn(state);
+    if (onRound) onRound(state.round);
     beginTurn();
   }
+
+  function getRound() { return state ? state.round : 0; }
 
   function finish() {
     stopTimers();
@@ -193,7 +196,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     stopTimers();
   }
 
-  return { start, intent, takeover, humanBack, flush, stateMsg, dispose };
+  return { start, intent, takeover, humanBack, flush, stateMsg, dispose, getRound };
 }
 
 module.exports = { createGame };

@@ -963,3 +963,50 @@ test('takeover profile', (t) => {
   const afterBack = lastOf(msgs, 'state').state;
   assert.strictEqual(afterBack.players[0].profile, null, 'returned human seat gets null profile');
 });
+
+test('lobby lists active games', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = createHub({ rules, rng: rules.makeRng(7) });
+
+  // observer outside any room
+  const obs = stranger(hub);
+  const lobbyInit = lastOf(obs.msgs, 'lobby');
+  assert.ok(Array.isArray(lobbyInit.active), 'lobby has active field');
+  assert.equal(lobbyInit.active.length, 0, 'no active games initially');
+
+  // create and start a public game (1 human + 3 bots)
+  const a = mkSend();
+  const ac = hub.open(a.fn);
+  hub.message(ac, { t: 'hello', token: 'ta', name: 'Alice' });
+  hub.message(ac, { t: 'create', public: true });
+  const pubCode = lastOf(a.msgs, 'room').code;
+
+  // waiting: not in active
+  assert.equal(lastOf(obs.msgs, 'lobby').active.length, 0, 'waiting not in active');
+
+  hub.message(ac, { t: 'start' });
+
+  // playing: in active
+  const afterStart = lastOf(obs.msgs, 'lobby');
+  assert.equal(afterStart.active.length, 1, 'public playing room in active');
+  const entry = afterStart.active[0];
+  assert.equal(entry.code, pubCode, 'code matches');
+  assert.equal(entry.humans, 1, 'humans count');
+  assert.equal(entry.bots, 3, 'bots count');
+  assert.equal(typeof entry.round, 'number', 'round is a number');
+
+  // private game: not in active
+  const b = mkSend();
+  const bc = hub.open(b.fn);
+  hub.message(bc, { t: 'hello', token: 'tb', name: 'Bob' });
+  hub.message(bc, { t: 'create', public: false });
+  hub.message(bc, { t: 'start' });
+  const afterPrivate = lastOf(obs.msgs, 'lobby');
+  assert.equal(afterPrivate.active.filter(r => r.code !== pubCode).length, 0, 'private not in active');
+
+  // game over: removed from active
+  const over = playOut(t, a.msgs);
+  assert.ok(over, 'game ended');
+  const afterOver = lastOf(obs.msgs, 'lobby');
+  assert.equal(afterOver.active.some(r => r.code === pubCode), false, 'ended not in active');
+});
