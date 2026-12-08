@@ -283,3 +283,428 @@ test('room limit', () => {
   assert.equal(last(mfail).t, 'error');
   assert.equal(last(mfail).code, 'limit');
 });
+
+// ======================= Task 3: games, timers, bots =======================
+const { TURN_MS, BOT_STEP_MS, ENDED_TTL_MS, ABANDON_MS } = require('./hub.js');
+
+const NAMES = ['Alice', 'Bob', 'Carol', 'Dave'];
+const statesOf = msgs => msgs.filter(m => m.t === 'state');
+const eventsOf = msgs => statesOf(msgs).flatMap(m => m.events);
+const lastOf   = (msgs, t) => msgs.filter(m => m.t === t).at(-1);
+// Engine-usable state from a `state` message (map rebuilt from the board seq)
+const full = msg => Object.assign({}, msg.state, { map: rules.buildMap('ACTG') });
+
+// Room with nHumans humans (Alice hosts), mock timers on; not started.
+function gameRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = createHub({ rules: rulesObj, rng: rules.makeRng(seed) });
+  const ps = [];
+  for (let i = 0; i < nHumans; i++) {
+    const { fn, msgs } = mkSend();
+    const cid = hub.open(fn);
+    hub.message(cid, { t: 'hello', token: 'tok' + i, name: NAMES[i] });
+    ps.push({ cid, msgs });
+  }
+  hub.message(ps[0].cid, { t: 'create', public: true });
+  const code = lastOf(ps[0].msgs, 'room').code;
+  for (let i = 1; i < nHumans; i++) hub.message(ps[i].cid, { t: 'join', code });
+  return { hub, ps, code };
+}
+
+// MockTimers.tick does not run timers scheduled during the same tick, so
+// advance in small steps to let setTimeout chains (bot loop) play out.
+function advance(t, ms, step = 100) {
+  for (let left = ms; left > 0; left -= step) t.mock.timers.tick(Math.min(step, left));
+}
+
+function startedGame(t, nHumans, seed) {
+  const g = gameRoom(t, nHumans, seed);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  return g;
+}
+
+function stranger(hub, name = 'Zed') {
+  const { fn, msgs } = mkSend();
+  const cid = hub.open(fn);
+  hub.message(cid, { t: 'hello', token: 'tok-' + name, name });
+  return { cid, msgs };
+}
+
+test('start fills bots', (t) => {
+  const { hub, ps } = gameRoom(t, 2);
+  const obs = stranger(hub);
+  assert.equal(lastOf(obs.msgs, 'lobby').rooms.length, 1);
+
+  hub.message(ps[0].cid, { t: 'start' });
+
+  const room = lastOf(ps[0].msgs, 'room');
+  assert.equal(room.status, 'playing');
+  assert.deepEqual(room.seats.map(s => s.name),  ['Alice', 'Bob', 'Bot 1', 'Bot 2']);
+  assert.deepEqual(room.seats.map(s => s.human), [true, true, false, false]);
+  assert.deepEqual(room.seats.map(s => s.isBot), [false, false, true, true]);
+  assert.deepEqual(room.seats.map(s => s.you),   [true, false, false, false]);
+  assert.equal(lastOf(ps[1].msgs, 'room').seats[1].you, true);
+  assert.equal(lastOf(obs.msgs, 'lobby').rooms.length, 0, 'playing room leaves the lobby');
+
+  for (const p of ps) {
+    const st = lastOf(p.msgs, 'state');
+    assert.ok(st, 'state broadcast');
+    assert.equal(st.state.map, undefined, 'no map on the wire');
+    assert.deepEqual(st.state.players.map(pl => pl.name), ['Alice', 'Bob', 'Bot 1', 'Bot 2']);
+    assert.equal(st.state.turn, 0);
+    assert.equal(st.turnMs, TURN_MS);
+    assert.deepEqual(st.events, [{ type: 'turn', pid: 0, roll: st.state.lastRoll, actions: st.state.actions }]);
+  }
+});
+
+test('notHost', (t) => {
+  const { hub, ps } = gameRoom(t, 2);
+  hub.message(ps[1].cid, { t: 'start' });
+  assert.equal(last(ps[1].msgs).t, 'error');
+  assert.equal(last(ps[1].msgs).code, 'notHost');
+  assert.equal(lastOf(ps[0].msgs, 'room').status, 'waiting');
+  assert.equal(statesOf(ps[0].msgs).length, 0);
+
+  const z = stranger(hub);
+  hub.message(z.cid, { t: 'start' });
+  assert.equal(last(z.msgs).code, 'invalid');
+});
+
+test('intent out of turn', (t) => {
+  const { hub, ps } = startedGame(t, 2);
+  const z = stranger(hub);
+  const st0 = lastOf(ps[0].msgs, 'state');
+  const someNode = Object.keys(rules.reachable(full(st0), 0))[0];
+  const before = ps.map(p => statesOf(p.msgs).length);
+
+  const bad = [
+    [ps[1], { t: 'move', to: someNode }],      // Bob, not on turn
+    [ps[1], { t: 'shoot', target: 0 }],
+    [ps[1], { t: 'end' }],
+    [z,     { t: 'move', to: someNode }],      // not in a game
+    [z,     { t: 'end' }],
+    [ps[0], { t: 'move', to: 42 }],            // malformed from the player on turn
+    [ps[0], { t: 'move' }],
+    [ps[0], { t: 'move', to: '__proto__' }],
+    [ps[0], { t: 'move', to: 'constructor' }],
+    [ps[0], { t: 'move', to: 'nope' }],
+    [ps[0], { t: 'shoot', target: 'x' }],
+    [ps[0], { t: 'shoot', target: 0 }],        // self
+    [ps[0], { t: 'shoot', target: 1 }],        // out of range
+    [ps[0], { t: 'shoot', target: 9 }],
+  ];
+  for (const [p, intent] of bad) {
+    hub.message(p.cid, intent);
+    assert.equal(last(p.msgs).t, 'error', JSON.stringify(intent));
+    assert.equal(last(p.msgs).code, 'invalid', JSON.stringify(intent));
+  }
+  assert.deepEqual(ps.map(p => statesOf(p.msgs).length), before, 'no state change broadcast');
+
+  // Timers unchanged: Alice still times out at exactly TURN_MS.
+  t.mock.timers.tick(TURN_MS - 1);
+  assert.deepEqual(ps.map(p => statesOf(p.msgs).length), before);
+  t.mock.timers.tick(1);
+  const st = lastOf(ps[1].msgs, 'state');
+  assert.deepEqual(st.events[0], { type: 'timeout', pid: 0 });
+  assert.equal(st.state.actions, st.events[1].actions);
+});
+
+test('move and shot events', (t) => {
+  const { hub, ps } = startedGame(t, 1, 3);
+  const alice = ps[0];
+
+  // Human move: event carries the shortest path and real pickups.
+  const st0 = lastOf(alice.msgs, 'state');
+  const s0  = full(st0);
+  const from = s0.players[0].node;
+  const reach = rules.reachable(s0, 0);
+  // prefer a destination whose path crosses an available item
+  const dest = Object.keys(reach).find(id =>
+    rules.shortestPath(s0.map, from, id).slice(1).some(n => rules.itemAt(s0, n) !== null)
+  ) || Object.keys(reach)[0];
+  const path = rules.shortestPath(s0.map, from, dest);
+  hub.message(alice.cid, { t: 'move', to: dest });
+  const st1 = lastOf(alice.msgs, 'state');
+  assert.notEqual(st1, st0);
+  assert.equal(st1.events.length, 1);
+  const mv = st1.events[0];
+  assert.equal(mv.type, 'move');
+  assert.equal(mv.pid, 0);
+  assert.deepEqual(mv.path, Array.from(path));
+  assert.equal(st1.state.players[0].node, dest);
+  for (const pk of mv.pickups) {
+    assert.ok(path.includes(pk.id) && pk.id !== from);
+    assert.equal(pk.item, rules.itemAt(s0, pk.id));
+    assert.ok(st1.state.items[pk.id].readyAt > s0.items[pk.id].readyAt, 'item actually taken');
+  }
+  assert.equal(st1.turnMs, TURN_MS, 'own action does not reset the clock');
+
+  // Play on: Alice shoots whenever she can, else ends; bots act on their own.
+  let humanShot = null;
+  for (let i = 0; i < 5000 && !humanShot; i++) {
+    const st = lastOf(alice.msgs, 'state');
+    if (st.state.over !== null) break;
+    if (st.state.turn === 0) {
+      const s = full(st);
+      const target = [1, 2, 3].find(tid => rules.canShoot(s, 0, tid));
+      if (target !== undefined) {
+        hub.message(alice.cid, { t: 'shoot', target });
+        humanShot = lastOf(alice.msgs, 'state').events[0];
+        assert.equal(humanShot.target, target);
+      } else {
+        hub.message(alice.cid, { t: 'end' });
+      }
+    } else {
+      t.mock.timers.tick(BOT_STEP_MS);
+    }
+  }
+  assert.ok(humanShot, 'Alice got a shot in');
+  assert.equal(humanShot.type, 'shot');
+  assert.equal(humanShot.pid, 0);
+  assert.ok(humanShot.roll >= 1 && humanShot.roll <= 6);
+  for (const k of ['hit', 'burst', 'shielded']) assert.equal(typeof humanShot[k], 'boolean');
+  assert.equal(typeof humanShot.damage, 'number');
+
+  const botShot = eventsOf(alice.msgs).find(e => e.type === 'shot' && e.pid !== 0);
+  assert.ok(botShot, 'bots shoot too');
+});
+
+test('turn timeout', (t) => {
+  const { ps } = startedGame(t, 2);
+  const n = statesOf(ps[1].msgs).length;
+  t.mock.timers.tick(TURN_MS - 1);
+  assert.equal(statesOf(ps[1].msgs).length, n);
+  t.mock.timers.tick(1);
+  const st = lastOf(ps[1].msgs, 'state');
+  assert.equal(statesOf(ps[1].msgs).length, n + 1);
+  assert.deepEqual(st.events.map(e => e.type), ['timeout', 'turn']);
+  assert.deepEqual(st.events[0], { type: 'timeout', pid: 0 });
+  assert.equal(st.events[1].pid, 1);
+  assert.equal(st.state.turn, 1);
+  assert.equal(st.turnMs, TURN_MS);
+});
+
+test('stale turn timer', (t) => {
+  const { hub, ps } = startedGame(t, 2);
+  t.mock.timers.tick(TURN_MS - 100);              // 59.9 s
+  hub.message(ps[0].cid, { t: 'end' });
+  const afterEnd = lastOf(ps[1].msgs, 'state');
+  assert.deepEqual(afterEnd.events.map(e => e.type), ['turn']);
+  assert.equal(afterEnd.state.turn, 1);
+  const n = statesOf(ps[1].msgs).length;
+
+  t.mock.timers.tick(100);                        // old 60 s timer would fire here
+  assert.equal(statesOf(ps[1].msgs).length, n, 'old timer is a no-op');
+  t.mock.timers.tick(TURN_MS - 101);
+  assert.equal(statesOf(ps[1].msgs).length, n);
+  t.mock.timers.tick(1);                          // Bob's own 60 s
+  const st = lastOf(ps[1].msgs, 'state');
+  assert.deepEqual(st.events[0], { type: 'timeout', pid: 1 });
+  assert.equal(eventsOf(ps[1].msgs).filter(e => e.type === 'timeout').length, 1);
+});
+
+test('bot steps paced', (t) => {
+  const { hub, ps } = startedGame(t, 1);
+  const alice = ps[0];
+  hub.message(alice.cid, { t: 'end' });
+  const st = lastOf(alice.msgs, 'state');
+  assert.equal(st.state.turn, 1);
+  assert.equal(st.turnMs, null, 'bot turn has no clock');
+
+  for (let step = 0; step < 3; step++) {
+    const n = statesOf(alice.msgs).length;
+    t.mock.timers.tick(BOT_STEP_MS - 1);
+    assert.equal(statesOf(alice.msgs).length, n, 'no step before 700 ms');
+    t.mock.timers.tick(1);
+    assert.equal(statesOf(alice.msgs).length, n + 1, 'exactly one step per 700 ms');
+    const ev = lastOf(alice.msgs, 'state').events;
+    assert.ok(ev.length >= 1);
+    if (ev[0].type !== 'turn') assert.ok(['move', 'shot'].includes(ev[0].type));
+  }
+});
+
+test('disconnect mid-turn', (t) => {
+  const { hub, ps } = startedGame(t, 2);
+  const bob = ps[1];
+  hub.close(ps[0].cid);
+  assert.equal(lastOf(bob.msgs, 'room').seats[0].connected, false);
+
+  t.mock.timers.tick(GRACE_MS - 1);
+  assert.ok(!eventsOf(bob.msgs).some(e => e.type === 'botTakeover'));
+  t.mock.timers.tick(1);
+  const st = lastOf(bob.msgs, 'state');
+  assert.deepEqual(st.events, [{ type: 'botTakeover', pid: 0 }]);
+  assert.equal(st.turnMs, null);
+  assert.equal(st.state.players[0].isBot, true);
+  const room = lastOf(bob.msgs, 'room');
+  assert.equal(room.seats[0].isBot, true);
+  assert.equal(room.seats[0].human, true);
+
+  const n = statesOf(bob.msgs).length;
+  t.mock.timers.tick(BOT_STEP_MS - 1);
+  assert.equal(statesOf(bob.msgs).length, n);
+  t.mock.timers.tick(1);
+  assert.equal(statesOf(bob.msgs).length, n + 1, 'bot continues the turn');
+  const ev = lastOf(bob.msgs, 'state').events[0];
+  assert.ok(ev.pid === 0 || (ev.type === 'turn' && ev.pid === 1));
+
+  // Alice's 60 s timer was cancelled: no timeout for pid 0, ever.
+  advance(t, TURN_MS * 2);
+  assert.ok(eventsOf(bob.msgs).some(e => e.type === 'timeout' && e.pid === 1), 'game went on');
+  assert.ok(!eventsOf(bob.msgs).some(e => e.type === 'timeout' && e.pid === 0));
+});
+
+test('reconnect restores', (t) => {
+  const { hub, ps } = startedGame(t, 2, 5);
+  const bob = ps[1];
+  const start = lastOf(bob.msgs, 'state');
+  hub.close(ps[0].cid);
+  t.mock.timers.tick(GRACE_MS);                   // takeover
+  t.mock.timers.tick(BOT_STEP_MS);                // one bot step
+  const mid = lastOf(bob.msgs, 'state');
+  assert.equal(mid.events[0].type, 'move', 'bot made a step');
+  assert.equal(mid.state.turn, 0, 'still Alice\'s turn: next bot step would end it');
+  assert.notEqual(mid.state.players[0].node, start.state.players[0].node);
+
+  // Alice comes back with her token mid bot loop.
+  const { fn, msgs } = mkSend();
+  const cid = hub.open(fn);
+  hub.message(cid, { t: 'hello', token: 'tok0', name: 'Alice' });
+  const room = lastOf(msgs, 'room');
+  assert.equal(room.status, 'playing');
+  assert.equal(room.seats[0].you, true);
+  assert.equal(room.seats[0].isBot, false);
+  assert.equal(room.seats[0].connected, true);
+  const back = lastOf(msgs, 'state');
+  assert.deepEqual(back.events, [{ type: 'humanBack', pid: 0 }]);
+  assert.equal(back.turnMs, TURN_MS, 'fresh clock for the remaining actions');
+  assert.equal(back.state.actions + back.state.freeMoves, mid.state.actions + mid.state.freeMoves);
+  assert.equal(back.state.players[0].isBot, false);
+
+  // One driver only: the bot loop is gone, the human clock runs.
+  const n = statesOf(msgs).length;
+  advance(t, TURN_MS - 1);
+  assert.equal(statesOf(msgs).length, n, 'no bot step after reconnect');
+  t.mock.timers.tick(1);
+  assert.deepEqual(lastOf(msgs, 'state').events[0], { type: 'timeout', pid: 0 });
+
+  assert.ok(eventsOf(bob.msgs).some(e => e.type === 'humanBack'));
+});
+
+test('join running', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  const z = stranger(hub, 'Carol');
+  hub.message(z.cid, { t: 'join', code });
+  assert.equal(last(z.msgs).t, 'error');
+  assert.equal(last(z.msgs).code, 'running');
+
+  // Bob drops and comes back: seat restored via hello, join is idempotent.
+  hub.close(ps[1].cid);
+  const { fn, msgs } = mkSend();
+  const cid = hub.open(fn);
+  hub.message(cid, { t: 'hello', token: 'tok1', name: 'Bob' });
+  hub.message(cid, { t: 'join', code });
+  const room = last(msgs.filter(m => m.t !== 'state'));
+  assert.equal(room.t, 'room');
+  assert.equal(room.seats.length, 4);
+  assert.deepEqual(room.seats.map(s => s.you), [false, true, false, false]);
+  assert.equal(room.seats[1].connected, true);
+  assert.ok(lastOf(msgs, 'state'), 'reconnected player gets the game state');
+});
+
+// Tick until the game is over (Alice never acts: her turns time out).
+function playOut(t, msgs) {
+  for (let i = 0; i < 100000; i++) {
+    const over = eventsOf(msgs).find(e => e.type === 'over');
+    if (over) return over;
+    t.mock.timers.tick(BOT_STEP_MS);
+  }
+  return null;
+}
+
+test('game ends to waiting', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);
+  const alice = ps[0];
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'game ended');
+
+  const fin = statesOf(alice.msgs).find(m => m.events.some(e => e.type === 'over'));
+  assert.equal(fin.state.over, 'end');
+  const alive = fin.state.players.filter(p => p.alive);
+  if (over.winner === null) {
+    assert.ok(!alive.some(p => p.human), 'no human alive');
+    assert.ok(alive.length >= 2, 'ended immediately, not a bot-only game');
+  } else {
+    assert.deepEqual(alive.map(p => p.id), [over.winner]);
+  }
+  assert.equal(fin.turnMs, null);
+
+  const room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'ended');
+  assert.equal(room.winner, over.winner);
+  assert.equal(room.seats.length, 4);
+
+  // no more steps after the end
+  const n = statesOf(alice.msgs).length;
+  advance(t, TURN_MS * 3);
+  assert.equal(statesOf(alice.msgs).length, n);
+
+  // not joinable / listed
+  const z = stranger(hub, 'Carol');
+  assert.equal(lastOf(z.msgs, 'lobby').rooms.length, 0);
+  hub.message(z.cid, { t: 'join', code });
+  assert.equal(last(z.msgs).code, 'running');
+
+  // host starts again
+  hub.message(alice.cid, { t: 'start' });
+  const room2 = lastOf(alice.msgs, 'room');
+  assert.equal(room2.status, 'playing');
+  assert.equal(room2.winner, null);
+  assert.deepEqual(room2.seats.map(s => s.name), ['Alice', 'Bot 1', 'Bot 2', 'Bot 3']);
+  const st = lastOf(alice.msgs, 'state');
+  assert.equal(st.state.over, null);
+  assert.equal(st.state.round, 1);
+  assert.equal(st.events[0].type, 'turn');
+
+  // the restarted game is not killed by the old game's TTL
+  advance(t, ENDED_TTL_MS, 1000);
+  assert.equal(hub.roomCount(), 1);
+});
+
+test('ended room expires', (t) => {
+  const { hub, ps } = startedGame(t, 1);
+  assert.ok(playOut(t, ps[0].msgs));
+  t.mock.timers.tick(ENDED_TTL_MS - 1);
+  assert.equal(hub.roomCount(), 1);
+  t.mock.timers.tick(1);
+  assert.equal(hub.roomCount(), 0);
+  assert.equal(last(ps[0].msgs).t, 'lobby', 'member is back in the lobby');
+});
+
+test('abandon cleanup', (t) => {
+  // count engine calls to prove no timer keeps working after deletion
+  let calls = 0;
+  const counted = {};
+  for (const k of Object.keys(rules)) {
+    counted[k] = typeof rules[k] === 'function'
+      ? (...a) => { calls++; return rules[k](...a); }
+      : rules[k];
+  }
+  const { hub, ps } = gameRoom(t, 2, 7, counted);
+  hub.message(ps[0].cid, { t: 'start' });
+  const obs = stranger(hub);
+  hub.close(ps[0].cid);
+  hub.close(ps[1].cid);
+
+  advance(t, ABANDON_MS - 1);
+  assert.equal(hub.roomCount(), 1, 'kept while bots play it out');
+  assert.ok(calls > 100, 'bots really played meanwhile: ' + calls);
+  t.mock.timers.tick(1);
+  assert.equal(hub.roomCount(), 0);
+
+  const c = calls, m = obs.msgs.length;
+  t.mock.timers.runAll();
+  advance(t, ENDED_TTL_MS * 2, 1000);
+  assert.equal(calls, c, 'no game work after deletion');
+  assert.equal(obs.msgs.length, m);
+});
