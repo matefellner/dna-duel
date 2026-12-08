@@ -26,10 +26,10 @@
   --G: #2c6bd3; --G2: #8ab5f6;
   --C: #d63838; --C2: #f69292;
   --room-text: #ffffff; --hbond: #5d6272;
-  --f0: #e8368f; --f1: #0fa9bd; --f2: #9a6b4f; --f3: #556274;
-  --fig-stroke: #ffffff;
+  --f0: #ec2f8c; --f1: #0ea5b7; --f2: #ff6d1a; --f3: #7cc414;
+  --fig-outer: #141726; --fig-inner: #ffffff;
   --reach: #e8368f; --reach-fill: rgba(232, 54, 143, .16);
-  --heal: #e23b4e; --weapon: #2b2f3a;
+  --heal: #e23b4e; --weapon: #2b2f3a; --burst: #f59e0b; --burst-dark: #7a4a00; --speed: #0891b2;
   --btn: #2b2f3a; --btn-text: #ffffff;
   --hit: #d63838; --miss: #6b6f7b;
   --overlay: rgba(20, 18, 14, .55);
@@ -47,10 +47,10 @@
   --G: #3b7ce6; --G2: #1d4594;
   --C: #e04848; --C2: #8a1f1f;
   --room-text: #ffffff; --hbond: #b6bdd0;
-  --f0: #ff4fa3; --f1: #22c7dc; --f2: #c18a68; --f3: #8b98ad;
-  --fig-stroke: #0e1120;
+  --f0: #ff3d9a; --f1: #14bccf; --f2: #ff7a2e; --f3: #8fd61f;
+  --fig-outer: #05060c; --fig-inner: #ffffff;
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
-  --heal: #ff5468; --weapon: #d9dceb;
+  --heal: #ff5468; --weapon: #d9dceb; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee;
   --btn: #e7e9f2; --btn-text: #12152a;
   --hit: #ff6060; --miss: #9aa2b9;
   --overlay: rgba(4, 6, 14, .65);
@@ -106,6 +106,11 @@ aside {
 .pips { display: inline-flex; gap: 4px; vertical-align: middle; margin-left: 6px; }
 .pips i { width: 11px; height: 11px; border-radius: 50%; background: var(--panel-border); display: inline-block; }
 .pips i.on { background: var(--reach); }
+.pips i.free { background: var(--speed); border-radius: 2px; transform: rotate(45deg) scale(.85); }
+.free-txt { color: var(--speed); font-weight: 600; font-size: 13px; margin-left: 6px; }
+.round { font-size: 14px; color: var(--muted); }
+.round b { color: var(--text); }
+.row.between { justify-content: space-between; }
 
 .players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .players li {
@@ -115,7 +120,8 @@ aside {
 .players li.active { border-color: var(--panel-border); background: var(--bg); }
 .players li.dead { opacity: .45; text-decoration: line-through; }
 .chip { width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center; border: 2px solid var(--fig-stroke); }
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--fig-outer);
+  box-shadow: inset 0 0 0 1.5px var(--fig-inner); text-shadow: 0 0 2px #000, 0 0 1px #000; }
 .hp { color: var(--heal); letter-spacing: 1px; font-size: 15px; }
 .hp .empty { color: var(--panel-border); }
 .meta { font-size: 12px; color: var(--muted); }
@@ -187,10 +193,20 @@ aside {
 .item-heal-cross { fill: var(--heal); }
 .item-weapon { fill: var(--weapon); stroke: var(--p); stroke-width: 1.5; }
 .item-weapon-mark { stroke: var(--p); stroke-width: 1.8; fill: none; }
+.item-burst { fill: var(--burst); stroke: var(--burst-dark); stroke-width: 1.5; }
+.item-burst-bolt { fill: var(--burst-dark); }
+.item-speed { fill: var(--speed); stroke: rgba(0,0,0,.35); stroke-width: 1.2; }
+.item-speed-mark { stroke: #ffffff; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.cd-track { fill: none; stroke: var(--panel-border); stroke-width: 3; }
+.cd-arc { fill: none; stroke-width: 3; }
+.cd-cover { fill: var(--atom-bg); }
+.cd-text { fill: var(--text); font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
 
-.fig circle.body { stroke: var(--fig-stroke); stroke-width: 3; }
-.fig text { fill: #ffffff; font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.fig .ring { fill: none; stroke-width: 2.5; opacity: 0; }
+.fig circle.body { stroke: var(--fig-outer); stroke-width: 3.5; }
+.fig circle.inner { fill: none; stroke: var(--fig-inner); stroke-width: 2; pointer-events: none; }
+.fig text { fill: #ffffff; font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none;
+  paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-width: 3px; }
+.fig .ring { fill: none; stroke-width: 3; opacity: 0; }
 .fig.active .ring { opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { stroke-opacity: .9; } 50% { stroke-opacity: .2; } }
 .fig.target { cursor: crosshair; }
@@ -214,7 +230,7 @@ aside {
 </header>
 <main>
   <div class="board-wrap">
-    <svg id="board" viewBox="0 15 1000 870" xmlns="http://www.w3.org/2000/svg" aria-label="Játéktábla">
+    <svg id="board" viewBox="-12 15 1024 870" xmlns="http://www.w3.org/2000/svg" aria-label="Játéktábla">
       <defs>
         <radialGradient id="pglow">
           <stop offset="0%" class="pglow-stop0"/>
@@ -224,6 +240,9 @@ aside {
         <linearGradient id="grad-T" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopT0"/><stop offset="100%" class="stopT1"/></linearGradient>
         <linearGradient id="grad-G" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopG0"/><stop offset="100%" class="stopG1"/></linearGradient>
         <linearGradient id="grad-C" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopC0"/><stop offset="100%" class="stopC1"/></linearGradient>
+        <filter id="fig-shadow" x="-50%" y="-50%" width="200%" height="200%">
+          <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#000000" flood-opacity=".45"/>
+        </filter>
       </defs>
       <g id="layer-sugar"></g>
       <g id="layer-bonds"></g>
@@ -240,7 +259,10 @@ aside {
       <div class="die" id="die">–</div>
       <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
     </div>
-    <div class="actions">Akciók: <b id="actions-n">0</b><span class="pips" id="pips"></span></div>
+    <div class="row between">
+      <div class="actions">Akciók: <b id="actions-n">0</b><span class="pips" id="pips"></span><span class="free-txt" id="free"></span></div>
+      <div class="round">Kör: <b id="round-n">1</b></div>
+    </div>
     <ul class="players" id="players"></ul>
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
@@ -280,6 +302,14 @@ aside {
   var SHOT_MS = 750;       // shot animation hold
   var FIG_LABEL = ['Te', '1', '2', '3'];
   var FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
+  var FIG_R = 24;          // figure body radius (atoms are 13, P is 17)
+  var ITEMS = {
+    heal:   { name: '+1 élet',   desc: '+1 élet (legfeljebb 4)',              color: 'var(--heal)',  no: 'teli életed van' },
+    weapon: { name: 'fegyver',   desc: '+1 lőtáv',                            color: 'var(--weapon)', no: 'már van fegyvered' },
+    burst:  { name: 'burst',     desc: 'a következő 3 lövésed dupla sebzés',  color: 'var(--burst)', no: 'már 3 burst töltésed van' },
+    speed:  { name: 'gyorsítás', desc: '+1 ingyen lépés ebben a körben',      color: 'var(--speed)', no: '' }
+  };
+  var RESPAWN = 4;         // display scale for the countdown ring (engine respawns after 4 rounds)
   var ROOM_W = 100, ROOM_H = 112;
   var THEME_KEY = 'dnaGame.theme';
 
@@ -329,11 +359,12 @@ aside {
   }
 
   function translateLog(s) {
-    var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)/.exec(s);
+    var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)( BURST)?/.exec(s);
     if (m) {
       var hit = m[4] !== undefined;
       return {
-        text: pname(+m[1]) + ' → ' + pname(+m[2]) + ': lövés, dobás ' + m[3] + ' — ' + (hit ? 'TALÁLT (−' + m[4] + ')' : 'mellé'),
+        text: pname(+m[1]) + ' → ' + pname(+m[2]) + ': lövés, dobás ' + m[3] + ' — ' + (hit ? 'TALÁLT (−' + m[4] + ')' : 'mellé') +
+              (m[5] ? ' [burst ×2]' : ''),
         cls: hit ? 'hit' : ''
       };
     }
@@ -424,9 +455,11 @@ aside {
     });
 
     // strand-end labels (5' / 3')
-    var ends = [[map.starts[0], "5'"], [map.starts[1], "3'"], [map.starts[2], "5'"], [map.starts[3], "3'"]];
+    var last = SEQ.length - 1;
+    var ends = [['L0.OP3', "5'"], ['L' + last + '.O3', "3'"], ['R0.OP3', "5'"], ['R' + last + '.O3', "3'"]];
     ends.forEach(function (e) {
       var n = nodes[e[0]];
+      if (!n) return;
       var dx = n.x < 500 ? 32 : -32;
       el('text', { x: n.x + dx, y: n.y + 5, 'class': 'end-label' }, L.nodes, e[1]);
     });
@@ -434,9 +467,11 @@ aside {
     // figures
     ui.figEls = ui.state.players.map(function (p) {
       var g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
-      el('circle', { r: 21, 'class': 'ring', stroke: figColor(p.id) }, g);
-      el('circle', { r: 15, 'class': 'body', fill: figColor(p.id) }, g);
-      el('text', { y: 0.5 }, g, FIG_LABEL[p.id]);
+      el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
+      var token = el('g', { filter: 'url(#fig-shadow)' }, g);
+      el('circle', { r: FIG_R, 'class': 'body', fill: figColor(p.id) }, token);   // dark outer outline (CSS)
+      el('circle', { r: FIG_R - 3.5, 'class': 'inner' }, token);                    // light inner ring
+      el('text', { y: 0.5 }, token, FIG_LABEL[p.id]);
       if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
       g.addEventListener('mouseenter', function (e) { onFigHover(p.id, e); });
       g.addEventListener('mousemove', moveTip);
@@ -470,19 +505,41 @@ aside {
   function renderItems() {
     clear(L.items);
     var s = ui.state;
-    Object.keys(s.items).forEach(function (pid) {
-      var n = s.map.nodes[pid];
-      var left = n.x < 500;
-      var x = n.x + (left ? 25 : -25), y = n.y + (left ? 25 : -25);
+    s.map.itemIds.forEach(function (id) {
+      var n = s.map.nodes[id];
+      var x = n.x, y = n.y;
       var g = el('g', { 'pointer-events': 'none' }, L.items);
-      if (s.items[pid] === 'heal') {
-        el('circle', { cx: x, cy: y, r: 10, 'class': 'item-heal' }, g);
-        el('rect', { x: x - 2, y: y - 6, width: 4, height: 12, 'class': 'item-heal-cross' }, g);
-        el('rect', { x: x - 6, y: y - 2, width: 12, height: 4, 'class': 'item-heal-cross' }, g);
-      } else {
-        el('circle', { cx: x, cy: y, r: 10, 'class': 'item-weapon' }, g);
-        el('circle', { cx: x, cy: y, r: 4.5, 'class': 'item-weapon-mark' }, g);
-        el('path', { d: 'M' + (x - 8) + ' ' + y + 'H' + (x + 8) + 'M' + x + ' ' + (y - 8) + 'V' + (y + 8), 'class': 'item-weapon-mark' }, g);
+      var type = itemAt(s, id);
+      if (type === null) {
+        var left = itemCountdown(s, id);
+        if (left <= 0 || !s.items[id]) return;
+        var R = 19, C = 2 * Math.PI * R;
+        var frac = Math.min(1, left / RESPAWN);
+        el('circle', { cx: x, cy: y, r: R, 'class': 'cd-track' }, g);
+        el('circle', { cx: x, cy: y, r: R, 'class': 'cd-arc', stroke: ITEMS[s.items[id].type].color,
+          'stroke-dasharray': (C * frac).toFixed(2) + ' ' + C.toFixed(2), transform: 'rotate(-90 ' + x + ' ' + y + ')' }, g);
+        el('circle', { cx: x, cy: y, r: 11, 'class': 'cd-cover' }, g);
+        el('text', { x: x, y: y + 0.5, 'class': 'cd-text' }, g, String(left));
+        return;
+      }
+      if (type === 'heal') {
+        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-heal' }, g);
+        el('rect', { x: x - 2.2, y: y - 7, width: 4.4, height: 14, 'class': 'item-heal-cross' }, g);
+        el('rect', { x: x - 7, y: y - 2.2, width: 14, height: 4.4, 'class': 'item-heal-cross' }, g);
+      } else if (type === 'weapon') {
+        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-weapon' }, g);
+        el('circle', { cx: x, cy: y, r: 5, 'class': 'item-weapon-mark' }, g);
+        el('path', { d: 'M' + (x - 9) + ' ' + y + 'H' + (x + 9) + 'M' + x + ' ' + (y - 9) + 'V' + (y + 9), 'class': 'item-weapon-mark' }, g);
+      } else if (type === 'burst') {
+        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-burst' }, g);
+        // lightning bolt
+        el('path', { d: 'M' + (x + 2) + ' ' + (y - 9) + 'L' + (x - 5) + ' ' + (y + 1) + 'H' + (x - 0.5) + 'L' + (x - 2) + ' ' + (y + 9) +
+          'L' + (x + 5) + ' ' + (y - 1.5) + 'H' + (x + 0.5) + 'Z', 'class': 'item-burst-bolt' }, g);
+      } else if (type === 'speed') {
+        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-speed' }, g);
+        // double chevron »
+        el('path', { d: 'M' + (x - 6) + ' ' + (y - 5) + 'L' + (x - 1) + ' ' + y + 'L' + (x - 6) + ' ' + (y + 5) +
+          'M' + (x + 0.5) + ' ' + (y - 5) + 'L' + (x + 5.5) + ' ' + y + 'L' + (x + 0.5) + ' ' + (y + 5), 'class': 'item-speed-mark' }, g);
       }
     });
   }
@@ -510,6 +567,14 @@ aside {
       if (i < s.actions) dot.className = 'on';
       pips.appendChild(dot);
     }
+    var free = s.freeMoves || 0;
+    for (var f = 0; f < free; f++) {
+      var fd = document.createElement('i');
+      fd.className = 'free'; fd.title = 'ingyen lépés';
+      pips.appendChild(fd);
+    }
+    $('free').textContent = free > 0 ? '+' + free + ' ingyen lépés' : '';
+    $('round-n').textContent = s.round;
 
     var ul = $('players'); ul.innerHTML = '';
     s.players.forEach(function (p) {
@@ -521,6 +586,7 @@ aside {
       var mid = document.createElement('div');
       var extras = [];
       if (p.weapon) extras.push('fegyver (+1 lőtáv)');
+      if (p.burst > 0) extras.push('burst: ' + p.burst);
       var b = p.alive ? baseAt(s, p.id) : null;
       if (b) extras.push(BASES[b].bonus + ': ' + BASES[b].eff);
       if (!p.alive) extras.push('kiesett');
@@ -571,8 +637,16 @@ aside {
     var s = ui.state, n = s.map.nodes[id];
     var lines = ['<b>' + describeNode(id) + '</b>'];
     if (n.kind === 'base') lines.push(BASES[n.base].name + ' — ' + BASES[n.base].eff);
-    if (s.items[id] === 'heal') lines.push('Tárgy: +1 élet');
-    if (s.items[id] === 'weapon') lines.push('Tárgy: fegyver (+1 lőtáv)');
+    if (s.items[id]) {
+      var spot = s.items[id];
+      var type = itemAt(s, id);
+      if (type !== null) {
+        lines.push('Tárgy: <b>' + ITEMS[type].name + '</b> — ' + ITEMS[type].desc);
+        if (s.turn === 0 && s.players[0].alive && !canTake(s, 0, type)) lines.push('<span class="warn">Nem veszed fel: ' + ITEMS[type].no + '</span>');
+      } else {
+        lines.push('Tárgyhely (' + ITEMS[spot.type].name + ') — újratermelődik ' + itemCountdown(s, id) + ' kör múlva');
+      }
+    }
     return lines;
   }
 
@@ -587,7 +661,8 @@ aside {
         var path = shortestPath(s.map, s.players[0].node, id);
         var pts = path.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
-        lines.push('→ ' + r[id] + ' lépés, marad ' + (s.actions - r[id]) + ' akció');
+        var freeUse = Math.min(r[id], s.freeMoves || 0);
+        lines.push('→ ' + r[id] + ' lépés' + (freeUse ? ' (' + freeUse + ' ingyen)' : '') + ', marad ' + (s.actions - (r[id] - freeUse)) + ' akció');
       } else if (id !== s.players[0].node) {
         var d = distances(s.map, s.players[0].node)[id];
         lines.push('<span class="warn">' + (occupied(s, id) ? 'Foglalt mező' : 'Nem elérhető (' + d + ' lépés)') + '</span>');
@@ -607,7 +682,7 @@ aside {
     var s = ui.state, p = s.players[pid];
     if (!p.alive) return;
     clear(L.path);
-    var lines = ['<b>' + pname(pid) + '</b> — ' + p.hp + ' élet' + (p.weapon ? ', fegyver' : '')];
+    var lines = ['<b>' + pname(pid) + '</b> — ' + p.hp + ' élet' + (p.weapon ? ', fegyver' : '') + (p.burst > 0 ? ', burst: ' + p.burst : '')];
     var b = baseAt(s, pid);
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
     if (pid !== 0 && humanCanAct()) {
@@ -655,11 +730,12 @@ aside {
   async function doMove(pid, to, gen) {
     var s = ui.state, p = s.players[pid];
     var path = shortestPath(s.map, p.node, to);
-    var before = { hp: p.hp, weapon: p.weapon, items: Object.assign({}, s.items) };
+    var before = {};
+    s.map.itemIds.forEach(function (nid) { before[nid] = itemAt(s, nid); });
     if (!move(s, pid, to)) return false;
     syncLog();
-    Object.keys(before.items).forEach(function (nid) {
-      if (s.items[nid] === undefined) pushLog(pname(pid) + ': ' + (before.items[nid] === 'heal' ? '+1 élet felvéve' : 'fegyver felvéve'), 'sys');
+    s.map.itemIds.forEach(function (nid) {
+      if (before[nid] !== null && itemAt(s, nid) === null) pushLog(pname(pid) + ': ' + ITEMS[before[nid]].name + ' felvéve', 'sys');
     });
     renderPanel();
     clearHover();
@@ -678,12 +754,13 @@ aside {
     var res = shoot(s, sid, tid, ui.rng);
     if (!res) return null;
     syncLog();
-    showDie(res.roll, 'Lövés: <b>' + pname(sid) + ' → ' + pname(tid) + '</b><br>' + (res.hit ? 'Talált, −' + res.damage + ' élet' : 'Mellé'));
+    showDie(res.roll, 'Lövés: <b>' + pname(sid) + ' → ' + pname(tid) + '</b><br>' + (res.hit ? 'Talált, −' + res.damage + ' élet' : 'Mellé') +
+      (res.burst ? ' <b>(burst ×2)</b>' : ''));
     renderPanel();
     clearHover();
     var line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(sid) }, L.fx);
-    var txt = el('text', { x: b.x, y: b.y - 28, 'class': 'shot-text ' + (res.hit ? 'hit' : 'miss') }, L.fx,
-      res.roll + ' · ' + (res.hit ? 'TALÁLT −' + res.damage : 'MELLÉ'));
+    var txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (res.hit ? 'hit' : 'miss') }, L.fx,
+      res.roll + ' · ' + (res.hit ? 'TALÁLT −' + res.damage : 'MELLÉ') + (res.burst ? ' ×2' : ''));
     if (res.hit) {
       var fg = ui.figEls[tid];
       fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');
@@ -740,7 +817,7 @@ aside {
 
   async function afterHumanAction(gen) {
     if (ui.state.over !== null) { ui.busy = true; render(); showOverlay(); return; }
-    if (ui.state.actions === 0) {
+    if (ui.state.actions === 0 && (ui.state.freeMoves || 0) === 0) {
       // nothing left to spend: hand over automatically
       ui.busy = true; render();
       await sleep(450);
