@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS-párbaj</title>
+<script>
+// Téma korán, hogy ne villanjon: a választás localStorage-ban, Auto = prefers-color-scheme.
+(function () {
+  var c = 'auto';
+  try { c = localStorage.getItem('dnaGame.theme') || 'auto'; } catch (e) {}
+  var dark = c === 'dark' || (c === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+})();
+</script>
+<style>
+:root, :root[data-theme="light"] {
+  --bg: #f7f3ea; --bg2: #ebe3d2;
+  --panel: #fffdf8; --panel-border: #e2d8c4;
+  --text: #1f2430; --muted: #6b6f7b;
+  --bond: #5d6272; --atom-bg: #ffffff; --atom-text: #1f2430;
+  --sugar: #ee8a1e; --sugar-fill: rgba(238, 138, 30, .13);
+  --p: #f6c518; --p-glow: rgba(255, 205, 0, .55); --p-text: #3a2e00;
+  --A: #2e9e4c; --A2: #7fd693;
+  --T: #8a4cc8; --T2: #c7a0f2;
+  --G: #2c6bd3; --G2: #8ab5f6;
+  --C: #d63838; --C2: #f69292;
+  --room-text: #ffffff; --hbond: #5d6272;
+  --f0: #e8368f; --f1: #0fa9bd; --f2: #9a6b4f; --f3: #556274;
+  --fig-stroke: #ffffff;
+  --reach: #e8368f; --reach-fill: rgba(232, 54, 143, .16);
+  --heal: #e23b4e; --weapon: #2b2f3a;
+  --btn: #2b2f3a; --btn-text: #ffffff;
+  --hit: #d63838; --miss: #6b6f7b;
+  --overlay: rgba(20, 18, 14, .55);
+  --shadow: 0 6px 24px rgba(60, 45, 20, .12);
+}
+:root[data-theme="dark"] {
+  --bg: #0e1120; --bg2: #1b2038;
+  --panel: #161a2d; --panel-border: #2a3152;
+  --text: #e7e9f2; --muted: #9aa2b9;
+  --bond: #8e96ae; --atom-bg: #1f2542; --atom-text: #e7e9f2;
+  --sugar: #ff9d3a; --sugar-fill: rgba(255, 157, 58, .15);
+  --p: #ffd53d; --p-glow: rgba(255, 213, 61, .45); --p-text: #2c2300;
+  --A: #2fb457; --A2: #1c6b35;
+  --T: #9a5ee0; --T2: #55288a;
+  --G: #3b7ce6; --G2: #1d4594;
+  --C: #e04848; --C2: #8a1f1f;
+  --room-text: #ffffff; --hbond: #b6bdd0;
+  --f0: #ff4fa3; --f1: #22c7dc; --f2: #c18a68; --f3: #8b98ad;
+  --fig-stroke: #0e1120;
+  --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
+  --heal: #ff5468; --weapon: #d9dceb;
+  --btn: #e7e9f2; --btn-text: #12152a;
+  --hit: #ff6060; --miss: #9aa2b9;
+  --overlay: rgba(4, 6, 14, .65);
+  --shadow: 0 6px 24px rgba(0, 0, 0, .35);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: radial-gradient(ellipse at 30% 20%, var(--bg) 0%, var(--bg2) 100%) fixed;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 18px; border-bottom: 1px solid var(--panel-border);
+}
+h1 { font-size: 20px; margin: 0; letter-spacing: .3px; }
+h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 8px; }
+.theme { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }
+.theme button {
+  border: 0; background: transparent; color: var(--text); padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.theme button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+
+main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px;
+  padding: 12px 14px; height: calc(100% - 52px);
+}
+@media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } }
+
+.board-wrap { position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#board { width: 100%; height: 100%; max-height: calc(100vh - 80px); display: block; user-select: none; }
+body.busy #board { cursor: progress; }
+
+aside {
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: 14px; box-shadow: var(--shadow);
+  padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden;
+}
+.status { font-weight: 600; font-size: 15px; min-height: 1.3em; }
+.row { display: flex; gap: 12px; align-items: center; }
+.die {
+  width: 56px; height: 56px; border-radius: 12px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 30px; font-weight: 800; background: var(--atom-bg); color: var(--text);
+  border: 2px solid var(--panel-border); box-shadow: inset 0 -3px 0 rgba(0,0,0,.08);
+}
+.die.pop { animation: pop .45s ease-out; }
+@keyframes pop { 0% { transform: rotate(-25deg) scale(.6); } 60% { transform: rotate(8deg) scale(1.12); } 100% { transform: none; } }
+.die-cap { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.die-cap b { color: var(--text); }
+.actions { font-size: 14px; }
+.pips { display: inline-flex; gap: 4px; vertical-align: middle; margin-left: 6px; }
+.pips i { width: 11px; height: 11px; border-radius: 50%; background: var(--panel-border); display: inline-block; }
+.pips i.on { background: var(--reach); }
+
+.players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.players li {
+  display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; font-size: 14px;
+}
+.players li.active { border-color: var(--panel-border); background: var(--bg); }
+.players li.dead { opacity: .45; text-decoration: line-through; }
+.chip { width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--fig-stroke); }
+.hp { color: var(--heal); letter-spacing: 1px; font-size: 15px; }
+.hp .empty { color: var(--panel-border); }
+.meta { font-size: 12px; color: var(--muted); }
+
+.buttons { display: flex; gap: 8px; }
+.buttons button, .overlay button {
+  flex: 1; border: 0; border-radius: 10px; padding: 9px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--btn); color: var(--btn-text);
+}
+.buttons button.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }
+.buttons button:disabled { opacity: .4; cursor: not-allowed; }
+
+.log-title { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 80px; font-size: 13px; line-height: 1.4; }
+.log li { padding: 3px 0 3px 8px; border-left: 3px solid var(--panel-border); margin-bottom: 3px; }
+.log li.hit { color: var(--hit); }
+.log li.sys { color: var(--muted); }
+.log li.big { font-weight: 700; }
+
+.tip {
+  position: fixed; pointer-events: none; z-index: 10; display: none; max-width: 260px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px;
+  box-shadow: var(--shadow); padding: 7px 10px; font-size: 13px; line-height: 1.4;
+}
+.tip b { font-weight: 700; }
+.tip .warn { color: var(--muted); }
+
+.overlay {
+  position: fixed; inset: 0; background: var(--overlay); display: none; align-items: center; justify-content: center; z-index: 20;
+}
+.overlay.show { display: flex; }
+.overlay .card {
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: 18px; box-shadow: var(--shadow);
+  padding: 28px 34px; text-align: center; min-width: 300px; animation: pop .4s ease-out;
+}
+.overlay h2 { margin: 0 0 8px; font-size: 30px; }
+.overlay p { margin: 0 0 18px; color: var(--muted); }
+
+/* --- SVG --- */
+.bond { stroke: var(--bond); stroke-width: 2.2; stroke-linecap: round; }
+.bond.ring { stroke: var(--sugar); stroke-width: 4.5; }
+.hbond { stroke: var(--hbond); stroke-width: 2.4; stroke-dasharray: 2 6; stroke-linecap: round; }
+.sugar { fill: var(--sugar-fill); stroke: none; }
+.atom { fill: var(--atom-bg); stroke: var(--bond); stroke-width: 1.6; }
+.atom-text { fill: var(--atom-text); font-size: 13px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.carbon { fill: var(--bond); }
+.pglow-stop0 { stop-color: var(--p-glow); }
+.pglow-stop1 { stop-color: var(--p-glow); stop-opacity: 0; }
+.patom { fill: var(--p); stroke: rgba(0,0,0,.18); stroke-width: 1.2; }
+.p-text { fill: var(--p-text); font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.room { stroke: rgba(0,0,0,.12); stroke-width: 1.2; }
+.room-letter { fill: var(--room-text); font-size: 30px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.room-name { fill: var(--room-text); opacity: .9; font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.room-bonus { fill: var(--room-text); font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; letter-spacing: .3px; }
+.stopA0 { stop-color: var(--A2); } .stopA1 { stop-color: var(--A); }
+.stopT0 { stop-color: var(--T2); } .stopT1 { stop-color: var(--T); }
+.stopG0 { stop-color: var(--G2); } .stopG1 { stop-color: var(--G); }
+.stopC0 { stop-color: var(--C2); } .stopC1 { stop-color: var(--C); }
+.end-label { fill: var(--muted); font-size: 13px; font-style: italic; text-anchor: middle; }
+
+.hitarea { fill: transparent; stroke: none; }
+.node.reach { cursor: pointer; }
+.node.reach .hitarea { fill: var(--reach-fill); stroke: var(--reach); stroke-width: 2; }
+.node.reach:hover .hitarea { stroke-width: 3.5; }
+.hover-path { fill: none; stroke: var(--reach); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: .75; stroke-dasharray: 1 9; pointer-events: none; }
+.aim { stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 8 6; pointer-events: none; opacity: .8; }
+
+.item-heal { fill: #ffffff; stroke: var(--heal); stroke-width: 2; }
+.item-heal-cross { fill: var(--heal); }
+.item-weapon { fill: var(--weapon); stroke: var(--p); stroke-width: 1.5; }
+.item-weapon-mark { stroke: var(--p); stroke-width: 1.8; fill: none; }
+
+.fig circle.body { stroke: var(--fig-stroke); stroke-width: 3; }
+.fig text { fill: #ffffff; font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.fig .ring { fill: none; stroke-width: 2.5; opacity: 0; }
+.fig.active .ring { opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { stroke-opacity: .9; } 50% { stroke-opacity: .2; } }
+.fig.target { cursor: crosshair; }
+.fig.flash circle.body { animation: flash .5s ease-out 2; }
+@keyframes flash { 50% { fill: var(--hit); } }
+.shot { stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 14 8; animation: dash .7s linear; pointer-events: none; }
+@keyframes dash { from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; } }
+.shot-text { font-size: 18px; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; pointer-events: none; }
+.shot-text.hit { fill: var(--hit); }
+.shot-text.miss { fill: var(--miss); }
+</style>
+</head>
+<body class="busy">
+<header>
+  <h1>DNS-párbaj <small>körökre osztott lövöldözés egy DNS-szakaszon</small></h1>
+  <div class="theme" role="group" aria-label="Téma">
+    <button type="button" data-theme-choice="auto">Auto</button>
+    <button type="button" data-theme-choice="light">Világos</button>
+    <button type="button" data-theme-choice="dark">Sötét</button>
+  </div>
+</header>
+<main>
+  <div class="board-wrap">
+    <svg id="board" viewBox="0 15 1000 870" xmlns="http://www.w3.org/2000/svg" aria-label="Játéktábla">
+      <defs>
+        <radialGradient id="pglow">
+          <stop offset="0%" class="pglow-stop0"/>
+          <stop offset="100%" class="pglow-stop1"/>
+        </radialGradient>
+        <linearGradient id="grad-A" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopA0"/><stop offset="100%" class="stopA1"/></linearGradient>
+        <linearGradient id="grad-T" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopT0"/><stop offset="100%" class="stopT1"/></linearGradient>
+        <linearGradient id="grad-G" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopG0"/><stop offset="100%" class="stopG1"/></linearGradient>
+        <linearGradient id="grad-C" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopC0"/><stop offset="100%" class="stopC1"/></linearGradient>
+      </defs>
+      <g id="layer-sugar"></g>
+      <g id="layer-bonds"></g>
+      <g id="layer-nodes"></g>
+      <g id="layer-items"></g>
+      <g id="layer-path"></g>
+      <g id="layer-figs"></g>
+      <g id="layer-fx"></g>
+    </svg>
+  </div>
+  <aside>
+    <div class="status" id="status"></div>
+    <div class="row">
+      <div class="die" id="die">–</div>
+      <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
+    </div>
+    <div class="actions">Akciók: <b id="actions-n">0</b><span class="pips" id="pips"></span></div>
+    <ul class="players" id="players"></ul>
+    <div class="buttons">
+      <button type="button" id="btn-end" disabled>Kör vége</button>
+      <button type="button" id="btn-new" class="secondary">Új játék</button>
+    </div>
+    <div class="log-title">Eseménynapló</div>
+    <ul class="log" id="log"></ul>
+  </aside>
+</main>
+<div class="tip" id="tip"></div>
+<div class="overlay" id="overlay">
+  <div class="card">
+    <h2 id="ov-title"></h2>
+    <p id="ov-text"></p>
+    <button type="button" id="ov-new">Új játék</button>
+  </div>
+</div>
+
+<script src="rules.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- constants
+  var SEQ = 'ACTG';
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var BASES = {
+    A: { name: 'Adenin',  bonus: 'Álca',      eff: 'védő bónusz +1' },
+    T: { name: 'Timin',   bonus: 'Találat',   eff: 'támadó bónusz +1' },
+    G: { name: 'Guanin',  bonus: 'Golyó',     eff: 'sebzés +1' },
+    C: { name: 'Citozin', bonus: 'Céltávcső', eff: 'lőtáv +1' }
+  };
+  var RING = { C4: 1, O4: 1, C1: 1, C2: 1, C3: 1 };
+  var RING_ORDER = ['C4', 'O4', 'C1', 'C2', 'C3'];
+  var STEP_MS = 150;       // figure animation per bond
+  var BOT_GAP_MS = 400;    // pause between bot actions
+  var SHOT_MS = 750;       // shot animation hold
+  var FIG_LABEL = ['Te', '1', '2', '3'];
+  var FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
+  var ROOM_W = 100, ROOM_H = 112;
+  var THEME_KEY = 'dnaGame.theme';
+
+  // ---------------------------------------------------------------- dom
+  var $ = function (id) { return document.getElementById(id); };
+  var L = {
+    sugar: $('layer-sugar'), bonds: $('layer-bonds'), nodes: $('layer-nodes'),
+    items: $('layer-items'), path: $('layer-path'), figs: $('layer-figs'), fx: $('layer-fx')
+  };
+  var tip = $('tip');
+
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function figColor(pid) { return 'var(' + FIG_VAR[pid] + ')'; }
+
+  // ---------------------------------------------------------------- ui state
+  var ui = {
+    gen: 0,          // bumps on every new game; async loops abort when it changes
+    rng: null,
+    state: null,
+    busy: true,      // input locked (animation / bot turn)
+    logSeen: 0,      // how many state.log entries were translated
+    log: [],         // [{text, cls}]
+    nodeEls: {},
+    figEls: []
+  };
+
+  // ---------------------------------------------------------------- names / text
+  function pname(pid) { return pid === 0 ? 'Te' : ui.state.players[pid].name; }
+
+  function describeNode(id) {
+    var n = ui.state.map.nodes[id];
+    if (!n) return id;
+    if (n.kind === 'base') return n.base + ' bázis (' + BASES[n.base].bonus + ')';
+    if (n.kind === 'p') return 'foszfát (P)';
+    if (n.label === '') return 'szénatom';
+    if (n.label === 'OH') return 'OH-vég';
+    if (n.label === 'O⁻') return 'oxigén (O⁻)';
+    return 'oxigén';
+  }
+
+  function translateLog(s) {
+    var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)/.exec(s);
+    if (m) {
+      var hit = m[4] !== undefined;
+      return {
+        text: pname(+m[1]) + ' → ' + pname(+m[2]) + ': lövés, dobás ' + m[3] + ' — ' + (hit ? 'TALÁLT (−' + m[4] + ')' : 'mellé'),
+        cls: hit ? 'hit' : ''
+      };
+    }
+    m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
+    if (m) return { text: pname(+m[1]) + ' → ' + describeNode(m[2]) + ' (' + m[3] + ' lépés)', cls: '' };
+    return { text: s, cls: 'sys' };
+  }
+
+  function pushLog(text, cls) { ui.log.push({ text: text, cls: cls || '' }); }
+  function syncLog() {
+    var lg = ui.state.log;
+    while (ui.logSeen < lg.length) {
+      var t = translateLog(lg[ui.logSeen++]);
+      pushLog(t.text, t.cls);
+    }
+  }
+
+  // ---------------------------------------------------------------- geometry
+  function nodePos(id) { var n = ui.state.map.nodes[id]; return { x: n.x, y: n.y }; }
+  // Figures on a base room stand in its lower part so the letter and bonus stay readable.
+  function figPos(id) {
+    var n = ui.state.map.nodes[id];
+    return n.kind === 'base' ? { x: n.x, y: n.y + 36 } : { x: n.x, y: n.y };
+  }
+
+  // ---------------------------------------------------------------- board build
+  function buildBoard() {
+    var map = ui.state.map;
+    var nodes = map.nodes;
+    Object.keys(L).forEach(function (k) { clear(L[k]); });
+    ui.nodeEls = {};
+
+    // sugar pentagons
+    map.baseIds.forEach(function (bid) {
+      var pf = bid.split('.')[0];
+      var pts = RING_ORDER.map(function (s) { var n = nodes[pf + '.' + s]; return n.x + ',' + n.y; }).join(' ');
+      el('polygon', { points: pts, 'class': 'sugar' }, L.sugar);
+    });
+
+    // bonds
+    Object.keys(map.adj).forEach(function (a) {
+      map.adj[a].forEach(function (b) {
+        if (a >= b) return;
+        var na = nodes[a], nb = nodes[b];
+        if (na.kind === 'base' && nb.kind === 'base') {
+          // hydrogen bonds: A–T two, G–C three dotted lines
+          var cnt = (na.base === 'A' || na.base === 'T') ? 2 : 3;
+          for (var k = 0; k < cnt; k++) {
+            var dy = (k - (cnt - 1) / 2) * 14;
+            el('line', { x1: na.x, y1: na.y + dy, x2: nb.x, y2: nb.y + dy, 'class': 'hbond' }, L.bonds);
+          }
+          return;
+        }
+        var pa = a.split('.'), pb = b.split('.');
+        var ring = pa[0] === pb[0] && RING[pa[1]] && RING[pb[1]];
+        el('line', { x1: na.x, y1: na.y, x2: nb.x, y2: nb.y, 'class': 'bond' + (ring ? ' ring' : '') }, L.bonds);
+      });
+    });
+
+    // nodes
+    Object.keys(nodes).forEach(function (id) {
+      var n = nodes[id];
+      var g = el('g', { 'class': 'node node-' + n.kind, 'data-id': id }, L.nodes);
+      if (n.kind === 'base') {
+        el('rect', { x: n.x - ROOM_W / 2 - 7, y: n.y - ROOM_H / 2 - 7, width: ROOM_W + 14, height: ROOM_H + 14, rx: 28, 'class': 'hitarea' }, g);
+        el('rect', { x: n.x - ROOM_W / 2, y: n.y - ROOM_H / 2, width: ROOM_W, height: ROOM_H, rx: 22, 'class': 'room', fill: 'url(#grad-' + n.base + ')' }, g);
+        el('text', { x: n.x, y: n.y - 30, 'class': 'room-letter' }, g, n.base);
+        el('text', { x: n.x, y: n.y - 8, 'class': 'room-name' }, g, BASES[n.base].name);
+        el('text', { x: n.x, y: n.y + 9, 'class': 'room-bonus' }, g, BASES[n.base].bonus);
+      } else if (n.kind === 'p') {
+        el('circle', { cx: n.x, cy: n.y, r: 34, fill: 'url(#pglow)', 'pointer-events': 'none' }, g);
+        el('circle', { cx: n.x, cy: n.y, r: 24, 'class': 'hitarea' }, g);
+        el('circle', { cx: n.x, cy: n.y, r: 17, 'class': 'patom' }, g);
+        el('text', { x: n.x, y: n.y, 'class': 'p-text' }, g, 'P');
+      } else if (n.label) {
+        el('circle', { cx: n.x, cy: n.y, r: 17, 'class': 'hitarea' }, g);
+        el('circle', { cx: n.x, cy: n.y, r: 13, 'class': 'atom' }, g);
+        el('text', { x: n.x, y: n.y, 'class': 'atom-text', style: n.label.length > 1 ? 'font-size:11px' : '' }, g, n.label);
+      } else {
+        el('circle', { cx: n.x, cy: n.y, r: 14, 'class': 'hitarea' }, g);
+        el('circle', { cx: n.x, cy: n.y, r: 5, 'class': 'carbon' }, g);
+      }
+      g.addEventListener('mouseenter', function (e) { onNodeHover(id, e); });
+      g.addEventListener('mousemove', moveTip);
+      g.addEventListener('mouseleave', clearHover);
+      g.addEventListener('click', function () { onNodeClick(id); });
+      ui.nodeEls[id] = g;
+    });
+
+    // strand-end labels (5' / 3')
+    var ends = [[map.starts[0], "5'"], [map.starts[1], "3'"], [map.starts[2], "5'"], [map.starts[3], "3'"]];
+    ends.forEach(function (e) {
+      var n = nodes[e[0]];
+      var dx = n.x < 500 ? 32 : -32;
+      el('text', { x: n.x + dx, y: n.y + 5, 'class': 'end-label' }, L.nodes, e[1]);
+    });
+
+    // figures
+    ui.figEls = ui.state.players.map(function (p) {
+      var g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
+      el('circle', { r: 21, 'class': 'ring', stroke: figColor(p.id) }, g);
+      el('circle', { r: 15, 'class': 'body', fill: figColor(p.id) }, g);
+      el('text', { y: 0.5 }, g, FIG_LABEL[p.id]);
+      if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
+      g.addEventListener('mouseenter', function (e) { onFigHover(p.id, e); });
+      g.addEventListener('mousemove', moveTip);
+      g.addEventListener('mouseleave', clearHover);
+      g.addEventListener('click', function () { onFigClick(p.id); });
+      return g;
+    });
+  }
+
+  function setFig(pid, pos) { ui.figEls[pid].setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')'); }
+
+  // ---------------------------------------------------------------- render
+  function humanCanAct() {
+    var s = ui.state;
+    return !ui.busy && s.over === null && s.turn === 0 && s.players[0].alive;
+  }
+
+  function renderBoard() {
+    var s = ui.state;
+    s.players.forEach(function (p) {
+      var g = ui.figEls[p.id];
+      g.style.display = p.alive ? '' : 'none';
+      setFig(p.id, figPos(p.node));
+      g.classList.toggle('active', s.over === null && s.turn === p.id);
+      g.classList.toggle('target', p.id !== 0 && humanCanAct() && canShoot(s, 0, p.id));
+    });
+    renderItems();
+    renderReach();
+  }
+
+  function renderItems() {
+    clear(L.items);
+    var s = ui.state;
+    Object.keys(s.items).forEach(function (pid) {
+      var n = s.map.nodes[pid];
+      var left = n.x < 500;
+      var x = n.x + (left ? 25 : -25), y = n.y + (left ? 25 : -25);
+      var g = el('g', { 'pointer-events': 'none' }, L.items);
+      if (s.items[pid] === 'heal') {
+        el('circle', { cx: x, cy: y, r: 10, 'class': 'item-heal' }, g);
+        el('rect', { x: x - 2, y: y - 6, width: 4, height: 12, 'class': 'item-heal-cross' }, g);
+        el('rect', { x: x - 6, y: y - 2, width: 12, height: 4, 'class': 'item-heal-cross' }, g);
+      } else {
+        el('circle', { cx: x, cy: y, r: 10, 'class': 'item-weapon' }, g);
+        el('circle', { cx: x, cy: y, r: 4.5, 'class': 'item-weapon-mark' }, g);
+        el('path', { d: 'M' + (x - 8) + ' ' + y + 'H' + (x + 8) + 'M' + x + ' ' + (y - 8) + 'V' + (y + 8), 'class': 'item-weapon-mark' }, g);
+      }
+    });
+  }
+
+  function renderReach() {
+    var r = humanCanAct() ? reachable(ui.state, 0) : {};
+    Object.keys(ui.nodeEls).forEach(function (id) {
+      ui.nodeEls[id].classList.toggle('reach', r[id] !== undefined);
+    });
+  }
+
+  function renderPanel() {
+    var s = ui.state;
+    var st;
+    if (s.over === 'win') st = 'Győzelem!';
+    else if (s.over === 'lose') st = 'Vereség.';
+    else if (s.turn === 0) st = ui.busy ? 'Te következel…' : 'Te következel — lépj vagy lőj.';
+    else st = pname(s.turn) + ' köre…';
+    $('status').textContent = st;
+
+    $('actions-n').textContent = s.actions;
+    var pips = $('pips'); pips.innerHTML = '';
+    for (var i = 0; i < 6; i++) {
+      var dot = document.createElement('i');
+      if (i < s.actions) dot.className = 'on';
+      pips.appendChild(dot);
+    }
+
+    var ul = $('players'); ul.innerHTML = '';
+    s.players.forEach(function (p) {
+      var li = document.createElement('li');
+      if (p.alive && s.over === null && s.turn === p.id) li.className = 'active';
+      if (!p.alive) li.className = 'dead';
+      var chip = document.createElement('span');
+      chip.className = 'chip'; chip.style.background = figColor(p.id); chip.textContent = FIG_LABEL[p.id];
+      var mid = document.createElement('div');
+      var extras = [];
+      if (p.weapon) extras.push('fegyver (+1 lőtáv)');
+      var b = p.alive ? baseAt(s, p.id) : null;
+      if (b) extras.push(BASES[b].bonus + ': ' + BASES[b].eff);
+      if (!p.alive) extras.push('kiesett');
+      mid.innerHTML = '<div>' + pname(p.id) + '</div><div class="meta">' + (extras.join(' · ') || '&nbsp;') + '</div>';
+      var hp = document.createElement('span');
+      hp.className = 'hp';
+      var h = Math.max(0, p.hp);
+      hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, 4 - h)) + '</span>';
+      hp.title = h + ' élet';
+      li.appendChild(chip); li.appendChild(mid); li.appendChild(hp);
+      ul.appendChild(li);
+    });
+
+    $('btn-end').disabled = !humanCanAct();
+    document.body.classList.toggle('busy', ui.busy);
+
+    var log = $('log'); log.innerHTML = '';
+    for (var j = ui.log.length - 1; j >= 0 && j >= ui.log.length - 200; j--) {
+      var e = document.createElement('li');
+      e.textContent = ui.log[j].text;
+      if (ui.log[j].cls) e.className = ui.log[j].cls;
+      log.appendChild(e);
+    }
+  }
+
+  function render() { renderBoard(); renderPanel(); }
+
+  function showDie(value, caption) {
+    var d = $('die');
+    d.textContent = value;
+    d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    $('die-cap').innerHTML = caption;
+  }
+
+  // ---------------------------------------------------------------- tooltip / hover
+  function showTip(html, e) { tip.innerHTML = html; tip.style.display = 'block'; moveTip(e); }
+  function moveTip(e) {
+    if (tip.style.display !== 'block') return;
+    var x = e.clientX + 16, y = e.clientY + 14;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    if (x + w > window.innerWidth - 6) x = e.clientX - w - 12;
+    if (y + h > window.innerHeight - 6) y = e.clientY - h - 12;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function clearHover() { tip.style.display = 'none'; clear(L.path); }
+
+  function nodeInfo(id) {
+    var s = ui.state, n = s.map.nodes[id];
+    var lines = ['<b>' + describeNode(id) + '</b>'];
+    if (n.kind === 'base') lines.push(BASES[n.base].name + ' — ' + BASES[n.base].eff);
+    if (s.items[id] === 'heal') lines.push('Tárgy: +1 élet');
+    if (s.items[id] === 'weapon') lines.push('Tárgy: fegyver (+1 lőtáv)');
+    return lines;
+  }
+
+  function onNodeHover(id, e) {
+    if (!ui.state) return;
+    var s = ui.state;
+    clear(L.path);
+    var lines = nodeInfo(id);
+    if (humanCanAct()) {
+      var r = reachable(s, 0);
+      if (r[id] !== undefined) {
+        var path = shortestPath(s.map, s.players[0].node, id);
+        var pts = path.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
+        el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
+        lines.push('→ ' + r[id] + ' lépés, marad ' + (s.actions - r[id]) + ' akció');
+      } else if (id !== s.players[0].node) {
+        var d = distances(s.map, s.players[0].node)[id];
+        lines.push('<span class="warn">' + (occupied(s, id) ? 'Foglalt mező' : 'Nem elérhető (' + d + ' lépés)') + '</span>');
+      }
+    }
+    showTip(lines.join('<br>'), e);
+  }
+
+  function onNodeClick(id) {
+    if (!humanCanAct()) return;
+    if (reachable(ui.state, 0)[id] === undefined) return;
+    humanMove(id);
+  }
+
+  function onFigHover(pid, e) {
+    if (!ui.state) return;
+    var s = ui.state, p = s.players[pid];
+    if (!p.alive) return;
+    clear(L.path);
+    var lines = ['<b>' + pname(pid) + '</b> — ' + p.hp + ' élet' + (p.weapon ? ', fegyver' : '')];
+    var b = baseAt(s, pid);
+    if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
+    if (pid !== 0 && humanCanAct()) {
+      var d = distances(s.map, s.players[0].node)[p.node];
+      var rg = range(s, 0);
+      lines.push('Távolság: ' + d + ' (lőtávod ' + rg + ')');
+      lines.push('Találati esély: <b>' + Math.round(hitChance(s, 0, pid) * 100) + '%</b>');
+      if (canShoot(s, 0, pid)) {
+        lines.push('Kattints a lövéshez (2 akció)');
+        var a = figPos(s.players[0].node), t = figPos(p.node);
+        el('line', { x1: a.x, y1: a.y, x2: t.x, y2: t.y, 'class': 'aim' }, L.path);
+      } else if (s.actions < 2) {
+        lines.push('<span class="warn">Lövéshez 2 akció kell</span>');
+      } else {
+        lines.push('<span class="warn">Lőtávon kívül</span>');
+      }
+    }
+    showTip(lines.join('<br>'), e);
+  }
+
+  function onFigClick(pid) {
+    if (!humanCanAct()) return;
+    if (!canShoot(ui.state, 0, pid)) return;
+    humanShoot(pid);
+  }
+
+  // ---------------------------------------------------------------- animations
+  function tween(pid, from, to, ms) {
+    var capturedGen = ui.gen;
+    var figEl = ui.figEls[pid]; // bind element once at tween start
+    return new Promise(function (resolve) {
+      var t0 = null;
+      function frame(t) {
+        if (ui.gen !== capturedGen) { resolve(); return; } // new game started: stop immediately
+        if (t0 === null) t0 = t;
+        var k = Math.min(1, (t - t0) / ms);
+        figEl.setAttribute('transform', 'translate(' + (from.x + (to.x - from.x) * k) + ' ' + (from.y + (to.y - from.y) * k) + ')');
+        if (k < 1) requestAnimationFrame(frame); else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // Applies an engine move, then animates the figure along the path it took.
+  async function doMove(pid, to, gen) {
+    var s = ui.state, p = s.players[pid];
+    var path = shortestPath(s.map, p.node, to);
+    var before = { hp: p.hp, weapon: p.weapon, items: Object.assign({}, s.items) };
+    if (!move(s, pid, to)) return false;
+    syncLog();
+    Object.keys(before.items).forEach(function (nid) {
+      if (s.items[nid] === undefined) pushLog(pname(pid) + ': ' + (before.items[nid] === 'heal' ? '+1 élet felvéve' : 'fegyver felvéve'), 'sys');
+    });
+    renderPanel();
+    clearHover();
+    for (var i = 1; i < path.length; i++) {
+      await tween(pid, figPos(path[i - 1]), figPos(path[i]), STEP_MS);
+      if (gen !== ui.gen) return false;
+    }
+    render();
+    return true;
+  }
+
+  // Applies an engine shot, then draws the line + roll text and holds it.
+  async function doShot(sid, tid, gen) {
+    var s = ui.state;
+    var a = figPos(s.players[sid].node), b = figPos(s.players[tid].node);
+    var res = shoot(s, sid, tid, ui.rng);
+    if (!res) return null;
+    syncLog();
+    showDie(res.roll, 'Lövés: <b>' + pname(sid) + ' → ' + pname(tid) + '</b><br>' + (res.hit ? 'Talált, −' + res.damage + ' élet' : 'Mellé'));
+    renderPanel();
+    clearHover();
+    var line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(sid) }, L.fx);
+    var txt = el('text', { x: b.x, y: b.y - 28, 'class': 'shot-text ' + (res.hit ? 'hit' : 'miss') }, L.fx,
+      res.roll + ' · ' + (res.hit ? 'TALÁLT −' + res.damage : 'MELLÉ'));
+    if (res.hit) {
+      var fg = ui.figEls[tid];
+      fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');
+    }
+    await sleep(SHOT_MS);
+    if (gen !== ui.gen) return null;
+    if (line.parentNode) line.parentNode.removeChild(line);
+    if (txt.parentNode) txt.parentNode.removeChild(txt);
+    ui.figEls[tid].classList.remove('flash');
+    if (!s.players[tid].alive) pushLog(tid === 0 ? 'Kiestél.' : pname(tid) + ' kiesett.', 'big');
+    render();
+    return res;
+  }
+
+  // ---------------------------------------------------------------- turn flow
+  function startTurn() {
+    var s = ui.state;
+    if (s.over !== null) { render(); showOverlay(); return; }
+    var pid = s.turn;
+    var n = rollActions(s, ui.rng);
+    pushLog((pid === 0 ? 'Te köröd' : pname(pid) + ' köre') + ': dobás ' + n, 'sys');
+    showDie(n, 'Kördobás: <b>' + pname(pid) + '</b><br>' + n + ' akció');
+    if (s.players[pid].isBot) {
+      ui.busy = true;
+      render();
+      runBot(pid, ui.gen);
+    } else {
+      ui.busy = false;
+      render();
+    }
+  }
+
+  function finishTurn() {
+    if (ui.state.over !== null) return;
+    endTurn(ui.state);
+    startTurn();
+  }
+
+  async function humanMove(id) {
+    var gen = ui.gen;
+    ui.busy = true; clearHover(); render();
+    await doMove(0, id, gen);
+    if (gen !== ui.gen) return;
+    afterHumanAction(gen);
+  }
+
+  async function humanShoot(tid) {
+    var gen = ui.gen;
+    ui.busy = true; clearHover(); render();
+    await doShot(0, tid, gen);
+    if (gen !== ui.gen) return;
+    afterHumanAction(gen);
+  }
+
+  async function afterHumanAction(gen) {
+    if (ui.state.over !== null) { ui.busy = true; render(); showOverlay(); return; }
+    if (ui.state.actions === 0) {
+      // nothing left to spend: hand over automatically
+      ui.busy = true; render();
+      await sleep(450);
+      if (gen !== ui.gen) return;
+      finishTurn();
+      return;
+    }
+    ui.busy = false;
+    render();
+  }
+
+  async function runBot(pid, gen) {
+    var s = ui.state;
+    for (var guard = 0; guard < 40; guard++) {
+      await sleep(BOT_GAP_MS);
+      if (gen !== ui.gen) return;
+      var act = botAction(s, pid);
+      if (act.type === 'end') break;
+      if (act.type === 'move') {
+        if (!(await doMove(pid, act.to, gen))) {
+          if (gen !== ui.gen) return;
+          console.warn('botAction illegal move', pid, act); break;
+        }
+      } else if (act.type === 'shoot') {
+        if (!(await doShot(pid, act.target, gen))) {
+          if (gen !== ui.gen) return;
+          console.warn('botAction illegal shot', pid, act); break;
+        }
+        if (s.over !== null) { render(); showOverlay(); return; }  // lose: stop right after the lethal shot
+      } else {
+        console.warn('botAction unknown', act); break;
+      }
+    }
+    await sleep(BOT_GAP_MS / 2);
+    if (gen !== ui.gen) return;
+    finishTurn();
+  }
+
+  // ---------------------------------------------------------------- overlay
+  function showOverlay() {
+    var win = ui.state.over === 'win';
+    $('ov-title').textContent = win ? 'Győzelem!' : 'Vereség';
+    $('ov-text').textContent = win ? 'Minden bot kiesett — te maradtál talpon.' : 'Kiestél. Ezúttal a botok győztek.';
+    $('overlay').classList.add('show');
+    pushLog(win ? 'A játék véget ért: győzelem.' : 'A játék véget ért: vereség.', 'big');
+    renderPanel();
+  }
+
+  // ---------------------------------------------------------------- new game
+  function newGameUI() {
+    ui.gen++;
+    $('overlay').classList.remove('show');
+    clearHover();
+    ui.rng = makeRng(Date.now());
+    ui.state = newGame(SEQ, ui.rng);
+    ui.logSeen = 0;
+    ui.log = [];
+    ui.busy = true;
+    pushLog('Új játék. Te vagy a rózsaszín „Te” figura.', 'sys');
+    buildBoard();
+    startTurn();
+  }
+
+  // ---------------------------------------------------------------- theme
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function themeChoice() { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; } }
+  function applyTheme() {
+    var c = themeChoice();
+    var dark = c === 'dark' || (c === 'auto' && mq && mq.matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-choice') === c ? 'true' : 'false');
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
+    b.addEventListener('click', function () {
+      try { localStorage.setItem(THEME_KEY, b.getAttribute('data-theme-choice')); } catch (e) {}
+      applyTheme();
+    });
+  });
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+    else if (mq.addListener) mq.addListener(applyTheme);
+  }
+  applyTheme();
+
+  // ---------------------------------------------------------------- wiring
+  $('btn-end').addEventListener('click', function () {
+    if (!humanCanAct()) return;
+    ui.busy = true;
+    clearHover();
+    finishTurn();
+  });
+  $('btn-new').addEventListener('click', newGameUI);
+  $('ov-new').addEventListener('click', newGameUI);
+
+  newGameUI();
+})();
+</script>
+</body>
+</html>
