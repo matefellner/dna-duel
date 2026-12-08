@@ -65,7 +65,7 @@ A pályát egy bázissorrend írja le (v1: bal szál felülről `ACTG`, a jobb a
 A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs cukorötszögek, sárga foszfátok, atomfeliratok. A hidrogénkötések pontozott vonallal.
 
 ### Kezdőpontok
-A 4 szálvég (két 5', két 3') a 4 játékos kezdőmezője. A játékos helye véletlenszerű ezek közül.
+*(v2)* A játékosok foszfáton (P) kezdenek: soronként váltakozva, szálanként kettő — `L0.P`, `L{n/2}.P`, `R0.P`, `R{n/2}.P` (a v1 pályán az 1. és 3. sor bal, a 2. és 4. sor jobb oldalán). Ki melyiken kezd, véletlenszerű.
 
 ## Szabályok
 
@@ -82,7 +82,7 @@ A 4 szálvég (két 5', két 3') a 4 játékos kezdőmezője. A játékos helye 
 - Távolság = legrövidebb út kötésekben (gráftávolság). Más figurák nem takarnak.
 - Alap lőtáv: 3. Növeli: Céltávcső bázis +1, fegyver +1.
 - Találat: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
-- Sebzés: 1 (Golyó bázisról 2). Kezdő élet: 4. 0 életnél kiesik.
+- Sebzés: 1 (Golyó bázisról 2; burst alatt duplázva). Kezdő élet: 4. 0 életnél kiesik.
 
 ### Bázisbónuszok (csak amíg a figura a bázison áll)
 | Bázis | Név | Hatás |
@@ -92,11 +92,16 @@ A 4 szálvég (két 5', két 3') a 4 játékos kezdőmezője. A játékos helye 
 | C (citozin) | Céltávcső | lőtáv +1 |
 | G (guanin) | Golyó | sebzés +1 |
 
-### Foszfát-tárgyak
-- Mind a 8 P mezőn induláskor 1 tárgy, látható ikonnal: 4 db **+1 élet**, 4 db **fegyver**, véletlen elosztásban.
-- Felvétel: amikor a figura a mezőre lép (áthaladva is), ingyen. Egyszeri, nem termelődik újra.
+### Tárgyak a foszfátok oxigénjein *(v2)*
+- Tárgyhelyek: minden foszfát két szélső (kilógó) oxigénje — `OP1`, `OP2` — összesen 16 hely. A szálvégi harmadik oxigén (`OP3`) nem tárgyhely.
+- Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 6 **+1 élet**, 5 **fegyver**, 5 **burst**.
+- Felvétel: amikor a figura a mezőre lép, ingyen. A felvett tárgy **4 kör** múlva újratermelődik ugyanott, ugyanolyan típussal. Egy kör = minden élő játékos egyszer sorra került. Amíg nincs ott tárgy, az oxigénen visszaszámláló jelzi, hány kör van még hátra.
 - +1 élet: legfeljebb a kezdő 4-ig. Teli élettel nem veszi fel, a tárgy marad.
 - Fegyver: +1 lőtáv. Egyszerre egy; ha már van, nem veszi fel, a tárgy marad.
+- **Burst:** a következő 3 lövésed dupla sebzést ad (a Golyó bónusszal együtt duplázódik: 2×2 = 4). Minden lövés fogyaszt egyet, a mellé ment is. Felvétel feltöltés 3-ra; ha már 3 van, nem veszi fel.
+
+### Figurák *(v2)*
+A figurák legyenek jól láthatók: nagyobbak, mint az atomok, vastag, kontrasztos (sötét + világos dupla) körvonallal, egymástól jól elütő színekkel, mindkét témában.
 
 ### Mezők foglaltsága
 Egy mezőn egy figura. Foglalt mezőn át lehet haladni, de megállni nem. *(az én döntésem: így egy figura nem tudja végleg elzárni a bázispár-hidat)*
