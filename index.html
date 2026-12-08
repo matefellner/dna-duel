@@ -77,6 +77,69 @@ h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 
   border: 0; background: transparent; color: var(--text); padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer;
 }
 .theme button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+.hdr-right { display: flex; align-items: center; gap: 10px; }
+.rules-btn {
+  border: 1px solid var(--panel-border); background: var(--panel); color: var(--text); border-radius: 999px;
+  padding: 5px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.rules-btn:hover { border-color: var(--reach); }
+
+/* --- rules tutorial (modal) --- */
+.tut {
+  position: fixed; inset: 0; background: var(--overlay); display: none; align-items: center; justify-content: center;
+  z-index: 30; padding: 16px;
+}
+.tut.show { display: flex; }
+.tut-card {
+  position: relative; width: min(680px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: 18px; box-shadow: var(--shadow);
+  padding: 18px 24px 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.tut-close {
+  position: absolute; top: 10px; right: 12px; width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--panel-border); background: transparent; color: var(--text); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.tut-close:hover { background: var(--bg); }
+.tut-step { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.tut h2 { margin: -4px 0 0; font-size: 22px; padding-right: 40px; }
+.tut-pic { background: var(--bg); border: 1px solid var(--panel-border); border-radius: 12px; padding: 10px 12px; }
+.tut-pic svg.tut-svg { display: block; width: 100%; height: auto; max-height: 240px; }
+.tut-text { font-size: 15px; line-height: 1.45; min-height: 5.8em; }
+.tut-text ul { margin: 0; padding-left: 20px; }
+.tut-text li + li { margin-top: 3px; }
+.tut-text b { font-weight: 700; }
+.tut-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
+.tut-btn {
+  border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; min-width: 128px;
+  background: var(--btn); color: var(--btn-text);
+}
+.tut-btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }
+.tut-btn:disabled { opacity: .35; cursor: default; }
+.tut-dots { display: flex; gap: 2px; }
+.tut-dots button { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.tut-dots button::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--panel-border); }
+.tut-dots button[aria-current="step"]::before { background: var(--reach); transform: scale(1.3); }
+.tut button:focus-visible, .rules-btn:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
+/* tutorial SVG extras (everything else reuses the board classes) */
+.tut-lbl { fill: var(--text); font-size: 14px; font-weight: 600; dominant-baseline: central; }
+.tut-lbl.mid { text-anchor: middle; }
+.tut-lbl.end { text-anchor: end; }
+.tut-lbl.muted { fill: var(--muted); font-weight: 500; }
+.tut-lbl.big { font-size: 17px; font-weight: 800; }
+.tut-lbl.hit { fill: var(--hit); }
+.tut-lead { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+.tut-die { fill: var(--atom-bg); stroke: var(--panel-border); stroke-width: 2; }
+.tut-die.hit { stroke: var(--hit); stroke-width: 3; }
+.tut-die.dim { opacity: .5; }
+.tut-pip { fill: var(--text); }
+.tut-pip.hit { fill: var(--hit); }
+.tut-apip { fill: var(--reach); }
+.tut-arrow { stroke: var(--muted); stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tut-num { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
+.tut-reach { fill: var(--reach-fill); stroke: var(--reach); stroke-width: 2; }
+.tut-items { display: grid; grid-template-columns: 34px auto 1fr; gap: 8px 10px; align-items: center; font-size: 14.5px; line-height: 1.35; }
+.tut-items svg { width: 32px; height: 32px; display: block; }
+.tut-items b { white-space: nowrap; }
 
 main {
   display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px;
@@ -251,10 +314,13 @@ aside {
 <body class="busy">
 <header>
   <h1>DNS-párbaj <small>körökre osztott lövöldözés egy DNS-szakaszon</small></h1>
-  <div class="theme" role="group" aria-label="Téma">
-    <button type="button" data-theme-choice="auto">Auto</button>
-    <button type="button" data-theme-choice="light">Világos</button>
-    <button type="button" data-theme-choice="dark">Sötét</button>
+  <div class="hdr-right">
+    <button type="button" class="rules-btn" id="btn-rules" aria-haspopup="dialog">Szabályok</button>
+    <div class="theme" role="group" aria-label="Téma">
+      <button type="button" data-theme-choice="auto">Auto</button>
+      <button type="button" data-theme-choice="light">Világos</button>
+      <button type="button" data-theme-choice="dark">Sötét</button>
+    </div>
   </div>
 </header>
 <main>
@@ -308,6 +374,20 @@ aside {
     <h2 id="ov-title"></h2>
     <p id="ov-text"></p>
     <button type="button" id="ov-new">Új játék</button>
+  </div>
+</div>
+<div class="tut" id="tut" role="dialog" aria-modal="true" aria-labelledby="tut-title" aria-hidden="true">
+  <div class="tut-card">
+    <button type="button" class="tut-close" id="tut-close" aria-label="Bezárás" title="Bezárás (Esc)">×</button>
+    <div class="tut-step" id="tut-step"></div>
+    <h2 id="tut-title"></h2>
+    <div class="tut-pic" id="tut-pic"></div>
+    <div class="tut-text" id="tut-text"></div>
+    <div class="tut-nav">
+      <button type="button" class="tut-btn secondary" id="tut-prev">← Előző</button>
+      <div class="tut-dots" id="tut-dots" role="group" aria-label="Diák"></div>
+      <button type="button" class="tut-btn" id="tut-next">Következő →</button>
+    </div>
   </div>
 </div>
 
@@ -391,6 +471,85 @@ aside {
     if (type === 'speed') return b + '<path d="' + chevronPath(0, 0, 1.25) + '" fill="none" stroke="var(--speed-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     if (type === 'shield') return b + '<path d="' + shieldPath(0, 0, 0.9) + '" fill="var(--shield-shine)" stroke="var(--shield-edge)" stroke-width="2" stroke-linejoin="round"/></svg>';
     return '';
+  }
+
+  // SVG drawing primitives shared by the board and the rules tutorial (so both look identical).
+  function drawRoom(g, base, x, y) {
+    el('rect', { x: x - ROOM_W / 2, y: y - ROOM_H / 2, width: ROOM_W, height: ROOM_H, rx: 22, 'class': 'room', fill: 'url(#grad-' + base + ')' }, g);
+    el('text', { x: x, y: y - 30, 'class': 'room-letter' }, g, base);
+    el('text', { x: x, y: y - 8, 'class': 'room-name' }, g, BASES[base].name);
+    el('text', { x: x, y: y + 9, 'class': 'room-bonus' }, g, BASES[base].bonus);
+  }
+  function drawP(g, x, y, hit) {
+    el('circle', { cx: x, cy: y, r: 34, fill: 'url(#pglow)', 'pointer-events': 'none' }, g);
+    if (hit) el('circle', { cx: x, cy: y, r: 24, 'class': 'hitarea' }, g);
+    el('circle', { cx: x, cy: y, r: 17, 'class': 'patom' }, g);
+    el('text', { x: x, y: y, 'class': 'p-text' }, g, 'P');
+  }
+  // label '' = unlabelled carbon corner (small dot)
+  function drawAtom(g, x, y, label, hit) {
+    if (label) {
+      if (hit) el('circle', { cx: x, cy: y, r: 17, 'class': 'hitarea' }, g);
+      el('circle', { cx: x, cy: y, r: 13, 'class': 'atom' }, g);
+      el('text', { x: x, y: y, 'class': 'atom-text', style: label.length > 1 ? 'font-size:11px' : '' }, g, label);
+    } else {
+      if (hit) el('circle', { cx: x, cy: y, r: 14, 'class': 'hitarea' }, g);
+      el('circle', { cx: x, cy: y, r: 5, 'class': 'carbon' }, g);
+    }
+  }
+  function drawFigToken(g, pid) {
+    var token = el('g', { filter: 'url(#fig-shadow)' }, g);
+    el('circle', { r: FIG_R, 'class': 'body', fill: figColor(pid) }, token);   // dark outer outline (CSS)
+    el('circle', { r: FIG_R - 3.5, 'class': 'inner' }, token);                   // light inner ring
+    el('text', { y: 0.5 }, token, FIG_LABEL[pid]);
+    return token;
+  }
+  function drawItem(g, type, x, y) {
+    if (type === 'heal') {
+      el('circle', { cx: x, cy: y, r: 12, 'class': 'item-heal' }, g);
+      el('rect', { x: x - 2.2, y: y - 7, width: 4.4, height: 14, 'class': 'item-heal-cross' }, g);
+      el('rect', { x: x - 7, y: y - 2.2, width: 14, height: 4.4, 'class': 'item-heal-cross' }, g);
+    } else if (type === 'weapon') {
+      el('circle', { cx: x, cy: y, r: 12, 'class': 'item-weapon' }, g);
+      el('circle', { cx: x, cy: y, r: 5, 'class': 'item-weapon-mark' }, g);
+      el('path', { d: 'M' + (x - 9) + ' ' + y + 'H' + (x + 9) + 'M' + x + ' ' + (y - 9) + 'V' + (y + 9), 'class': 'item-weapon-mark' }, g);
+    } else if (type === 'burst') {
+      el('circle', { cx: x, cy: y, r: 12, 'class': 'item-burst' }, g);
+      el('path', { d: boltPath(x, y, 1), 'class': 'item-burst-bolt' }, g);   // lightning bolt
+    } else if (type === 'speed') {
+      el('circle', { cx: x, cy: y, r: 12, 'class': 'item-speed' }, g);
+      el('path', { d: chevronPath(x, y, 1), 'class': 'item-speed-mark' }, g);   // double chevron »
+    } else if (type === 'shield') {
+      // steel heater shield (no disc behind it, so the silhouette reads differently from the round items)
+      el('path', { d: shieldPath(x, y, 1.15), 'class': 'item-shield' }, g);
+      el('path', { d: 'M' + x + ' ' + (y - 10) + 'V' + (y + 9.5) + 'M' + (x - 8.5) + ' ' + (y - 2.5) + 'H' + (x + 8.5), 'class': 'item-shield-mark' }, g);
+    }
+  }
+  // Respawn countdown ring; scale = RESPAWN_ROUNDS (rules.js).
+  function drawCountdown(g, x, y, left, type) {
+    var R = 19, C = 2 * Math.PI * R;
+    var frac = Math.min(1, left / RESPAWN_ROUNDS);
+    el('circle', { cx: x, cy: y, r: R, 'class': 'cd-track' }, g);
+    el('circle', { cx: x, cy: y, r: R, 'class': 'cd-arc', stroke: ITEMS[type].color,
+      'stroke-dasharray': (C * frac).toFixed(2) + ' ' + C.toFixed(2), transform: 'rotate(-90 ' + x + ' ' + y + ')' }, g);
+    el('circle', { cx: x, cy: y, r: 11, 'class': 'cd-cover' }, g);
+    el('text', { x: x, y: y + 0.5, 'class': 'cd-text' }, g, String(left));
+  }
+  var BADGE_R = 10.5;
+  function drawBadge(g, type, x, y, short) {
+    if (type === 'weapon') {
+      el('circle', { cx: x, cy: y, r: BADGE_R, 'class': 'badge-bg badge-weapon' }, g);
+      el('circle', { cx: x, cy: y, r: 4, 'class': 'badge-weapon-mark' }, g);
+      el('path', { d: crossPath(x, y, 0.8), 'class': 'badge-weapon-mark' }, g);
+    } else if (type === 'shield') {
+      el('path', { d: shieldPath(x, y, 1.05), 'class': 'badge-shield' }, g);
+    } else {
+      var w = 2 * BADGE_R + 10;  // pill: icon circle + count to the right
+      el('rect', { x: x - BADGE_R, y: y - BADGE_R, width: w, height: 2 * BADGE_R, rx: BADGE_R, 'class': 'badge-bg badge-' + type }, g);
+      if (type === 'burst') el('path', { d: boltPath(x - 0.5, y, 0.9), 'class': 'badge-burst-bolt' }, g);
+      else el('path', { d: chevronPath(x - 0.5, y, 0.9), 'class': 'badge-speed-mark' }, g);
+      el('text', { x: x + 7, y: y + 0.5, 'class': 'badge-n ' + type }, g, short);
+    }
   }
 
   // ---------------------------------------------------------------- ui state
@@ -519,22 +678,11 @@ aside {
       var g = el('g', { 'class': 'node node-' + n.kind, 'data-id': id }, L.nodes);
       if (n.kind === 'base') {
         el('rect', { x: n.x - ROOM_W / 2 - 7, y: n.y - ROOM_H / 2 - 7, width: ROOM_W + 14, height: ROOM_H + 14, rx: 28, 'class': 'hitarea' }, g);
-        el('rect', { x: n.x - ROOM_W / 2, y: n.y - ROOM_H / 2, width: ROOM_W, height: ROOM_H, rx: 22, 'class': 'room', fill: 'url(#grad-' + n.base + ')' }, g);
-        el('text', { x: n.x, y: n.y - 30, 'class': 'room-letter' }, g, n.base);
-        el('text', { x: n.x, y: n.y - 8, 'class': 'room-name' }, g, BASES[n.base].name);
-        el('text', { x: n.x, y: n.y + 9, 'class': 'room-bonus' }, g, BASES[n.base].bonus);
+        drawRoom(g, n.base, n.x, n.y);
       } else if (n.kind === 'p') {
-        el('circle', { cx: n.x, cy: n.y, r: 34, fill: 'url(#pglow)', 'pointer-events': 'none' }, g);
-        el('circle', { cx: n.x, cy: n.y, r: 24, 'class': 'hitarea' }, g);
-        el('circle', { cx: n.x, cy: n.y, r: 17, 'class': 'patom' }, g);
-        el('text', { x: n.x, y: n.y, 'class': 'p-text' }, g, 'P');
-      } else if (n.label) {
-        el('circle', { cx: n.x, cy: n.y, r: 17, 'class': 'hitarea' }, g);
-        el('circle', { cx: n.x, cy: n.y, r: 13, 'class': 'atom' }, g);
-        el('text', { x: n.x, y: n.y, 'class': 'atom-text', style: n.label.length > 1 ? 'font-size:11px' : '' }, g, n.label);
+        drawP(g, n.x, n.y, true);
       } else {
-        el('circle', { cx: n.x, cy: n.y, r: 14, 'class': 'hitarea' }, g);
-        el('circle', { cx: n.x, cy: n.y, r: 5, 'class': 'carbon' }, g);
+        drawAtom(g, n.x, n.y, n.label, true);
       }
       g.addEventListener('mouseenter', function (e) { onNodeHover(id, e); });
       g.addEventListener('mousemove', moveTip);
@@ -557,10 +705,7 @@ aside {
     ui.figEls = ui.state.players.map(function (p) {
       var g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
-      var token = el('g', { filter: 'url(#fig-shadow)' }, g);
-      el('circle', { r: FIG_R, 'class': 'body', fill: figColor(p.id) }, token);   // dark outer outline (CSS)
-      el('circle', { r: FIG_R - 3.5, 'class': 'inner' }, token);                    // light inner ring
-      el('text', { y: 0.5 }, token, FIG_LABEL[p.id]);
+      drawFigToken(g, p.id);
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
       g.addEventListener('mouseenter', function (e) { onFigHover(p.id, e); });
@@ -596,7 +741,6 @@ aside {
   // Small bonus badges around the figure, clear of its label: weapon top-left, burst top-right,
   // speed bottom-right, shield bottom-left. Burst/speed are pills with a count extending outward.
   // On a base room the figure stands under the room's bonus text, so the upper pair moves to the sides.
-  var BADGE_R = 10.5;
   var BADGE_POS = {   // offsets from the figure centre (body radius 24)
     node: { weapon: [-22.5, -22.5], burst: [22.5, -22.5], speed: [22.5, 22.5], shield: [-22.5, 22.5] },
     base: { weapon: [-34, -2],      burst: [34, -2],      speed: [24, 24],     shield: [-24, 24] }
@@ -608,21 +752,7 @@ aside {
     bonusList(p).forEach(function (b) {
       var bg = el('g', { 'class': 'badge badge-' + b.type }, g);
       el('title', {}, bg, b.title);
-      var x = pos[b.type][0], y = pos[b.type][1];
-      if (b.type === 'weapon') {
-        el('circle', { cx: x, cy: y, r: BADGE_R, 'class': 'badge-bg badge-weapon' }, bg);
-        el('circle', { cx: x, cy: y, r: 4, 'class': 'badge-weapon-mark' }, bg);
-        el('path', { d: crossPath(x, y, 0.8), 'class': 'badge-weapon-mark' }, bg);
-      } else if (b.type === 'shield') {
-        el('path', { d: shieldPath(x, y, 1.05), 'class': 'badge-shield' }, bg);
-      } else {
-        var burst = b.type === 'burst';
-        var w = 2 * BADGE_R + 10;  // pill: icon circle + count to the right
-        el('rect', { x: x - BADGE_R, y: y - BADGE_R, width: w, height: 2 * BADGE_R, rx: BADGE_R, 'class': 'badge-bg badge-' + b.type }, bg);
-        if (burst) el('path', { d: boltPath(x - 0.5, y, 0.9), 'class': 'badge-burst-bolt' }, bg);
-        else el('path', { d: chevronPath(x - 0.5, y, 0.9), 'class': 'badge-speed-mark' }, bg);
-        el('text', { x: x + 7, y: y + 0.5, 'class': 'badge-n ' + b.type }, bg, b.short);
-      }
+      drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
     });
   }
 
@@ -631,40 +761,15 @@ aside {
     var s = ui.state;
     s.map.itemIds.forEach(function (id) {
       var n = s.map.nodes[id];
-      var x = n.x, y = n.y;
       var g = el('g', { 'pointer-events': 'none' }, L.items);
       var type = itemAt(s, id);
       if (type === null) {
         var left = itemCountdown(s, id);
         if (left <= 0 || !s.items[id]) return;
-        var R = 19, C = 2 * Math.PI * R;
-        var frac = Math.min(1, left / RESPAWN_ROUNDS);
-        el('circle', { cx: x, cy: y, r: R, 'class': 'cd-track' }, g);
-        el('circle', { cx: x, cy: y, r: R, 'class': 'cd-arc', stroke: ITEMS[s.items[id].type].color,
-          'stroke-dasharray': (C * frac).toFixed(2) + ' ' + C.toFixed(2), transform: 'rotate(-90 ' + x + ' ' + y + ')' }, g);
-        el('circle', { cx: x, cy: y, r: 11, 'class': 'cd-cover' }, g);
-        el('text', { x: x, y: y + 0.5, 'class': 'cd-text' }, g, String(left));
+        drawCountdown(g, n.x, n.y, left, s.items[id].type);
         return;
       }
-      if (type === 'heal') {
-        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-heal' }, g);
-        el('rect', { x: x - 2.2, y: y - 7, width: 4.4, height: 14, 'class': 'item-heal-cross' }, g);
-        el('rect', { x: x - 7, y: y - 2.2, width: 14, height: 4.4, 'class': 'item-heal-cross' }, g);
-      } else if (type === 'weapon') {
-        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-weapon' }, g);
-        el('circle', { cx: x, cy: y, r: 5, 'class': 'item-weapon-mark' }, g);
-        el('path', { d: 'M' + (x - 9) + ' ' + y + 'H' + (x + 9) + 'M' + x + ' ' + (y - 9) + 'V' + (y + 9), 'class': 'item-weapon-mark' }, g);
-      } else if (type === 'burst') {
-        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-burst' }, g);
-        el('path', { d: boltPath(x, y, 1), 'class': 'item-burst-bolt' }, g);   // lightning bolt
-      } else if (type === 'speed') {
-        el('circle', { cx: x, cy: y, r: 12, 'class': 'item-speed' }, g);
-        el('path', { d: chevronPath(x, y, 1), 'class': 'item-speed-mark' }, g);   // double chevron »
-      } else if (type === 'shield') {
-        // steel heater shield (no disc behind it, so the silhouette reads differently from the round items)
-        el('path', { d: shieldPath(x, y, 1.15), 'class': 'item-shield' }, g);
-        el('path', { d: 'M' + x + ' ' + (y - 10) + 'V' + (y + 9.5) + 'M' + (x - 8.5) + ' ' + (y - 2.5) + 'H' + (x + 8.5), 'class': 'item-shield-mark' }, g);
-      }
+      drawItem(g, type, n.x, n.y);
     });
   }
 
@@ -799,7 +904,7 @@ aside {
   }
 
   function onNodeClick(id) {
-    if (!humanCanAct()) return;
+    if (tut.open || !humanCanAct()) return;
     if (reachable(ui.state, 0)[id] === undefined) return;
     humanMove(id);
   }
@@ -833,7 +938,7 @@ aside {
   }
 
   function onFigClick(pid) {
-    if (!humanCanAct()) return;
+    if (tut.open || !humanCanAct()) return;
     if (!canShoot(ui.state, 0, pid)) return;
     humanShoot(pid);
   }
@@ -1039,9 +1144,298 @@ aside {
   }
   applyTheme();
 
+  // ---------------------------------------------------------------- rules tutorial
+  // Values below mirror rules.js (range 3, 4 HP, respawn RESPAWN_ROUNDS, burst cap 9, speed 5 turns).
+  var TUT_KEY = 'dnaGame.tutorialSeen';
+  var tut = { open: false, i: 0 };
+
+  function tSvg(w, h) { return el('svg', { viewBox: '0 0 ' + w + ' ' + h, 'class': 'tut-svg', 'aria-hidden': 'true', focusable: 'false' }); }
+  function tText(g, x, y, txt, cls) { return el('text', { x: x, y: y, 'class': 'tut-lbl ' + (cls || '') }, g, txt); }
+  function tBond(g, a, b, ring) { el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], 'class': 'bond' + (ring ? ' ring' : '') }, g); }
+  function tFig(g, pid, x, y, k) {
+    var f = el('g', { 'class': 'fig', transform: 'translate(' + x + ' ' + y + ')' + (k ? ' scale(' + k + ')' : '') }, g);
+    drawFigToken(f, pid);
+    return f;
+  }
+  var PIPS = {
+    1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]],
+    4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+    6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
+  };
+  function tDie(g, cx, cy, size, n, cls) {
+    el('rect', { x: cx - size / 2, y: cy - size / 2, width: size, height: size, rx: size * 0.2, 'class': 'tut-die ' + (cls || '') }, g);
+    PIPS[n].forEach(function (p) {
+      el('circle', { cx: cx + p[0] * size * 0.26, cy: cy + p[1] * size * 0.26, r: size * 0.085, 'class': 'tut-pip ' + (cls || '') }, g);
+    });
+  }
+  function tArrow(g, x1, x2, y) { el('path', { d: 'M' + x1 + ' ' + y + 'H' + x2 + 'M' + (x2 - 10) + ' ' + (y - 9) + 'L' + x2 + ' ' + y + 'L' + (x2 - 10) + ' ' + (y + 9), 'class': 'tut-arrow' }, g); }
+
+  var TUT = [
+    {
+      title: 'A cél és a kör',
+      text: [
+        'Te (a rózsaszín <b>„Te”</b> figura) és <b>3 bot</b>, mindenki mindenki ellen. Az nyer, aki utolsóként áll.',
+        'A köröd elején dobsz egy kockával: <b>a dobás = ennyi akciód</b> van.',
+        '<b>Lépés:</b> 1 akció kötésenként. <b>Lövés:</b> 2 akció. Szabadon keverheted, pl. lép 1, lő, lép 2.',
+        'A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.'
+      ],
+      pic: function () {
+        var s = tSvg(470, 150);
+        tDie(s, 75, 68, 92, 5);
+        tText(s, 75, 133, 'dobás: 5', 'mid muted');
+        tArrow(s, 140, 188, 68);
+        tText(s, 330, 22, '5 akció', 'mid');
+        var groups = [[1, 'lép 1'], [2, 'lő 2'], [2, 'lép 2']];
+        var x = 222;
+        groups.forEach(function (gr) {
+          var x0 = x;
+          for (var k = 0; k < gr[0]; k++) { el('circle', { cx: x, cy: 68, r: 12, 'class': 'tut-apip' }, s); x += 32; }
+          tText(s, (x0 + x - 32) / 2, 106, gr[1], 'mid');
+          x += 30;
+        });
+        return s;
+      }
+    },
+    {
+      title: 'Lépés',
+      text: [
+        'Minden kötés <b>1 lépés</b>. Kattints egy kiemelt mezőre: a legrövidebb úton odamész.',
+        'Foglalt mezőn <b>átmehetsz</b>, de nem állhatsz meg rajta.',
+        'A két szál között csak a bázispárokon át lehet átjutni.'
+      ],
+      pic: function () {
+        var s = tSvg(580, 165);
+        var xs = [50, 130, 210, 290, 370, 450, 530], y = 72;
+        var lab = ['P', 'O', '', '', 'O', '', 'O'];
+        for (var i = 1; i < xs.length; i++) tBond(s, [xs[i - 1], y], [xs[i], y]);
+        [1, 3, 4].forEach(function (i) { el('circle', { cx: xs[i], cy: y, r: lab[i] ? 17 : 14, 'class': 'tut-reach' }, s); });
+        xs.forEach(function (x, i) { if (i === 0) drawP(s, x, y); else drawAtom(s, x, y, lab[i]); });
+        el('polyline', { points: xs.slice(0, 5).map(function (x) { return x + ',' + y; }).join(' '), 'class': 'hover-path' }, s);
+        tFig(s, 0, xs[0], y);
+        tFig(s, 1, xs[2], y);
+        tText(s, 14, 20, 'dobás: 4 → elérhető mezők kiemelve', '');
+        ['', '1', '', '3', '4', '5', '6'].forEach(function (t, i) { if (t) tText(s, xs[i], 122, t, 'mid ' + (i > 4 ? 'muted' : 'big')); });
+        tText(s, xs[2], 116, 'foglalt:', 'mid muted');
+        tText(s, xs[2], 134, 'csak át', 'mid muted');
+        tText(s, 490, 150, 'túl messze', 'mid muted');
+        return s;
+      }
+    },
+    {
+      title: 'Lövés',
+      text: [
+        '<b>2 akció.</b> Lőtáv: <b>3 kötés</b>, a kötések mentén mérve. Más figurák nem takarnak.',
+        'Talál, ha <b>dobás + támadó bónusz &gt; távolság + védő bónusz</b>. Lőtávon belül a <b>6-os mindig talál</b>.',
+        'Sebzés 1. Mindenki <b>4 élettel</b> indul, 0 életnél kiesik.'
+      ],
+      pic: function () {
+        var s = tSvg(560, 205);
+        var pts = [[60, 62], [100, 150], [240, 150], [280, 62]];
+        for (var i = 1; i < pts.length; i++) tBond(s, pts[i - 1], pts[i]);
+        drawAtom(s, pts[1][0], pts[1][1], 'O');
+        drawAtom(s, pts[2][0], pts[2][1], '');
+        for (var j = 1; j < pts.length; j++) {
+          var mx = (pts[j - 1][0] + pts[j][0]) / 2, my = (pts[j - 1][1] + pts[j][1]) / 2;
+          if (j === 2) my += 22; else mx += (j === 1 ? -22 : 22);
+          el('circle', { cx: mx, cy: my, r: 11, 'class': 'tut-num' }, s);
+          tText(s, mx, my + 0.5, String(j), 'mid');
+        }
+        el('line', { x1: pts[0][0], y1: pts[0][1], x2: pts[3][0], y2: pts[3][1], 'class': 'aim' }, s);
+        tFig(s, 0, pts[0][0], pts[0][1]);
+        tFig(s, 2, pts[3][0], pts[3][1]);
+        tText(s, 170, 22, 'távolság: 3 kötés', 'mid');
+        for (var r = 1; r <= 6; r++) {
+          var col = (r - 1) % 3, row = r > 3 ? 1 : 0;
+          tDie(s, 400 + col * 56, 52 + row * 58, 44, r, r > 3 ? 'hit' : 'dim');
+        }
+        tText(s, 456, 162, '3 kötés → 4, 5, 6 talál', 'mid big hit');
+        tText(s, 456, 186, '(bónuszok nélkül, 50%)', 'mid muted');
+        return s;
+      }
+    },
+    {
+      title: 'Bázisok',
+      text: [
+        'A két szál között 4 bázispár van; minden bázis <b>egyetlen mező</b>, egy szoba.',
+        'A bónusz <b>csak addig él, amíg a bázison állsz</b>.',
+        'Átkelés a másik szálra: cukor → bázis → párja → cukor (3 lépés).'
+      ],
+      pic: function () {
+        var s = tSvg(580, 170);
+        var rooms = [['A', 70], ['T', 205], ['C', 375], ['G', 510]], y = 66;
+        [[0, 1, 2], [2, 3, 3]].forEach(function (pr) {
+          var a = rooms[pr[0]][1] + ROOM_W / 2, b = rooms[pr[1]][1] - ROOM_W / 2;
+          for (var k = 0; k < pr[2]; k++) {
+            var dy = (k - (pr[2] - 1) / 2) * 14;
+            el('line', { x1: a, y1: y + dy, x2: b, y2: y + dy, 'class': 'hbond' }, s);
+          }
+        });
+        var eff = { A: 'védő +1', T: 'támadó +1', C: 'lőtáv +1', G: 'sebzés +1' };
+        rooms.forEach(function (r) {
+          drawRoom(s, r[0], r[1], y);
+          tText(s, r[1], 146, eff[r[0]], 'mid big');
+        });
+        return s;
+      }
+    },
+    {
+      title: 'Tárgyak az oxigéneken',
+      text: [
+        'Mindenki egy <b>foszfáton (P)</b> kezd. Minden foszfát két szélső oxigénjén tárgy vár.',
+        'Rálépsz, és felveszed, ingyen. Ha nem veheted fel (pl. teli élettel), ott marad.',
+        'A felvett tárgy <b>4 kör múlva</b> újra megjelenik; addig visszaszámláló mutatja, hány kör van hátra.'
+      ],
+      pic: function () {
+        var s = tSvg(560, 200);
+        var P = [320, 100], o1 = [250, 48], o2 = [250, 152], o5 = [400, 100], c5 = [470, 100];
+        tBond(s, P, o1); tBond(s, P, o2); tBond(s, P, o5); tBond(s, o5, c5);
+        el('line', { x1: c5[0], y1: c5[1], x2: c5[0] + 50, y2: c5[1], 'class': 'bond', 'stroke-dasharray': '3 6' }, s);
+        drawP(s, P[0], P[1]);
+        drawAtom(s, o1[0], o1[1], 'O');
+        drawAtom(s, o2[0], o2[1], 'O⁻');
+        drawAtom(s, o5[0], o5[1], 'O');
+        drawAtom(s, c5[0], c5[1], '');
+        drawItem(s, 'heal', o1[0], o1[1]);
+        drawCountdown(s, o2[0], o2[1], 3, 'burst');
+        tText(s, 216, 40, 'tárgy: lépj rá!', 'end');
+        tText(s, 216, 60, '(+1 élet)', 'end muted');
+        tText(s, 216, 144, 'felvették:', 'end');
+        tText(s, 216, 164, 'még 3 kör', 'end muted');
+        tText(s, P[0], 150, 'foszfát', 'mid muted');
+        return s;
+      }
+    },
+    {
+      title: 'Tárgytípusok',
+      text: [
+        'Felvétel rálépéssel, akció nélkül. A bónuszaidat a figurádon és oldalt a panelen is látod.'
+      ],
+      pic: function () {
+        var rows = [
+          ['heal', '+1 élet', '+1 élet, legfeljebb 4-ig.'],
+          ['weapon', 'Fegyver', '+1 lőtáv. Egyszerre egy lehet nálad.'],
+          ['burst', 'Burst', '+3 töltet (legfeljebb 9). Minden lövés elhasznál egyet; amíg van, <b>dupla sebzés</b>.'],
+          ['speed', 'Gyorsítás', '+1 ingyen lépés körönként, 5 saját körön át. Halmozható; csak lépésre.'],
+          ['shield', 'Pajzs', 'Elnyeli a következő találatot, aztán eltörik. Amíg nálad van: <b>−1 akció</b> dobásonként (min. 1).']
+        ];
+        var d = document.createElement('div');
+        d.className = 'tut-items';
+        rows.forEach(function (r) {
+          var svg = el('svg', { viewBox: '-16 -16 32 32', 'aria-hidden': 'true', focusable: 'false' });
+          drawItem(svg, r[0], 0, 0);
+          var name = document.createElement('b'); name.textContent = r[1];
+          var desc = document.createElement('span'); desc.innerHTML = r[2];
+          d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
+        });
+        return d;
+      }
+    },
+    {
+      title: 'Jelvények, botok, győzelem',
+      text: [
+        'A bónuszok jelvényként látszanak a figurán: fegyver, burst-töltet, gyorsítás (hány aktív), pajzs.',
+        'A botok, ha tudnak, a <b>legjobb esélyű célra</b> lőnek; ha nem, lőállásba vagy a legközelebbi ellenfél felé lépnek, útba ejtve bázist vagy tárgyat.',
+        'Ha mindhárom bot kiesik, <b>nyertél</b>. Ha te esel ki, vége a játéknak.'
+      ],
+      pic: function () {
+        var s = tSvg(580, 160);
+        var f = tFig(s, 0, 150, 80, 1.6);
+        var bg = el('g', { 'class': 'badges' }, f);
+        drawBadge(bg, 'weapon', -22.5, -22.5);
+        drawBadge(bg, 'burst', 22.5, -22.5, '6');
+        drawBadge(bg, 'speed', 22.5, 22.5, '2');
+        drawBadge(bg, 'shield', -22.5, 22.5);
+        tText(s, 84, 44, 'fegyver', 'end');
+        tText(s, 234, 44, 'burst: 6 töltet', '');
+        tText(s, 234, 116, 'gyorsítás: 2 aktív', '');
+        tText(s, 84, 116, 'pajzs', 'end');
+        [1, 2, 3].forEach(function (pid, i) { tFig(s, pid, 425 + i * 58, 70); });
+        tText(s, 483, 24, '3 bot', 'mid muted');
+        tText(s, 483, 124, 'utolsó álló nyer', 'mid big');
+        return s;
+      }
+    }
+  ];
+
+  function tutRender() {
+    var sl = TUT[tut.i];
+    $('tut-step').textContent = (tut.i + 1) + ' / ' + TUT.length;
+    $('tut-title').textContent = sl.title;
+    var pic = $('tut-pic');
+    clear(pic);
+    pic.appendChild(sl.pic());
+    $('tut-text').innerHTML = '<ul><li>' + sl.text.join('</li><li>') + '</li></ul>';
+    var prev = $('tut-prev'), next = $('tut-next');
+    var last = tut.i === TUT.length - 1;
+    if (tut.i === 0 && document.activeElement === prev) next.focus();
+    prev.disabled = tut.i === 0;
+    next.textContent = last ? 'Kezdjük!' : 'Következő →';
+    Array.prototype.forEach.call($('tut-dots').children, function (b, k) {
+      if (k === tut.i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    });
+  }
+  function tutGo(i) {
+    if (i < 0 || i >= TUT.length) return;
+    tut.i = i;
+    tutRender();
+  }
+  function setInert(on) {
+    ['header', 'main'].forEach(function (sel) {
+      var n = document.querySelector(sel);
+      if (on) n.setAttribute('inert', ''); else n.removeAttribute('inert');
+    });
+  }
+  function tutOpen(i) {
+    if (tut.open) return;
+    tut.open = true;
+    clearHover();
+    tut.i = i || 0;
+    tutRender();
+    var t = $('tut');
+    t.classList.add('show');
+    t.setAttribute('aria-hidden', 'false');
+    setInert(true);
+    $('tut-next').focus();
+  }
+  function tutClose() {
+    if (!tut.open) return;
+    tut.open = false;
+    var t = $('tut');
+    t.classList.remove('show');
+    t.setAttribute('aria-hidden', 'true');
+    setInert(false);
+    $('btn-rules').focus();
+  }
+  TUT.forEach(function (sl, k) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', (k + 1) + '. dia: ' + sl.title);
+    b.title = sl.title;
+    b.addEventListener('click', function () { tutGo(k); });
+    $('tut-dots').appendChild(b);
+  });
+  $('tut-prev').addEventListener('click', function () { tutGo(tut.i - 1); });
+  $('tut-next').addEventListener('click', function () { if (tut.i === TUT.length - 1) tutClose(); else tutGo(tut.i + 1); });
+  $('tut-close').addEventListener('click', tutClose);
+  $('tut').addEventListener('click', function (e) { if (e.target === $('tut')) tutClose(); });
+  $('btn-rules').addEventListener('click', function () { tutOpen(0); });
+  document.addEventListener('keydown', function (e) {
+    if (!tut.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); tutClose(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); tutGo(tut.i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); tutGo(tut.i + 1); }
+    else if (e.key === 'Tab') {
+      // light focus trap: cycle through the dialog's enabled buttons
+      var f = Array.prototype.filter.call($('tut').querySelectorAll('button'), function (b) { return !b.disabled; });
+      var k = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+    }
+  });
+
   // ---------------------------------------------------------------- wiring
   $('btn-end').addEventListener('click', function () {
-    if (!humanCanAct()) return;
+    if (tut.open || !humanCanAct()) return;
     ui.busy = true;
     clearHover();
     finishTurn();
@@ -1050,6 +1444,14 @@ aside {
   $('ov-new').addEventListener('click', newGameUI);
 
   newGameUI();
+
+  // First visit: open the rules once (flag in localStorage, like the theme).
+  var tutSeen = false;
+  try { tutSeen = localStorage.getItem(TUT_KEY) === '1'; } catch (e) {}
+  if (!tutSeen) {
+    tutOpen(0);
+    try { localStorage.setItem(TUT_KEY, '1'); } catch (e) {}
+  }
 })();
 </script>
 </body>
