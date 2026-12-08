@@ -852,123 +852,191 @@ test('hitChanceFrom: own node equals hitChance; different node gives expected va
   assert.strictEqual(G2.hitChanceFrom(s, 0, 'L0.C1', 1), 5/6, 'from L0.C1 dist=1 -> 5/6');
 });
 
-// --- Finding 5: bot item-node preference only when usable ---
+// --- v4 bot tests (utility scoring, profiles) ---
 
-test('bot ignores unneeded item node preference', () => {
+// Small corridor map used by the item tests: P - n1 - n2 - n3 - n4 - n5 - E
+function corridorState(items, profile) {
+  const ids = ['P', 'n1', 'n2', 'n3', 'n4', 'n5', 'E'];
+  const nodes = {}, adj = {};
+  ids.forEach((id, i) => {
+    nodes[id] = { id: id, kind: 'atom', label: '', x: 0, y: 0 };
+    adj[id] = [];
+    if (i > 0) { adj[id].push(ids[i - 1]); adj[ids[i - 1]].push(id); }
+  });
+  const pl = (id, node, alive, prof) => ({ id: id, name: 'P' + id, isBot: id !== 0, human: id === 0,
+    node: node, hp: 4, weapon: false, burst: 0, speed: [], shield: false, alive: alive, profile: prof });
+  return {
+    map: { nodes: nodes, adj: adj, starts: ['P', 'E'], baseIds: [], pIds: [], itemIds: Object.keys(items) },
+    players: [pl(0, 'E', true, null), pl(1, 'P', true, profile), pl(2, 'P', false, 'hunter'), pl(3, 'P', false, 'hunter')],
+    items: items, round: 1, freeMoves: 0, turn: 1, actions: 3, log: [], over: null, multi: false
+  };
+}
+
+// Runs the bot's whole turn on s; returns the list of actions taken.
+function playBotTurn(G2, s, rng) {
+  const pid = s.turn, taken = [];
+  for (let step = 0; step < 40; step++) {
+    const a = G2.botAction(s, pid);
+    taken.push(a);
+    if (a.type === 'end') return taken;
+    if (a.type === 'move') assert.ok(G2.move(s, pid, a.to), 'move accepted');
+    else assert.ok(G2.shoot(s, pid, a.target, rng), 'shoot accepted');
+    if (s.over !== null) return taken;
+  }
+  assert.fail('bot turn did not end within 40 steps');
+}
+
+// Replaces 'bot ignores unneeded item node preference' (old rule-3 detour rule):
+// an item the bot cannot use must not change its decision at all.
+test('unneeded item does not change the plan', () => {
   const G2 = load();
-  const customMap = {
-    nodes: {
-      'P':  {id:'P',  kind:'atom', label:'', x:0, y:0},
-      'n1': {id:'n1', kind:'atom', label:'', x:0, y:0},
-      'n2': {id:'n2', kind:'p',    label:'P', x:0, y:0},
-      'n3': {id:'n3', kind:'atom', label:'', x:0, y:0},
-      'n4': {id:'n4', kind:'atom', label:'', x:0, y:0},
-      'n5': {id:'n5', kind:'atom', label:'', x:0, y:0},
-      'E':  {id:'E',  kind:'atom', label:'', x:0, y:0},
-    },
-    adj: {
-      'P':  ['n1'],
-      'n1': ['P', 'n2'],
-      'n2': ['n1', 'n3'],
-      'n3': ['n2', 'n4'],
-      'n4': ['n3', 'n5'],
-      'n5': ['n4', 'E'],
-      'E':  ['n5'],
-    },
-    starts: ['P', 'E'], baseIds: [], pIds: ['n2']
-  };
-  const s = {
-    map: customMap,
-    players: [
-      {id:0, name:'Player', isBot:false, node:'E', hp:4, weapon:false, burst:0, alive:true},
-      {id:1, name:'Bot 1',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:true},
-      {id:2, name:'Bot 2',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:false},
-      {id:3, name:'Bot 3',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:false},
-    ],
-    items: {'n2': {type: 'heal', readyAt: 1}},
-    round: 1, freeMoves: 0,
-    turn: 1, actions: 3, log: [], over: null
-  };
-  const a = G2.botAction(s, 1);
-  assert.strictEqual(a.type, 'move', 'type is move');
-  assert.strictEqual(a.to, 'n3', 'bot moves to bestNode3, not unneeded heal item node');
+  for (const prof of G2.PROFILES) {
+    const withHeal = corridorState({ 'n2': { type: 'heal', readyAt: 1 } }, prof);  // hp 4: heal useless
+    const without  = corridorState({}, prof);
+    assert.deepStrictEqual(G2.botAction(withHeal, 1), G2.botAction(without, 1), prof + ': same action');
+  }
 });
 
-test('bot uses free move when actions=0', () => {
+// Replaces 'bot prefers takeable burst' (old "≤ 1 further than closest" rule):
+// every profile picks up a useful item it can reach this turn.
+test('bot takes a useful item in reach', () => {
   const G2 = load();
-  const customMap = {
-    nodes: {
-      'P':  {id:'P',  kind:'atom', label:'', x:0, y:0},
-      'n1': {id:'n1', kind:'atom', label:'', x:0, y:0},
-      'n2': {id:'n2', kind:'atom', label:'', x:0, y:0},
-      'E':  {id:'E',  kind:'atom', label:'', x:0, y:0},
-    },
-    adj: {
-      'P':  ['n1'],
-      'n1': ['P', 'n2'],
-      'n2': ['n1', 'E'],
-      'E':  ['n2'],
-    },
-    starts: ['P', 'E'], baseIds: [], pIds: []
-  };
-  const s = {
-    map: customMap,
-    players: [
-      {id:0, name:'Player', isBot:false, node:'E', hp:4, weapon:false, burst:0, alive:true},
-      {id:1, name:'Bot',    isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:true},
-    ],
-    items: {}, round: 1, freeMoves: 1,
-    turn: 1, actions: 0, log: [], over: null
-  };
-  // Bot at P, actions=0 but freeMoves=1; enemy at E (dist=3).
-  // Should use free move to approach: move to n1 (dist=2 from E).
-  const a = G2.botAction(s, 1);
-  assert.strictEqual(a.type, 'move', 'type is move when freeMoves=1 actions=0');
-  const newDist = G2.distances(customMap, a.to)['E'];
-  const curDist = G2.distances(customMap, 'P')['E'];
-  assert.ok(newDist < curDist, 'moved strictly closer to enemy');
+  for (const prof of G2.PROFILES) {
+    const s = corridorState({ 'n2': { type: 'burst', readyAt: 1 } }, prof);
+    playBotTurn(G2, s, G2.makeRng(3));
+    assert.ok(s.players[1].burst > 0, prof + ' took the burst');
+  }
 });
 
-test('bot prefers takeable burst', () => {
+// Real-map staging: only the listed players alive, items cleared.
+function staged(G2, spec) {
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.items = {};
+  s.players.forEach(p => { p.alive = false; p.hp = 4; p.weapon = false; p.burst = 0; p.speed = []; p.shield = false; });
+  spec.players.forEach(([pid, node, hp]) => { const p = s.players[pid]; p.alive = true; p.node = node; p.hp = hp; });
+  s.turn = spec.turn; s.actions = spec.actions; s.freeMoves = 0;
+  s.players[spec.turn].profile = spec.profile;
+  return s;
+}
+
+test('kill shot first', () => {
   const G2 = load();
-  const customMap = {
-    nodes: {
-      'P':  {id:'P',  kind:'atom', label:'', x:0, y:0},
-      'n1': {id:'n1', kind:'atom', label:'', x:0, y:0},
-      'n2': {id:'n2', kind:'atom', label:'', x:0, y:0},
-      'n3': {id:'n3', kind:'atom', label:'', x:0, y:0},
-      'n4': {id:'n4', kind:'atom', label:'', x:0, y:0},
-      'n5': {id:'n5', kind:'atom', label:'', x:0, y:0},
-      'E':  {id:'E',  kind:'atom', label:'', x:0, y:0},
-    },
-    adj: {
-      'P':  ['n1'],
-      'n1': ['P', 'n2'],
-      'n2': ['n1', 'n3'],
-      'n3': ['n2', 'n4'],
-      'n4': ['n3', 'n5'],
-      'n5': ['n4', 'E'],
-      'E':  ['n5'],
-    },
-    starts: ['P', 'E'], baseIds: [], pIds: []
-  };
-  const s = {
-    map: customMap,
-    players: [
-      {id:0, name:'Player', isBot:false, node:'E', hp:4, weapon:false, burst:0, alive:true},
-      {id:1, name:'Bot 1',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:true},
-      {id:2, name:'Bot 2',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:false},
-      {id:3, name:'Bot 3',  isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:false},
-    ],
-    items: {'n2': {type: 'burst', readyAt: 1}},
-    round: 1, freeMoves: 0,
-    turn: 1, actions: 3, log: [], over: null
-  };
-  // Bot at P, actions=3, burst=0 (can take burst). Rule 3: bestNode3=n3 (dist=3 from E),
-  // n2 at dist=4=bestDist3+1 has takeable burst -> preferredNode=n2
+  for (const prof of G2.PROFILES) {
+    // P1 on L1.C4: P2 (hp 1) at distance 3 → 1/2 chance; P3 (hp 4) at distance 1 → 5/6 chance.
+    const s = staged(G2, { turn: 1, actions: 2, profile: prof,
+      players: [[1, 'L1.C4', 4], [2, 'L2.P', 1], [3, 'L1.C5', 4]] });
+    assert.strictEqual(G2.distances(s.map, 'L1.C4')['L2.P'], 3);
+    assert.ok(G2.hitChance(s, 1, 3) > G2.hitChance(s, 1, 2), 'full-hp target has the better chance');
+    assert.deepStrictEqual(Object.assign({}, G2.botAction(s, 1)), { type: 'shoot', target: 2 }, prof + ' shoots the 1-hp target');
+  }
+});
+
+// Same start for both: P1 on L1.P, lone enemy P0 on L2.P six steps away, 6 actions.
+function rangeDuel(G2, prof) {
+  return staged(G2, { turn: 1, actions: 6, profile: prof, players: [[0, 'L2.P', 4], [1, 'L1.P', 4]] });
+}
+
+test('sniper keeps range', () => {
+  const G2 = load();
+  const s = rangeDuel(G2, 'sniper');
   const a = G2.botAction(s, 1);
-  assert.strictEqual(a.type, 'move', 'type is move');
-  assert.strictEqual(a.to, 'n2', 'bot prefers burst item node when takeable');
+  assert.strictEqual(a.type, 'move');
+  G2.move(s, 1, a.to);
+  const d = G2.distances(s.map, a.to)['L2.P'];
+  assert.strictEqual(d, G2.range(s, 1), 'sniper stops at the edge of its range');
+  assert.deepStrictEqual(Object.assign({}, G2.botAction(s, 1)), { type: 'shoot', target: 0 }, 'then shoots');
+});
+
+test('rusher closes in', () => {
+  const G2 = load();
+  const sn = rangeDuel(G2, 'sniper'), ru = rangeDuel(G2, 'rusher');
+  const aS = G2.botAction(sn, 1), aR = G2.botAction(ru, 1);
+  assert.strictEqual(aR.type, 'move');
+  const dS = G2.distances(sn.map, aS.to)['L2.P'], dR = G2.distances(ru.map, aR.to)['L2.P'];
+  assert.ok(dR < dS, 'rusher ends strictly closer (' + dR + ') than the sniper (' + dS + ')');
+  G2.move(ru, 1, aR.to);
+  assert.deepStrictEqual(Object.assign({}, G2.botAction(ru, 1)), { type: 'shoot', target: 0 }, 'then shoots');
+});
+
+test('cautious retreats', () => {
+  const G2 = load();
+  // Cautious P1 at 1 hp on L1.O5, healthy enemy P0 two steps away on L1.C4.
+  const s = staged(G2, { turn: 1, actions: 3, profile: 'cautious', players: [[0, 'L1.C4', 4], [1, 'L1.O5', 1]] });
+  const before = G2.distances(s.map, 'L1.O5')['L1.C4'];
+  const a = G2.botAction(s, 1);
+  assert.strictEqual(a.type, 'move', 'moves instead of trading shots');
+  const after = G2.distances(s.map, a.to)['L1.C4'];
+  assert.ok(after > before, 'ends farther from the threat (' + before + ' → ' + after + ')');
+  // With a heal or shield within reach it takes it on the way out.
+  const s2 = staged(G2, { turn: 1, actions: 3, profile: 'cautious', players: [[0, 'L1.C4', 4], [1, 'L1.O5', 1]] });
+  s2.items = { 'L1.OP1': { type: 'shield', readyAt: 1 } };
+  playBotTurn(G2, s2, G2.makeRng(5));
+  assert.ok(s2.players[1].shield, 'takes the shield');
+});
+
+// Fuzz: ≥ 2000 states from seeded random games; every profile's action is accepted
+// and a full bot turn ends within 40 steps.
+test('bot fuzz', () => {
+  const G2 = load();
+  const PROF = ['sniper', 'rusher', 'cautious', 'hunter', null];
+  let states = 0;
+  for (let g = 0; states < 2000; g++) {
+    const rng = G2.makeRng(7000 + g);
+    const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })));
+    for (let turn = 0; turn < 120 && s.over === null; turn++) {
+      G2.rollActions(s, rng);
+      // random partial turn so states include spent actions, free moves, pickups
+      for (let k = 0; k < 6 && s.over === null; k++) {
+        if (rng() < 0.35) break;
+        const pid = s.turn, foes = [0, 1, 2, 3].filter(t => G2.canShoot(s, pid, t));
+        if (foes.length && rng() < 0.5) { G2.shoot(s, pid, foes[Math.floor(rng() * foes.length)], rng); continue; }
+        const r = Object.keys(G2.reachable(s, pid));
+        if (!r.length) break;
+        G2.move(s, pid, r[Math.floor(rng() * r.length)]);
+      }
+      if (s.over !== null) break;
+      // snapshot: bot plays the rest of this turn on a copy, every profile in rotation
+      const copy = JSON.parse(JSON.stringify(Object.assign({}, s, { map: null })));
+      copy.map = s.map;
+      copy.players[copy.turn].profile = PROF[states % PROF.length];
+      const pid = copy.turn, trng = G2.makeRng(states);
+      let ended = false;
+      for (let step = 0; step < 40; step++) {
+        const a = G2.botAction(copy, pid);
+        if (a.type === 'end') { ended = true; break; }
+        if (a.type === 'move') {
+          assert.ok(G2.reachable(copy, pid)[a.to] !== undefined, 'move rejected: ' + JSON.stringify(a));
+          G2.move(copy, pid, a.to);
+        } else {
+          assert.strictEqual(a.type, 'shoot', 'unknown action ' + JSON.stringify(a));
+          assert.ok(G2.canShoot(copy, pid, a.target), 'shoot rejected: ' + JSON.stringify(a));
+          G2.shoot(copy, pid, a.target, trng);
+        }
+        if (copy.over !== null) { ended = true; break; }
+      }
+      assert.ok(ended, 'bot turn ended within 40 steps (state ' + states + ')');
+      states++;
+      // advance the real game with a random-ish finish of the turn
+      G2.endTurn(s);
+    }
+  }
+  assert.ok(states >= 2000);
+});
+
+// Replaces 'bot uses free move when actions=0' (old: always step toward the nearest enemy).
+// The invariant kept: with actions = 0 the bot still spends free moves when a better node exists
+// (here: a weapon one step away), and ends when it already stands on the best node.
+test('bot uses free move when useful', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = corridorState({ 'n1': { type: 'weapon', readyAt: 1 } }, prof);
+    s.actions = 0; s.freeMoves = 1;
+    const a = G2.botAction(s, 1);
+    assert.deepStrictEqual(Object.assign({}, a), { type: 'move', to: 'n1' }, prof + ' grabs the weapon with its free move');
+    G2.move(s, 1, 'n1');
+    assert.ok(s.players[1].weapon, 'weapon taken');
+    assert.strictEqual(G2.botAction(s, 1).type, 'end', 'no budget left → end');
+  }
 });
 
 // --- v3 engine tests ---

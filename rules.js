@@ -574,142 +574,335 @@ function move(state, pid, toId) {
 }
 
 // --- bot section ---
-// Bot decision logic.
-// No document/window access. botAction is deterministic (no rng needed).
+// Utility bot (design-v4 §2). No document/window access; deterministic, no rng.
+//
+// Every call scores whole-turn plans and returns the first action of the best one:
+//   (a) move to X (any reachable node, or stay), then shoot from X with what is left;
+//   (b) shoot k times from here, then move to Y (or stay).
+// Score = dealt damage + kill chance + item/base value + next-turn opportunity
+//         - danger (expected damage the others can do to the end node before our next turn)
+//         - distance-preference penalty; the profile supplies the weights.
+// The next call re-plans from the new state, so the plan is never stored.
+
+// Per-profile weights. dmg/kill/weak: shooting value; danger/hurt: risk aversion
+// (hurt scales danger up as hp drops); opp: value of a good firing spot for next turn;
+// pref: preferred end distance ('range' = edge of own range to the nearest enemy, 'range+1' = one
+// step beyond it, 'weak' = own range to the weakest enemy, number = fixed distance to the nearest);
+// close/far: penalty per step closer/farther than pref (far grows with the round, BOT_PRESSURE);
+// items/near: value of an item picked up now / reachable later; base: value of ending on that base.
+// Tuned with tools/sim.js (results in tools/sim-results.md).
+var BOT_WEIGHTS = {
+  sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.6, opp: 0.5, pref: 'range', close: 0.6, far: 0.1, near: 0.5,
+              items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 } },
+  rusher:   { dmg: 1.3, kill: 2.5, weak: 0.2, danger: 0.9, hurt: 0.9, opp: 0.9, pref: 2, close: 0.0, far: 0.1, near: 0.5,
+              items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 } },
+  cautious: { dmg: 0.9, kill: 2.5, weak: 0.2, danger: 0.9, hurt: 0.8, opp: 0.3, pref: 'range+1', close: 0.3, far: 0.25, near: 0.6,
+              items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 } },
+  hunter:   { dmg: 1.0, kill: 3.5, weak: 0.8, danger: 0.9, hurt: 0.6, opp: 0.7, pref: 'weak', close: 0.0, far: 0.15, near: 0.5,
+              items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 } }
+};
+
+// share of an enemy's threat attributed to us: T_me^ATTR / sum over its targets of T^ATTR
+var BOT_ATTR = 2;
+
+// rounds after which the 'too far' penalty has doubled
+var BOT_PRESSURE = 15;
+
+var BOT_GEO_CACHE = (typeof WeakMap === 'function') ? new WeakMap() : null;
+
+// botGeo(map) -> { ids, idx, n, D, base } — all-pairs distances, computed once per map object.
+function botGeo(map) {
+  if (BOT_GEO_CACHE) {
+    var cached = BOT_GEO_CACHE.get(map);
+    if (cached) return cached;
+  }
+  var ids = Object.keys(map.adj);
+  var n = ids.length;
+  var idx = {};
+  for (var i = 0; i < n; i++) idx[ids[i]] = i;
+  var D = new Array(n * n);
+  for (var k = 0; k < n * n; k++) D[k] = 999;
+  var base = new Array(n);
+  for (var a = 0; a < n; a++) {
+    var da = distances(map, ids[a]);
+    for (var id in da) D[a * n + idx[id]] = da[id];
+    var node = map.nodes[ids[a]];
+    base[a] = (node && node.kind === 'base') ? node.base : null;
+  }
+  var g = { ids: ids, idx: idx, n: n, D: D, base: base };
+  if (BOT_GEO_CACHE) BOT_GEO_CACHE.set(map, g);
+  return g;
+}
+
+// botHitP(d, atk, def) — engine hit rule: 6 always hits, else roll + atk > d + def.
+function botHitP(d, atk, def) {
+  var h = 0;
+  for (var r = 1; r <= 6; r++) if (r === 6 || r + atk > d + def) h++;
+  return h / 6;
+}
+
+// botExpDmg(sh, D, def, tShield) — expected damage a shooter does next turn to a target
+// D steps away, averaged over its d6 (shield penalty, surviving free moves included).
+// sh = { weapon, burst, shield, free, base } where base is the shooter's current base letter
+// (it only counts if the shooter does not move). Moves are assumed to go straight at the target.
+function botExpDmg(sh, D, def, tShield) {
+  var total = 0;
+  var burstMul = sh.burst > 0 ? 2 : 1;
+  for (var roll = 1; roll <= 6; roll++) {
+    var a = sh.shield ? Math.max(1, roll - 1) : roll;
+    var best = 0;
+    for (var m = 0; m <= a + sh.free; m++) {
+      var d = D - m;
+      if (d < 1) break;
+      var shots = Math.floor((a - Math.max(0, m - sh.free)) / 2);
+      if (shots < 1) { if (m >= sh.free) break; else continue; }
+      var stay = (m === 0);
+      var rng = 3 + (sh.weapon ? 1 : 0) + (stay && sh.base === 'T' ? 1 : 0);
+      if (d > rng) continue;
+      var p = botHitP(d, (stay && sh.base === 'C') ? 1 : 0, def);
+      var dmg = (1 + (stay && sh.base === 'G' ? 1 : 0)) * burstMul;
+      var ev = dmg * (shots * p - (tShield ? 1 - Math.pow(1 - p, shots) : 0));
+      if (ev > best) best = ev;
+    }
+    total += best;
+  }
+  return total / 6;
+}
+
+// botItemValue(w, type, me) — value of picking up `type` given our (simulated) state, 0 if useless.
+function botItemValue(w, type, me) {
+  if (type === 'heal')   return me.hp < 4 ? w.items.heal * (1 + (4 - me.hp) * 0.5) : 0;
+  if (type === 'weapon') return me.weapon ? 0 : w.items.weapon;
+  if (type === 'burst')  return me.burst >= 9 ? 0 : w.items.burst * (me.burst === 0 ? 1 : 0.4);
+  if (type === 'speed')  return w.items.speed;
+  if (type === 'shield') return me.shield ? 0 : w.items.shield;
+  return 0;
+}
+
+// botShots(...) — value of n shots from node xi with our stats `me`; picks the best primary target,
+// spare shots after a kill go to the best other target. Returns { val, target, kill }.
+function botShots(ctx, xi, n, me) {
+  var res = { val: 0, target: -1, kill: 0 };
+  if (n < 1) return res;
+  var g = ctx.geo, w = ctx.w;
+  var xb = g.base[xi];
+  var rngX = 3 + (me.weapon ? 1 : 0) + (xb === 'T' ? 1 : 0);
+  var atk = xb === 'C' ? 1 : 0;
+  var baseDmg = 1 + (xb === 'G' ? 1 : 0);
+  var ps = [];
+  for (var e = 0; e < ctx.enemies.length; e++) {
+    var t = ctx.enemies[e];
+    var d = g.D[xi * g.n + t.i];
+    ps.push(d <= rngX ? botHitP(d, atk, t.def) : 0);
+  }
+  for (var e1 = 0; e1 < ctx.enemies.length; e1++) {
+    var p = ps[e1];
+    if (p === 0) continue;
+    var tg = ctx.enemies[e1];
+    var weakMul = 1 + w.weak * (4 - tg.hp) / 3;
+    // spare-shot value: best single shot at someone else
+    var spare = 0;
+    for (var e2 = 0; e2 < ctx.enemies.length; e2++) {
+      if (e2 === e1 || ps[e2] === 0) continue;
+      var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * (4 - ctx.enemies[e2].hp) / 3);
+      if (v2 > spare) spare = v2;
+    }
+    var dist = [{ hp: tg.hp, sh: tg.shield, bu: me.burst, pr: 1 }];
+    var exp = 0, left = 0;
+    for (var s = 0; s < n; s++) {
+      var next = [];
+      for (var q = 0; q < dist.length; q++) {
+        var st = dist[q];
+        if (st.hp <= 0) { left += st.pr; next.push(st); continue; }
+        var dm = baseDmg * (st.bu > 0 ? 2 : 1);
+        var nb = st.bu > 0 ? st.bu - 1 : 0;
+        if (st.sh) next.push({ hp: st.hp, sh: false, bu: nb, pr: st.pr * p });
+        else {
+          exp += st.pr * p * Math.min(dm, st.hp);
+          next.push({ hp: st.hp - dm, sh: false, bu: nb, pr: st.pr * p });
+        }
+        next.push({ hp: st.hp, sh: st.sh, bu: nb, pr: st.pr * (1 - p) });
+      }
+      dist = next;
+    }
+    var kill = 0;
+    for (var q2 = 0; q2 < dist.length; q2++) if (dist[q2].hp <= 0) kill += dist[q2].pr;
+    var val = w.dmg * weakMul * exp + w.kill * kill + left * spare;
+    if (val > res.val) { res.val = val; res.target = tg.pid; res.kill = kill; }
+  }
+  return res;
+}
+
+// botEndValue(ctx, yi, me, killed, killP, taken) — value of ending the turn on node yi:
+// danger, next-turn opportunity, distance preference, base, nearby items (not the ones `taken` on the way).
+function botEndValue(ctx, yi, me, killed, killP, taken) {
+  var g = ctx.geo, w = ctx.w, st = ctx.state;
+  var yb = g.base[yi];
+  var def = yb === 'A' ? 1 : 0;
+  var hpEff = Math.max(1, me.hp);
+  var danger = 0, opp = 0, nearest = 999, weakD = 999, weakHp = 99;
+  for (var e = 0; e < ctx.enemies.length; e++) {
+    var t = ctx.enemies[e];
+    var alive = t.pid === killed ? 1 - killP : 1;
+    var D = g.D[t.i * g.n + yi];
+    if (D < nearest) nearest = D;
+    if (t.hp < weakHp || (t.hp === weakHp && D < weakD)) { weakHp = t.hp; weakD = D; }
+    var key = e * 4096 + D * 4 + def * 2 + (me.shield ? 1 : 0);
+    var T = ctx.memo[key];
+    if (T === undefined) { T = botExpDmg(t.sh, D, def, me.shield); ctx.memo[key] = T; }
+    if (T > 0) {
+      var Ta = Math.pow(T, BOT_ATTR);
+      danger += alive * T * Ta / (Ta + t.others);
+    }
+    // our own chances from here next turn (we stay on yi's base only if we do not move)
+    var okey = 'o' + e + '_' + D + '_' + yb + '_' + (me.weapon ? 1 : 0) + (me.burst > 0 ? 1 : 0) + (me.shield ? 1 : 0);
+    var O = ctx.memo[okey];
+    if (O === undefined) {
+      O = botExpDmg({ weapon: me.weapon, burst: me.burst, shield: me.shield, free: ctx.nextFree, base: yb }, D, t.def, t.shield);
+      ctx.memo[okey] = O;
+    }
+    var ov = alive * O * (1 + w.weak * (4 - t.hp) / 3);
+    if (ov > opp) opp = ov;
+  }
+  var score = -w.danger * danger * (1 + w.hurt * (4 - hpEff) / hpEff) + w.opp * opp;
+  var myRange = 3 + (me.weapon ? 1 : 0) + (yb === 'T' ? 1 : 0);
+  var pref = w.pref === 'range' ? myRange : w.pref === 'range+1' ? myRange + 1 : w.pref === 'weak' ? myRange : w.pref;
+  var refD = w.pref === 'weak' ? weakD : nearest;
+  if (refD < 999) {
+    if (refD < pref) score -= w.close * (pref - refD);
+    // engagement pressure grows with the round so bots never sit out of reach forever
+    var far = w.far * (1 + (st.round || 1) / BOT_PRESSURE);
+    if (refD > pref) score -= far * (refD - pref);
+  }
+  if (yb) score += w.base[yb] || 0;
+  // nearby items we could use next turn
+  var bestNear = 0;
+  for (var k = 0; k < ctx.itemNodes.length; k++) {
+    var it = ctx.itemNodes[k];
+    if (taken && taken[it.i]) continue;
+    var v = botItemValue(w, it.type, me);
+    if (v <= 0) continue;
+    var dI = g.D[yi * g.n + it.i];
+    if (dI === 0) continue;
+    var nv = v / (1 + dI);
+    if (nv > bestNear) bestNear = nv;
+  }
+  return score + w.near * bestNear;
+}
 
 // botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'end' }
-// Pure: decides only, does not modify state.
-// Rules (in priority order):
-//   1. actions >= 2 and hitChance > 0 from current pos → shoot best enemy
-//   2. Else (actions >= 2): move to reachable node where actions-cost >= 2 and
-//      max hit chance on any enemy is best (tie: lower cost)
-//   3. Else: move to reachable node strictly closer to nearest alive enemy;
-//      prefer base/item node at most 1 further than min-dist node
-//   4. actions < 1 → end (also fires when nothing reachable in rule 3)
-
+// Pure: decides only, does not modify state. Profile = state.players[pid].profile || 'hunter'.
 function botAction(state, pid) {
   var player = state.players[pid];
-  var map = state.map;
+  var free = state.freeMoves || 0;
+  if (state.over !== null || !player.alive) return { type: 'end' };
+  if (state.actions < 1 && free < 1) return { type: 'end' };
 
-  // Rule 4: no actions and no free moves → end immediately
-  if (state.actions < 1 && (state.freeMoves || 0) < 1) return { type: 'end' };
+  var w = BOT_WEIGHTS[player.profile] || BOT_WEIGHTS.hunter;
+  var geo = botGeo(state.map);
+  var n = geo.n;
+  var ci = geo.idx[player.node];
 
-  if (state.actions >= 2) {
-    // Rule 1: some enemy has hitChance > 0 from current position → shoot best
-    var bestTarget = -1;
-    var bestChance = 0;
-    var bestHp = 999;
-    for (var i = 0; i < state.players.length; i++) {
-      if (i === pid) continue;
-      var enemy = state.players[i];
-      if (!enemy.alive) continue;
-      var ch = hitChanceFrom(state, pid, player.node, i);
-      if (ch > 0) {
-        // ascending iteration order gives id tie-break implicitly
-        if (ch > bestChance ||
-            (ch === bestChance && enemy.hp < bestHp)) {
-          bestTarget = i;
-          bestChance = ch;
-          bestHp = enemy.hp;
-        }
-      }
-    }
-    if (bestTarget >= 0) return { type: 'shoot', target: bestTarget };
-
-    // Rule 2: among reachable nodes with actions-cost >= 2, pick one with best
-    // max hit chance on any alive enemy (tie: lower cost)
-    var reach2 = reachable(state, pid);
-    var ids2 = Object.keys(reach2);
-    var bestNode2 = null;
-    var bestChance2 = 0;
-    var bestCost2 = 999;
-    for (var j = 0; j < ids2.length; j++) {
-      var nid = ids2[j];
-      var cost = reach2[nid];
-      var freeMoves2 = state.freeMoves || 0;
-      var actionsAfterMove = state.actions - Math.max(0, cost - freeMoves2);
-      if (actionsAfterMove < 2) continue;
-      var maxCh = 0;
-      for (var k = 0; k < state.players.length; k++) {
-        if (k === pid) continue;
-        if (!state.players[k].alive) continue;
-        var c = hitChanceFrom(state, pid, nid, k);
-        if (c > maxCh) maxCh = c;
-      }
-      if (maxCh > bestChance2 ||
-          (maxCh === bestChance2 && maxCh > 0 && cost < bestCost2)) {
-        bestNode2 = nid;
-        bestChance2 = maxCh;
-        bestCost2 = cost;
-      }
-    }
-    if (bestNode2 !== null && bestChance2 > 0) return { type: 'move', to: bestNode2 };
-  }
-
-  // Rule 3: approach nearest alive enemy
-  var reach3 = reachable(state, pid);
-  var ids3 = Object.keys(reach3);
-  if (ids3.length === 0) return { type: 'end' };
-
-  // Find nearest alive enemy from current position
-  var curDists = distances(map, player.node);
-  var nearestEnemyPid = -1;
-  var nearestEnemyDist = Infinity;
+  // enemies with their public stats
+  var enemies = [];
   for (var i = 0; i < state.players.length; i++) {
-    if (i === pid) continue;
-    var enemy = state.players[i];
-    if (!enemy.alive) continue;
-    var d = curDists[enemy.node];
-    if (d !== undefined && d < nearestEnemyDist) {
-      nearestEnemyDist = d;
-      nearestEnemyPid = i;
+    var q = state.players[i];
+    if (i === pid || !q.alive) continue;
+    var f = 0;
+    for (var s = 0; s < (q.speed || []).length; s++) if (q.speed[s] > 1) f++;
+    var qi = geo.idx[q.node];
+    enemies.push({ pid: i, i: qi, hp: q.hp, shield: !!q.shield, def: geo.base[qi] === 'A' ? 1 : 0,
+                   sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f, base: geo.base[qi] }, others: 0 });
+  }
+  if (enemies.length === 0) return { type: 'end' };
+  // each enemy's threat on the other enemies (fixed this call) for threat attribution
+  for (var a = 0; a < enemies.length; a++) {
+    var sum = 0;
+    for (var b = 0; b < enemies.length; b++) {
+      if (a === b) continue;
+      var Tb = botExpDmg(enemies[a].sh, geo.D[enemies[a].i * n + enemies[b].i], enemies[b].def, enemies[b].shield);
+      sum += Math.pow(Tb, BOT_ATTR);
+    }
+    enemies[a].others = sum;
+  }
+
+  var myFree = 0;
+  for (var s2 = 0; s2 < (player.speed || []).length; s2++) if (player.speed[s2] > 1) myFree++;
+  var itemNodes = [];
+  for (var itId in state.items) {
+    if (itemAt(state, itId) !== null && geo.idx[itId] !== undefined) itemNodes.push({ i: geo.idx[itId], type: state.items[itId].type });
+  }
+  var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes };
+
+  // occupied nodes and BFS tree from our node (same neighbour order as shortestPath → same paths)
+  var occ = {};
+  for (var o = 0; o < state.players.length; o++) if (state.players[o].alive) occ[state.players[o].node] = true;
+  var prev = {};
+  prev[player.node] = null;
+  var queue = [player.node];
+  for (var qh = 0; qh < queue.length; qh++) {
+    var nb = state.map.adj[queue[qh]];
+    for (var k = 0; k < nb.length; k++) if (prev[nb[k]] === undefined) { prev[nb[k]] = queue[qh]; queue.push(nb[k]); }
+  }
+  var budget = state.actions + free;
+  var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield };
+
+  // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
+  function walk(to) {
+    var path = [];
+    for (var x = to; x !== player.node; x = prev[x]) path.unshift(x);
+    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield };
+    var val = 0, taken = {};
+    for (var p = 0; p < path.length; p++) {
+      var it = itemAt(state, path[p]);
+      if (it === null) continue;
+      var v = botItemValue(w, it, me);
+      if (it === 'heal' && me.hp < 4) me.hp++;
+      else if (it === 'weapon' && !me.weapon) me.weapon = true;
+      else if (it === 'burst' && me.burst < 9) me.burst = Math.min(9, me.burst + 3);
+      else if (it === 'speed') { /* free move: valued via botItemValue */ }
+      else if (it === 'shield' && !me.shield) me.shield = true;
+      else continue;
+      taken[geo.idx[path[p]]] = true;
+      val += v;
+    }
+    return { me: me, items: val, taken: taken };
+  }
+
+  var best = { score: -Infinity, act: { type: 'end' } };
+  function consider(score, act) {
+    if (score > best.score + 1e-9) { best.score = score; best.act = act; }
+  }
+
+  var maxShotsHere = Math.floor(state.actions / 2);
+  // (b) shoot k times here, then move to Y (k = 0 with Y = here is "stay / end")
+  for (var kk = maxShotsHere; kk >= 0; kk--) {
+    var shot = botShots(ctx, ci, kk, me0);
+    if (kk > 0 && shot.target < 0) continue;
+    var left = state.actions - 2 * kk + free;
+    var firstAct = kk > 0 ? { type: 'shoot', target: shot.target } : { type: 'end' };
+    consider(shot.val + botEndValue(ctx, ci, me0, shot.target, shot.kill), firstAct);
+    if (kk === 0) break;   // k = 0 moves are covered by plan (a)
+    for (var yid in prev) {
+      var yi = geo.idx[yid];
+      var cy = geo.D[ci * n + yi];
+      if (cy === 0 || cy > left || occ[yid]) continue;
+      var wy = walk(yid);
+      consider(shot.val + wy.items + botEndValue(ctx, yi, wy.me, shot.target, shot.kill, wy.taken) - 0.01 * cy, firstAct);
     }
   }
-  if (nearestEnemyPid === -1) return { type: 'end' }; // no alive enemies
-
-  var enemyNode = state.players[nearestEnemyPid].node;
-
-  // For each reachable node compute dist to nearest enemy (cache for two passes)
-  var nodeEnemyDist = {};
-  for (var j = 0; j < ids3.length; j++) {
-    var nid = ids3[j];
-    var nd = distances(map, nid)[enemyNode];
-    nodeEnemyDist[nid] = (nd !== undefined) ? nd : Infinity;
+  // (a) move to X, then shoot from X with what is left
+  for (var xid in prev) {
+    var xi = geo.idx[xid];
+    var cx = geo.D[ci * n + xi];
+    if (cx === 0 || cx > budget || occ[xid]) continue;
+    var wx = walk(xid);
+    var actLeft = state.actions - Math.max(0, cx - free);
+    var sx = botShots(ctx, xi, Math.floor(actLeft / 2), wx.me);
+    consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid });
   }
 
-  // Find minimum dist among strictly-closer nodes
-  var bestNode3 = null;
-  var bestDist3 = Infinity;
-  for (var j = 0; j < ids3.length; j++) {
-    var nid = ids3[j];
-    var d = nodeEnemyDist[nid];
-    if (d >= nearestEnemyDist) continue; // must be strictly closer than current
-    if (d < bestDist3) {
-      bestDist3 = d;
-      bestNode3 = nid;
-    }
-  }
-  if (bestNode3 === null) return { type: 'end' }; // no strictly closer node
-
-  // Prefer base or item node (only if the item can actually be picked up) that is
-  // at most 1 further than bestDist3 (still must be strictly closer than current position)
-  var preferredNode = null;
-  var preferredDist = Infinity;
-  for (var j = 0; j < ids3.length; j++) {
-    var nid = ids3[j];
-    var d = nodeEnemyDist[nid];
-    if (d >= nearestEnemyDist || d > bestDist3 + 1) continue;
-    var node = map.nodes[nid];
-    var isBase = node && node.kind === 'base';
-    var itype = itemAt(state, nid);
-    var canPickup = itype !== null && canTake(state, pid, itype);
-    var isItem = canPickup;
-    if (!isBase && !isItem) continue;
-    if (d < preferredDist) {
-      preferredDist = d;
-      preferredNode = nid;
-    }
-  }
-
-  return { type: 'move', to: preferredNode !== null ? preferredNode : bestNode3 };
+  var act = best.act;
+  if (act.type === 'shoot' && !canShoot(state, pid, act.target)) return { type: 'end' };
+  return act;
 }
