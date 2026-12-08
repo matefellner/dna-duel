@@ -31,7 +31,7 @@ export default function Theme() {
   }
 
   return (
-    <div className="theme" role="group" aria-label="Témavälasztó">
+    <div className="theme" role="group" aria-label="Témaválasztó">
       {['auto', 'light', 'dark'].map(c => (
         <button
           key={c}

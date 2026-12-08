@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError } from './net.js';
 import Theme from './Theme.jsx';
 
@@ -55,11 +55,12 @@ export default function Lobby({ navigate }) {
     navigate('/r/' + code);
   }
 
-  // After create: hub sends room state; navigate there
-  if (net.me && net.room && net.room.status === 'waiting') {
-    navigate('/r/' + net.room.code);
-    return null;
-  }
+  // After create: hub sends room state; navigate there (in effect, not during render)
+  useEffect(() => {
+    if (net.me && net.room && net.room.status === 'waiting') {
+      navigate('/r/' + net.room.code);
+    }
+  }, [net.me, net.room, navigate]);
 
   const displayName = net.me?.name || getStoredName();
   const rooms = net.lobby?.rooms || [];

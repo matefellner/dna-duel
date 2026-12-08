@@ -72,6 +72,52 @@ test('create and lobby list', () => {
   assert.equal(lobbyMsg2.rooms.length, 1);
 });
 
+test('rejoin own waiting room – solo host: room survives', () => {
+  const hub = mkHub();
+  const { fn: s1, msgs: m1 } = mkSend();
+  const c1 = hub.open(s1);
+  hub.message(c1, { t: 'hello', token: 'tok1', name: 'Alice' });
+  hub.message(c1, { t: 'create', public: true });
+  const code = m1.filter(m => m.t === 'room').at(-1).code;
+
+  // Simulate reload: new connection, same token, send hello then join
+  const { fn: s2, msgs: m2 } = mkSend();
+  const c2 = hub.open(s2);
+  hub.message(c1, {}); // old conn still alive but we simulate a new one joining same code
+  hub.message(c2, { t: 'hello', token: 'tok1', name: 'Alice' });
+  // hello with same token should take over the seat; then client sends join
+  hub.message(c2, { t: 'join', code });
+
+  assert.equal(hub.roomCount(), 1, 'room must survive idempotent rejoin');
+  const roomMsg = m2.filter(m => m.t === 'room').at(-1);
+  assert.ok(roomMsg, 'must receive room state');
+  assert.equal(roomMsg.seats.length, 1, 'no duplicate seat');
+  assert.equal(roomMsg.hostSeat, 0, 'hostSeat unchanged');
+});
+
+test('rejoin own waiting room – 2-player: room survives, hostSeat unchanged', () => {
+  const hub = mkHub();
+  const { fn: s1, msgs: m1 } = mkSend();
+  const { fn: s2, msgs: m2 } = mkSend();
+  const c1 = hub.open(s1);
+  const c2 = hub.open(s2);
+  hub.message(c1, { t: 'hello', token: 'tok1', name: 'Alice' });
+  hub.message(c2, { t: 'hello', token: 'tok2', name: 'Bob' });
+  hub.message(c1, { t: 'create', public: true });
+  const code = m1.filter(m => m.t === 'room').at(-1).code;
+  hub.message(c2, { t: 'join', code });
+  const afterJoin = m1.filter(m => m.t === 'room').at(-1);
+  const originalHostSeat = afterJoin.hostSeat;
+
+  // Bob sends duplicate join (simulates reconnect client resending join)
+  hub.message(c2, { t: 'join', code });
+
+  assert.equal(hub.roomCount(), 1, 'room must survive duplicate join');
+  const roomMsg = m1.filter(m => m.t === 'room').at(-1);
+  assert.equal(roomMsg.seats.length, 2, 'no duplicate seat for Bob');
+  assert.equal(roomMsg.hostSeat, originalHostSeat, 'hostSeat unchanged');
+});
+
 test('join by code – happy path and errors', () => {
   const hub = mkHub();
   const { fn: s1, msgs: m1 } = mkSend();

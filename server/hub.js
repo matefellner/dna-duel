@@ -301,16 +301,17 @@ function createHub({ rules, rng } = {}) {
       return;
     }
 
-    if (room.status !== 'waiting') {
-      // Check if this token has a seat here (reconnect to running game — Task 3)
-      if (conn.token) {
-        const seat = room.seats.find(s => s.token === conn.token);
-        if (seat) {
-          if (conn.roomCode && conn.roomCode !== code) leaveCurrent(conn);
-          attachSeat(room, seat, cid);
-          return;
-        }
+    // Token already holds a seat in this room → idempotent re-join (any status)
+    if (conn.token) {
+      const seat = room.seats.find(s => s.token === conn.token);
+      if (seat) {
+        if (conn.roomCode && conn.roomCode !== code) leaveCurrent(conn);
+        attachSeat(room, seat, cid);
+        return;
       }
+    }
+
+    if (room.status !== 'waiting') {
       sendTo(cid, { t: 'error', code: 'running', msg: 'A meccs már elkezdődött.' });
       return;
     }
