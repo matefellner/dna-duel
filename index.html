@@ -1217,7 +1217,7 @@ aside {
     var s = ui.state, p = s.players[pid];
     if (!p.alive) return;
     clear(L.path);
-    var lines = ['<b>' + pname(pid) + '</b> — ' + t('hp_title', { n: p.hp })];
+    var lines = [t('tip_fig', { name: pname(pid), hp: p.hp })];
     var bl = bonusList(p);
     if (bl.length) lines.push(t('tip_fig_bonus', { bonuses: bl.map(function (x) { return x.text; }).join(' \xb7 ') }));
     var b = baseAt(s, pid);
@@ -1735,13 +1735,17 @@ aside {
     var ll = $('lbl-log'); if (ll) ll.textContent = t('lbl_log');
     var be = $('btn-end'); if (be) be.textContent = t('btn_end_turn');
     var bn = $('btn-new'); if (bn) bn.textContent = t('btn_new_game');
-    // theme button aria-labels
+    var ovn = $('ov-new'); if (ovn) ovn.textContent = t('btn_new_game');
+    // theme switch group + buttons
+    var tsw = $('theme-sw'); if (tsw) tsw.setAttribute('aria-label', t('theme_label'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
       var c = b.getAttribute('data-theme-choice');
       b.textContent = t('theme_' + c);
     });
     // tut-close button
     var tc = $('tut-close'); if (tc) { tc.setAttribute('aria-label', t('tut_close_label')); tc.setAttribute('title', t('tut_close_title')); }
+    // tut-dots group
+    var td = $('tut-dots'); if (td) td.setAttribute('aria-label', t('tut_dots_aria'));
     // lang buttons
     Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-lang') === lang ? 'true' : 'false');
