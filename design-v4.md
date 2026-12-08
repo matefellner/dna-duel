@@ -125,6 +125,12 @@ Gépi, felület nélküli szimuláció (szkript a repóban), legalább 500 meccs
 - Rejtett lapon megáll. Ha a böngészőben be van kapcsolva a mozgáscsökkentés (`prefers-reduced-motion`), csak egy álló tábla látszik.
 - Nem nyomja le a belépést: a név, az „Új szoba”, a kódos belépés és a szobalista első ránézésre látszik (asztali méreten a bemutató mellett vagy fölött, kis magasságban).
 
+## 5. Aktív szobák a főoldalon
+
+- Máté kérése: a főoldal mutassa a futó meccseket is. A „Nyitott szobák” lista alatt egy „Folyamatban lévő meccsek” / "Games in progress" lista: a **nyilvános**, éppen játszott szobák kóddal, házigazdával, emberek számával (pl. „2 ember + 2 bot”) és a körszámmal. Élőben frissül, mint a nyitott szobák.
+- Belépés vagy nézés nincs (a nézőmód továbbra sem cél); a privát szobák nem látszanak. *(az én döntésem)*
+- A szerver a meglévő `lobby` üzenetben küldi (`active` lista), szöveg nélkül.
+
 ## Tesztelés
 
 - Meglévő tesztek zöldek (a régi bázis- és botviselkedést rögzítő tesztek frissülnek az új szabályra).
