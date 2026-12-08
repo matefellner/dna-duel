@@ -82,7 +82,7 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 - Távolság = legrövidebb út kötésekben (gráftávolság). Más figurák nem takarnak.
 - Alap lőtáv: 3. Növeli: Távcső bázis +1, fegyver +1.
 - Célzás: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
-- Sebzés: 1 (Golyó bázisról 2; burst alatt duplázva). Kezdő élet: 4. 0 életnél kiesik.
+- Sebzés: 1 (Golyó bázisról 2; burst alatt duplázva). Kezdő élet: 5 (v4-től). 0 életnél kiesik.
 
 ### Bázisbónuszok (csak amíg a figura a bázison áll)
 | Bázis | Név | Hatás |
@@ -96,7 +96,7 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 - Tárgyhelyek: minden foszfát két szélső (kilógó) oxigénje — `OP1`, `OP2` — összesen 16 hely. A szálvégi harmadik oxigén (`OP3`) nem tárgyhely.
 - Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 4 **+1 élet**, 3 **fegyver**, 3 **burst**, 3 **gyorsítás**, 3 **pajzs**. *(v3)*
 - Felvétel: amikor a figura a mezőre lép, ingyen. A felvett tárgy **4 kör** múlva újratermelődik ugyanott, ugyanolyan típussal. Egy kör = minden élő játékos egyszer sorra került. Amíg nincs ott tárgy, az oxigénen visszaszámláló jelzi, hány kör van még hátra.
-- +1 élet: legfeljebb a kezdő 4-ig. Teli élettel nem veszi fel, a tárgy marad.
+- +1 élet: legfeljebb a kezdő 5-ig. Teli élettel nem veszi fel, a tárgy marad.
 - Fegyver: +1 lőtáv. Egyszerre egy; ha már van, nem veszi fel, a tárgy marad.
 - **Burst** *(v3)*: +3 töltet, legfeljebb 9-ig halmozható. Minden lövés (a mellé ment is) elhasznál egyet, és amíg van töltet, a lövés dupla sebzést ad (a Golyó bónusszal együtt: 2×2 = 4). 9 töltetnél nem veszi fel.
 - **Gyorsítás** *(v3)*: +1 ingyen lépés körönként, 5 saját körön át (a felvétel köre az első). Halmozható: minden felvett gyorsítás külön számol, a körönkénti ingyen lépés = az aktív gyorsítások száma. Csak lépésre, lövésre nem; ami a kör végéig megmarad, elvész. Mindig felvehető.

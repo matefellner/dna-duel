@@ -70,6 +70,7 @@ Cél továbbra is a szórakozás: a botok ellen játszani legyen kihívás, és 
 - A pálya, a párok (A–T, C–G) és a színek nem változnak; a T és a C hatása cserél helyet, új névvel, hogy a kezdőbetű maradjon. A szemközti párok így **Álca + Távcső** és **Célzás + Golyó** (Máté kérése szerint: a lőtáv-bónusz a védelemmel, a találat a sebzéssel párosul).
 - Halmozódás (már most is így működik, marad): lőtáv = 3 + Távcső 1 + fegyver 1 (legfeljebb 5); sebzés = (1 + Golyó 1) × 2 burst alatt (legfeljebb 4).
 - Minden felirat, tooltip, tutorial-lap, README és a `design.md` bázistáblája frissül.
+- **Kezdő élet (v4, menet közben kért módosítás):** a `rules.js` `MAX_HP = 5` konstanst vezet be; mindenki 5 élettel indul (volt: 4). A bot-formulák és a felületek `MAX_HP`-t használnak a hard-coded 4 helyett.
 
 ## 2. Bot-jellemek
 

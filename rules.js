@@ -8,6 +8,8 @@ var COMPLEMENT_MAP = { A: 'T', T: 'A', C: 'G', G: 'C' };
 
 var PROFILES = ['sniper', 'rusher', 'cautious', 'hunter'];
 
+var MAX_HP = 5;
+
 function complement(seq) {
   var result = '';
   for (var i = 0; i < seq.length; i++) {
@@ -263,7 +265,7 @@ function newGame(seq, rng, seats) {
       isBot: isBot,
       human: human,
       node: startOrder[i],
-      hp: 4,
+      hp: MAX_HP,
       weapon: false,
       burst: 0,
       speed: [],
@@ -324,10 +326,10 @@ function itemCountdown(state, nodeId) {
 }
 
 // canTake(state, pid, type) -> boolean
-// heal: hp < 4; weapon: !weapon; burst: burst < 9; speed: always true; shield: !shield.
+// heal: hp < MAX_HP; weapon: !weapon; burst: burst < 9; speed: always true; shield: !shield.
 function canTake(state, pid, type) {
   var p = state.players[pid];
-  if (type === 'heal')   return p.hp < 4;
+  if (type === 'heal')   return p.hp < MAX_HP;
   if (type === 'weapon') return !p.weapon;
   if (type === 'burst')  return p.burst < 9;
   if (type === 'speed')  return true;
@@ -534,7 +536,7 @@ function endTurn(state) {
 //   - toId not in reachable
 // Otherwise follows shortestPath, picks up items on every node after start,
 // subtracts cost from actions, logs, returns true.
-// Pickup rules: heal taken only if hp < 4 (hp+1); weapon only if !weapon.
+// Pickup rules: heal taken only if hp < MAX_HP (hp+1); weapon only if !weapon.
 // Items that don't apply stay in place.
 function move(state, pid, toId) {
   if (state.over !== null) return false;
@@ -672,7 +674,7 @@ function botExpDmg(sh, D, def, tShield) {
 
 // botItemValue(w, type, me) — value of picking up `type` given our (simulated) state, 0 if useless.
 function botItemValue(w, type, me) {
-  if (type === 'heal')   return me.hp < 4 ? w.items.heal * (1 + (4 - me.hp) * 0.5) : 0;
+  if (type === 'heal')   return me.hp < MAX_HP ? w.items.heal * (1 + (MAX_HP - me.hp) * 0.5) : 0;
   if (type === 'weapon') return me.weapon ? 0 : w.items.weapon;
   if (type === 'burst')  return me.burst >= 9 ? 0 : w.items.burst * (me.burst === 0 ? 1 : 0.4);
   if (type === 'speed')  return w.items.speed;
@@ -700,12 +702,12 @@ function botShots(ctx, xi, n, me) {
     var p = ps[e1];
     if (p === 0) continue;
     var tg = ctx.enemies[e1];
-    var weakMul = 1 + w.weak * (4 - tg.hp) / 3;
+    var weakMul = 1 + w.weak * (MAX_HP - tg.hp) / (MAX_HP - 1);
     // spare-shot value: best single shot at someone else
     var spare = 0;
     for (var e2 = 0; e2 < ctx.enemies.length; e2++) {
       if (e2 === e1 || ps[e2] === 0) continue;
-      var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * (4 - ctx.enemies[e2].hp) / 3);
+      var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * (MAX_HP - ctx.enemies[e2].hp) / (MAX_HP - 1));
       if (v2 > spare) spare = v2;
     }
     var dist = [{ hp: tg.hp, sh: tg.shield, bu: me.burst, pr: 1 }];
@@ -762,10 +764,10 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
       O = botExpDmg({ weapon: me.weapon, burst: me.burst, shield: me.shield, free: ctx.nextFree, base: yb }, D, t.def, t.shield);
       ctx.memo[okey] = O;
     }
-    var ov = alive * O * (1 + w.weak * (4 - t.hp) / 3);
+    var ov = alive * O * (1 + w.weak * (MAX_HP - t.hp) / (MAX_HP - 1));
     if (ov > opp) opp = ov;
   }
-  var score = -w.danger * danger * (1 + w.hurt * (4 - hpEff) / hpEff) + w.opp * opp;
+  var score = -w.danger * danger * (1 + w.hurt * (MAX_HP - hpEff) / hpEff) + w.opp * opp;
   var myRange = 3 + (me.weapon ? 1 : 0) + (yb === 'T' ? 1 : 0);
   var pref = w.pref === 'range' ? myRange : w.pref === 'range+1' ? myRange + 1 : w.pref === 'weak' ? myRange : w.pref;
   var refD = w.pref === 'weak' ? weakD : nearest;
@@ -858,7 +860,7 @@ function botAction(state, pid) {
       var it = itemAt(state, path[p]);
       if (it === null) continue;
       var v = botItemValue(w, it, me);
-      if (it === 'heal' && me.hp < 4) me.hp++;
+      if (it === 'heal' && me.hp < MAX_HP) me.hp++;
       else if (it === 'weapon' && !me.weapon) me.weapon = true;
       else if (it === 'burst' && me.burst < 9) me.burst = Math.min(9, me.burst + 3);
       else if (it === 'speed') { /* free move: valued via botItemValue */ }

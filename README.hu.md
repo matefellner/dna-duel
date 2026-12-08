@@ -13,7 +13,7 @@ A játékban is megnézheted: **Szabályok** gomb a fejlécben (első megnyitás
 - Te + legfeljebb 3 bot (vagy más játékos), mindenki mindenki ellen. Az nyer, aki utolsóként áll.
 - Kör elején dobsz egy kockával: annyi **akciód** van, amennyit dobtál. Ami megmarad, elvész.
 - **Lépés:** kötésenként 1 akció. Foglalt mezőn át lehet haladni, de megállni nem.
-- **Lövés:** 2 akció, legfeljebb 3 kötés távolságra (a szál mentén mérve). Talál, ha dobás + támadó bónusz > távolság + védő bónusz; lőtávon belül a 6-os mindig talál. Sebzés 1; mindenki 4 élettel indul.
+- **Lövés:** 2 akció, legfeljebb 3 kötés távolságra (a szál mentén mérve). Talál, ha dobás + támadó bónusz > távolság + védő bónusz; lőtávon belül a 6-os mindig talál. Sebzés 1; mindenki 5 élettel indul.
 - **Bázisok** (szobák a két szál között). A bónusz csak addig él, amíg a bázison állsz:
   - **A**denin — **Álca**: védő bónusz +1 (nehezebb eltalálni)
   - **T**imin — **Távcső**: lőtáv +1 (egy kötéssel messzebbre lősz)
@@ -25,7 +25,7 @@ A játékban is megnézheted: **Szabályok** gomb a fejlécben (első megnyitás
 
 | Tárgy | Hatás |
 |-|-|
-| +1 élet | Visszatölt 1 életet, legfeljebb 4-ig. |
+| +1 élet | Visszatölt 1 életet, legfeljebb 5-ig. |
 | Fegyver | +1 lőtáv. Egyszerre egy lehet nálad. |
 | Burst | +3 töltet (legfeljebb 9). Minden lövés egyet fogyaszt; töltettel dupla sebzés. |
 | Gyorsítás | +1 ingyen lépés körönként, 5 saját körön át. Halmozható; csak lépésre. |

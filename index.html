@@ -462,7 +462,7 @@ aside {
       node_oh: 'OH-vég',
       node_ominus: 'oxigén (O⁻)',
       node_oxygen: 'oxigén',
-      item_heal_name: '+1 élet', item_heal_title: '+1 élet', item_heal_desc: 'legfeljebb 4 életig', item_heal_no: 'teli életed van',
+      item_heal_name: '+1 élet', item_heal_title: '+1 élet', item_heal_desc: 'legfeljebb 5 életig', item_heal_no: 'teli életed van',
       item_weapon_name: 'fegyver', item_weapon_title: 'Fegyver', item_weapon_desc: '+1 lőtáv (egyszerre egy)', item_weapon_no: 'már van fegyvered',
       item_burst_name: 'burst', item_burst_title: 'Burst', item_burst_desc: '+3 töltet (legfeljebb 9); minden lövés egyet fogyaszt, töltettel dupla sebzés', item_burst_no: 'már 9 burst töltésed van',
       item_speed_name: 'gyorsítás', item_speed_title: 'Gyorsítás', item_speed_desc: '+1 ingyen lépés körönként, 5 saját körön át (halmozható)', item_speed_no: 'most nem vehető fel',
@@ -536,7 +536,7 @@ aside {
       tut1_text: 'Minden kötés <b>1 lépés</b>. Kattints egy kiemelt mezőre: a legrövidebb úton odamész.|Foglalt mezőn <b>átmehetsz</b>, de nem állhatsz meg rajta.|A két szál között csak a bázispárokon át lehet átjutni.',
       tut1_lbl: 'dobás: 4 → elérhető mezők kiemelve|foglalt:|csak át|túl messze',
       tut2_title: 'Lövés',
-      tut2_text: '<b>2 akció.</b> Lőtáv: <b>3 kötés</b>, a kötések mentén mérve. Más figurák nem takarnak.|Talál, ha <b>dobás + támadó bónusz &gt; távolság + védő bónusz</b>. Lőtávon belül a <b>6-os mindig talál</b>.|Sebzés 1. Mindenki <b>4 élettel</b> indul, 0 életnél kiesik.',
+      tut2_text: '<b>2 akció.</b> Lőtáv: <b>3 kötés</b>, a kötések mentén mérve. Más figurák nem takarnak.|Talál, ha <b>dobás + támadó bónusz &gt; távolság + védő bónusz</b>. Lőtávon belül a <b>6-os mindig talál</b>.|Sebzés 1. Mindenki <b>5 élettel</b> indul, 0 életnél kiesik.',
       tut2_lbl: 'távolság: 3 kötés|3 kötés → 4, 5, 6 talál|(bónuszok nélkül, 50%)',
       tut3_title: 'Bázisok',
       tut3_text: 'A két szál között 4 bázispár van; minden bázis <b>egyetlen mező</b>, egy szoba.|A bónusz <b>csak addig él, amíg a bázison állsz</b>.|Átkelés a másik szálra: cukor → bázis → párja → cukor (3 lépés).',
@@ -586,7 +586,7 @@ aside {
       node_oh: 'OH end',
       node_ominus: 'oxygen (O⁻)',
       node_oxygen: 'oxygen',
-      item_heal_name: '+1 HP', item_heal_title: '+1 HP', item_heal_desc: 'up to 4 HP', item_heal_no: "you're at full HP",
+      item_heal_name: '+1 HP', item_heal_title: '+1 HP', item_heal_desc: 'up to 5 HP', item_heal_no: "you're at full HP",
       item_weapon_name: 'weapon', item_weapon_title: 'Weapon', item_weapon_desc: '+1 range (one at a time)', item_weapon_no: 'you already have a weapon',
       item_burst_name: 'burst', item_burst_title: 'Burst', item_burst_desc: '+3 ammo (max 9); each shot uses one; with ammo deals double damage', item_burst_no: "you're at 9 burst charges",
       item_speed_name: 'speed', item_speed_title: 'Speed', item_speed_desc: '+1 free move per turn for 5 turns (stackable)', item_speed_no: 'cannot pick up now',
@@ -660,7 +660,7 @@ aside {
       tut1_text: 'Each bond is <b>1 step</b>. Click a highlighted node to move via the shortest path.|You can pass through <b>occupied nodes</b> but cannot stop on them.|You can only cross between strands through base pairs.',
       tut1_lbl: 'roll: 4 → reachable nodes highlighted|occupied:|pass only|too far',
       tut2_title: 'Shooting',
-      tut2_text: '<b>2 actions.</b> Range: <b>3 bonds</b> measured along bonds. Other tokens do not block.|Hit if <b>roll + attacker bonus &gt; distance + defender bonus</b>. Within range, a <b>6 always hits</b>.|Damage 1. Everyone starts with <b>4 HP</b>, eliminated at 0.',
+      tut2_text: '<b>2 actions.</b> Range: <b>3 bonds</b> measured along bonds. Other tokens do not block.|Hit if <b>roll + attacker bonus &gt; distance + defender bonus</b>. Within range, a <b>6 always hits</b>.|Damage 1. Everyone starts with <b>5 HP</b>, eliminated at 0.',
       tut2_lbl: 'distance: 3 bonds|3 bonds → 4, 5, 6 hits|(without bonuses, 50%)',
       tut3_title: 'Bases',
       tut3_text: 'There are 4 base pairs between the strands; each base is <b>one node</b>, a room.|The bonus is active <b>only while you stand on the base</b>.|Cross to the other strand: sugar → base → its pair → sugar (3 steps).',
@@ -1128,7 +1128,7 @@ aside {
       var hp = document.createElement('span');
       hp.className = 'hp';
       var h = Math.max(0, p.hp);
-      hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, 4 - h)) + '</span>';
+      hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, MAX_HP - h)) + '</span>';
       hp.title = t('hp_title', { n: h });
       li.appendChild(chip); li.appendChild(mid); li.appendChild(hp);
       ul.appendChild(li);
@@ -1452,7 +1452,7 @@ aside {
   applyTheme();
 
   // ---------------------------------------------------------------- rules tutorial
-  // Values below mirror rules.js (range 3, 4 HP, respawn RESPAWN_ROUNDS, burst cap 9, speed 5 turns).
+  // Values below mirror rules.js (range 3, MAX_HP=5, respawn RESPAWN_ROUNDS, burst cap 9, speed 5 turns).
   var TUT_KEY = 'dnaGame.tutorialSeen';
   var tut = { open: false, i: 0 };
 

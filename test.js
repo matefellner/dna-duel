@@ -90,7 +90,7 @@ test('new game', () => {
   assert.strictEqual(nodesArr.length, 4);
   assert.ok(nodesArr.every(n => startsArr.includes(n)), 'all players start on a start node');
   assert.strictEqual(new Set(nodesArr).size, 4, 'all start nodes distinct');
-  assert.ok(Array.from(s.players).every(p => p.hp === 4), 'all hp = 4');
+  assert.ok(Array.from(s.players).every(p => p.hp === G.MAX_HP), 'all hp = MAX_HP');
   const vals = Array.from(Object.values(s.items));
   assert.strictEqual(vals.filter(v => v.type === 'heal').length, 4, '4 heal items');
   assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 3, '3 weapon items');
@@ -220,7 +220,7 @@ test('item stays', () => {
   s1.items = {};
   s1.items['L0.OP1'] = { type: 'heal', readyAt: 1 };
   s1.round = 1;
-  s1.players[0].hp = 4;
+  s1.players[0].hp = G2.MAX_HP;
   s1.players[0].weapon = false;
   s1.actions = 1;
   G2.move(s1, 0, 'L0.OP1');
@@ -353,7 +353,7 @@ test('speed pickup', () => {
   s.turn = 0;
   s.round = 1;
   s.players[0].node = 'L0.P';
-  s.players[0].hp = 4;
+  s.players[0].hp = G2.MAX_HP;
   s.items = {};
   s.items['L0.OP1'] = { type: 'speed', readyAt: 1 };
   s.actions = 1;
@@ -479,10 +479,10 @@ test('hit chance: shooter C+weapon target A dist 5', () => {
   const s = {
     map: customMap,
     players: [
-      {id:0, name:'Player', isBot:false, node:'C_node', hp:4, weapon:true,  burst:0, alive:true},
-      {id:1, name:'Bot 1',  isBot:true,  node:'A_node', hp:4, weapon:false, burst:0, alive:true},
-      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
-      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+      {id:0, name:'Player', isBot:false, node:'C_node', hp:G2.MAX_HP, weapon:true,  burst:0, alive:true},
+      {id:1, name:'Bot 1',  isBot:true,  node:'A_node', hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
     ],
     items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
   };
@@ -528,10 +528,10 @@ test('crosshair attack: C=atk+1 in hitChanceFrom, T=no atk', () => {
   const baseState = {
     map: customMap,
     players: [
-      {id:0, name:'Player', isBot:false, node:'C_node', hp:4, weapon:false, burst:0, alive:true},
-      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:4, weapon:false, burst:0, alive:true},
-      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
-      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+      {id:0, name:'Player', isBot:false, node:'C_node', hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
     ],
     items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
   };
@@ -564,10 +564,10 @@ test('crosshair attack: C=atk+1 in shoot', () => {
   const s = {
     map: customMap,
     players: [
-      {id:0, name:'Player', isBot:false, node:'C_node', hp:4, weapon:false, burst:0, alive:true},
-      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:4, weapon:false, burst:0, alive:true},
-      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
-      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+      {id:0, name:'Player', isBot:false, node:'C_node', hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
+      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:G2.MAX_HP, weapon:false, burst:0, alive:true},
     ],
     items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
   };
@@ -614,7 +614,7 @@ test('damage: G bonus', () => {
   s.players[0].weapon = false;
   s.players[0].burst = 0;
   s.players[1].node = 'L3.C1'; // dist 1 from L3.B
-  s.players[1].hp = 4;
+  s.players[1].hp = G2.MAX_HP;
   s.players[1].alive = true;
   s.turn = 0;
   s.actions = 2;
@@ -624,7 +624,7 @@ test('damage: G bonus', () => {
   assert.strictEqual(result.hit, true, 'hit');
   assert.strictEqual(result.damage, 2, 'G bonus: damage = 2');
   assert.strictEqual(result.burst, false, 'no burst active');
-  assert.strictEqual(s.players[1].hp, 2, 'target hp 4 -> 2');
+  assert.strictEqual(s.players[1].hp, G2.MAX_HP - 2, 'target hp MAX_HP -> MAX_HP-2');
 });
 
 test('burst damage', () => {
@@ -634,7 +634,7 @@ test('burst damage', () => {
   s.players[0].weapon = false;
   s.players[0].burst = 3;
   s.players[1].node = 'L0.C2'; // dist 1
-  s.players[1].hp = 4;
+  s.players[1].hp = G2.MAX_HP;
   s.players[1].alive = true;
   s.turn = 0;
   s.actions = 2;
@@ -651,7 +651,7 @@ test('burst damage', () => {
   // on G: burst=2, roll 6: damage = (1+1)*2 = 4
   s.players[0].node = 'L3.B'; // base 'G'
   s.players[1].node = 'L3.C1'; // dist 1 from L3.B
-  s.players[1].hp = 4;
+  s.players[1].hp = G2.MAX_HP;
   s.players[0].burst = 2;
   s.turn = 0;
   s.actions = 2;
@@ -671,7 +671,7 @@ test('burst miss', () => {
   s.players[0].weapon = false;
   s.players[1].node = 'L0.B'; // base A, dist 1 from L0.C1
   s.players[1].alive = true;
-  s.players[1].hp = 4;
+  s.players[1].hp = G2.MAX_HP;
   s.turn = 0;
   s.actions = 2;
   const result = G2.shoot(s, 0, 1, () => 0); // rng=0 -> roll = floor(0*6)+1 = 1
@@ -682,7 +682,7 @@ test('burst miss', () => {
   assert.strictEqual(result.burst, true, 'burst flag true on miss');
   assert.strictEqual(s.players[0].burst, 0, 'burst charge decremented on miss');
   assert.ok(s.log[s.log.length - 1].includes('BURST'), 'BURST in log on miss');
-  assert.strictEqual(s.players[1].hp, 4, 'target hp unchanged on miss');
+  assert.strictEqual(s.players[1].hp, G2.MAX_HP, 'target hp unchanged on miss');
 });
 
 test('human death ends game', () => {
@@ -864,7 +864,7 @@ function corridorState(items, profile) {
     if (i > 0) { adj[id].push(ids[i - 1]); adj[ids[i - 1]].push(id); }
   });
   const pl = (id, node, alive, prof) => ({ id: id, name: 'P' + id, isBot: id !== 0, human: id === 0,
-    node: node, hp: 4, weapon: false, burst: 0, speed: [], shield: false, alive: alive, profile: prof });
+    node: node, hp: 5, weapon: false, burst: 0, speed: [], shield: false, alive: alive, profile: prof });
   return {
     map: { nodes: nodes, adj: adj, starts: ['P', 'E'], baseIds: [], pIds: [], itemIds: Object.keys(items) },
     players: [pl(0, 'E', true, null), pl(1, 'P', true, profile), pl(2, 'P', false, 'hunter'), pl(3, 'P', false, 'hunter')],
@@ -891,7 +891,7 @@ function playBotTurn(G2, s, rng) {
 test('unneeded item does not change the plan', () => {
   const G2 = load();
   for (const prof of G2.PROFILES) {
-    const withHeal = corridorState({ 'n2': { type: 'heal', readyAt: 1 } }, prof);  // hp 4: heal useless
+    const withHeal = corridorState({ 'n2': { type: 'heal', readyAt: 1 } }, prof);  // hp MAX_HP: heal useless
     const without  = corridorState({}, prof);
     assert.deepStrictEqual(G2.botAction(withHeal, 1), G2.botAction(without, 1), prof + ': same action');
   }
@@ -912,7 +912,7 @@ test('bot takes a useful item in reach', () => {
 function staged(G2, spec) {
   const s = G2.newGame('ACTG', G2.makeRng(1));
   s.items = {};
-  s.players.forEach(p => { p.alive = false; p.hp = 4; p.weapon = false; p.burst = 0; p.speed = []; p.shield = false; });
+  s.players.forEach(p => { p.alive = false; p.hp = G2.MAX_HP; p.weapon = false; p.burst = 0; p.speed = []; p.shield = false; });
   spec.players.forEach(([pid, node, hp]) => { const p = s.players[pid]; p.alive = true; p.node = node; p.hp = hp; });
   s.turn = spec.turn; s.actions = spec.actions; s.freeMoves = 0;
   s.players[spec.turn].profile = spec.profile;
@@ -922,9 +922,9 @@ function staged(G2, spec) {
 test('kill shot first', () => {
   const G2 = load();
   for (const prof of G2.PROFILES) {
-    // P1 on L1.C4: P2 (hp 1) at distance 3 → 1/2 chance; P3 (hp 4) at distance 1 → 5/6 chance.
+    // P1 on L1.C4: P2 (hp 1) at distance 3 → 1/2 chance; P3 (hp MAX_HP) at distance 1 → 5/6 chance.
     const s = staged(G2, { turn: 1, actions: 2, profile: prof,
-      players: [[1, 'L1.C4', 4], [2, 'L2.P', 1], [3, 'L1.C5', 4]] });
+      players: [[1, 'L1.C4', G2.MAX_HP], [2, 'L2.P', 1], [3, 'L1.C5', G2.MAX_HP]] });
     assert.strictEqual(G2.distances(s.map, 'L1.C4')['L2.P'], 3);
     assert.ok(G2.hitChance(s, 1, 3) > G2.hitChance(s, 1, 2), 'full-hp target has the better chance');
     assert.deepStrictEqual(Object.assign({}, G2.botAction(s, 1)), { type: 'shoot', target: 2 }, prof + ' shoots the 1-hp target');
@@ -933,7 +933,7 @@ test('kill shot first', () => {
 
 // Same start for both: P1 on L1.P, lone enemy P0 on L2.P six steps away, 6 actions.
 function rangeDuel(G2, prof) {
-  return staged(G2, { turn: 1, actions: 6, profile: prof, players: [[0, 'L2.P', 4], [1, 'L1.P', 4]] });
+  return staged(G2, { turn: 1, actions: 6, profile: prof, players: [[0, 'L2.P', G2.MAX_HP], [1, 'L1.P', G2.MAX_HP]] });
 }
 
 test('sniper keeps range', () => {
@@ -1105,7 +1105,7 @@ test('shield absorbs burst', () => {
   s.players[0].burst = 3;
   s.players[0].weapon = false;
   s.players[1].node = 'L3.C1'; // dist 1 from L3.B
-  s.players[1].hp = 4;
+  s.players[1].hp = G2.MAX_HP;
   s.players[1].alive = true;
   s.players[1].shield = true;
   s.turn = 0;
@@ -1115,7 +1115,7 @@ test('shield absorbs burst', () => {
   assert.strictEqual(result.hit, true, 'hit');
   assert.strictEqual(result.damage, 0, 'shield absorbs: damage = 0');
   assert.strictEqual(result.shielded, true, 'shielded flag true');
-  assert.strictEqual(s.players[1].hp, 4, 'target hp unchanged');
+  assert.strictEqual(s.players[1].hp, G2.MAX_HP, 'target hp unchanged');
   assert.strictEqual(s.players[1].shield, false, 'target shield consumed');
   assert.strictEqual(s.players[0].burst, 2, 'shooter burst charge still spent');
   assert.ok(s.log[s.log.length - 1].includes('SHIELD'), 'SHIELD in log');
@@ -1298,7 +1298,7 @@ test('bots only ends', () => {
   s.players[1].alive = false;  // human dead
   s.players[2].node = 'L0.C1';
   s.players[3].node = 'L0.C2';  // dist 1
-  s.players[3].hp = 4;           // won't die from one hit
+  s.players[3].hp = G2.MAX_HP;    // won't die from one hit
   s.players[3].shield = false;
   s.turn = 2;
   s.actions = 2;

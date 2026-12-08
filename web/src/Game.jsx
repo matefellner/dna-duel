@@ -488,7 +488,7 @@ export default function Game({ room, code, onLeave }) {
                         {!chips.length && !extras.length ? <span className="meta">{' '}</span> : null}
                       </div>
                     </div>
-                    <span className="hp" title={t('hp_title', { n: h })}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, 4 - h))}</span></span>
+                    <span className="hp" title={t('hp_title', { n: h })}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, (G.MAX_HP || 5) - h))}</span></span>
                   </li>
                 );
               })}

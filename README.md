@@ -13,7 +13,7 @@ The in-game tutorial covers everything — click **Rules** in the header (it ope
 - You + up to 3 bots (or other players), everyone against everyone. Last one standing wins.
 - Each turn you roll a die: that many **actions** to spend. Leftovers are lost.
 - **Move:** 1 action per bond. You can pass through occupied nodes but can't stop on them.
-- **Shoot:** 2 actions, range 3 bonds (measured along the strand). Hits when roll + attack bonus > distance + defence bonus; a 6 always hits within range. Deals 1 damage; everyone starts with 4 HP.
+- **Shoot:** 2 actions, range 3 bonds (measured along the strand). Hits when roll + attack bonus > distance + defence bonus; a 6 always hits within range. Deals 1 damage; everyone starts with 5 HP.
 - **Bases** (rooms connecting the two strands). Bonus applies only while you stand on the base:
   - **A**denine — **Armor**: defence +1 (harder to hit)
   - **T**hymine — **Telescope**: range +1 (shoot one bond further)
@@ -25,7 +25,7 @@ The in-game tutorial covers everything — click **Rules** in the header (it ope
 
 | Item | Effect |
 |-|-|
-| Heal (+1 HP) | Restore 1 HP, up to 4. |
+| Heal (+1 HP) | Restore 1 HP, up to 5. |
 | Weapon | +1 range. Only one at a time. |
 | Burst | +3 ammo (max 9). Each shot costs one charge; with ammo deals double damage. |
 | Speed | +1 free move per turn for 5 of your turns. Stacks. Free moves can only be used to move. |
