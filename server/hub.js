@@ -83,11 +83,12 @@ function createHub({ rules, rng, log } = {}) {
     for (const r of rooms.values()) {
       if (r.public && r.status === 'playing') {
         const hostSeat = r.seats[r.hostSeat];
+        const humans = r.seats.filter(s => s.human && !s.left && s.connected).length;
         list.push({
           code: r.code,
           host: hostSeat ? hostSeat.name : '',
-          humans: r.seats.filter(s => s.human && !s.left && s.connected).length,
-          bots:   r.seats.filter(s => !s.human).length,
+          humans,
+          bots:   GAME_SEATS - humans,   // every match seat not held by a connected human (incl. taken-over seats)
           round:  r.game ? r.game.getRound() : 0
         });
       }

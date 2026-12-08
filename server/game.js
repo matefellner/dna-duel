@@ -89,8 +89,9 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   }
 
   function nextTurn() {
+    const before = state.round;
     rules.endTurn(state);
-    if (onRound) onRound(state.round);
+    if (onRound && state.round !== before) onRound(state.round);   // once per round, not per turn
     beginTurn();
   }
 

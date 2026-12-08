@@ -376,6 +376,21 @@ function stranger(hub, name = 'Zed') {
   return { cid, msgs };
 }
 
+test('lobby is pushed once per round, not once per turn', (t) => {
+  const g = startedGame(t, 1, 11);
+  const obs = stranger(g.hub);
+  const lobbies = () => obs.msgs.filter(m => m.t === 'lobby').length;
+  const turns = () => eventsOf(g.ps[0].msgs).filter(e => e.type === 'turn').length;
+  const round = () => lastOf(g.ps[0].msgs, 'state').state.round;
+  const l0 = lobbies(), t0 = turns(), r0 = round();
+  advance(t, 3 * TURN_MS + 40 * BOT_STEP_MS);
+  const st = lastOf(g.ps[0].msgs, 'state').state;
+  const dl = lobbies() - l0, dt = turns() - t0, dr = round() - r0;
+  assert.ok(dr >= 2, 'several rounds played: ' + dr);
+  assert.ok(dt > dr + 1, 'more turns than rounds: ' + dt + ' vs ' + dr);
+  assert.ok(dl <= dr + (st.over !== null ? 1 : 0), 'lobby pushes ' + dl + ' <= rounds ' + dr);
+});
+
 test('start fills bots', (t) => {
   const { hub, ps } = gameRoom(t, 2);
   const obs = stranger(hub);
@@ -1009,6 +1024,7 @@ test('lobby lists active games', (t) => {
   const afterDisconnect = lastOf(obs.msgs, 'lobby');
   assert.equal(afterDisconnect.active.length, 1, 'room still active after Alice disconnect');
   assert.equal(afterDisconnect.active[0].humans, 1, 'humans drops to 1 after disconnect');
+  assert.equal(afterDisconnect.active[0].bots, 3, 'disconnected seat counts as bot (seats − humans)');
 
   // game over: removed from active (use Bob's connection which stays open)
   const over = playOut(t, p2.msgs);
