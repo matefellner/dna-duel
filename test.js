@@ -1264,3 +1264,44 @@ test('bot for pid 0', () => {
   const a = G2.botAction(s, 0);
   assert.ok(['move', 'shoot', 'end'].includes(a.type), 'botAction(0) returns legal action type');
 });
+
+// --- Task 2: profiles tests ---
+
+test('profiles assigned', () => {
+  const G2 = load();
+  const PROFILES = ['sniper', 'rusher', 'cautious', 'hunter'];
+
+  // Single-player: P0 null, P1-3 each have a distinct profile from PROFILES
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  assert.strictEqual(s.players[0].profile, null, 'human P0 has null profile');
+  for (let i = 1; i <= 3; i++) {
+    assert.ok(PROFILES.includes(s.players[i].profile), 'bot P' + i + ' has valid profile');
+  }
+  const botProfiles = [s.players[1].profile, s.players[2].profile, s.players[3].profile];
+  assert.strictEqual(new Set(botProfiles).size, 3, 'bot profiles are distinct');
+
+  // With seats: human seats get null, bot seats get distinct profiles
+  const seats = [
+    { name: 'Alice', human: true  },
+    { name: 'Bot1',  human: false },
+    { name: 'Bob',   human: true  },
+    { name: 'Bot3',  human: false },
+  ];
+  const s2 = G2.newGame('ACTG', G2.makeRng(5), seats);
+  assert.strictEqual(s2.players[0].profile, null, 'human seat 0 has null profile');
+  assert.strictEqual(s2.players[2].profile, null, 'human seat 2 has null profile');
+  assert.ok(PROFILES.includes(s2.players[1].profile), 'bot seat 1 has valid profile');
+  assert.ok(PROFILES.includes(s2.players[3].profile), 'bot seat 3 has valid profile');
+  assert.notStrictEqual(s2.players[1].profile, s2.players[3].profile, 'bot profiles distinct');
+});
+
+test('profiles seeded', () => {
+  const G2 = load();
+  const a = G2.newGame('ACTG', G2.makeRng(99));
+  const b = G2.newGame('ACTG', G2.makeRng(99));
+  assert.deepStrictEqual(
+    a.players.map(p => p.profile),
+    b.players.map(p => p.profile),
+    'same seed → same profiles'
+  );
+});

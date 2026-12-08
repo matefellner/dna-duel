@@ -939,3 +939,27 @@ test('exception in a message handler is contained', (t) => {
   hub.message(c, { t: 'create', public: true });
   assert.equal(last(a.msgs).t, 'room', 'connection still usable');
 });
+
+test('takeover profile', (t) => {
+  const { hub, ps } = startedGame(t, 2);
+  const alice = ps[0];
+  const bob   = ps[1];
+  const startState = lastOf(bob.msgs, 'state').state;
+
+  // Human seats start with null profile
+  assert.strictEqual(startState.players[0].profile, null, 'Alice (human) profile is null');
+  assert.strictEqual(startState.players[1].profile, null, 'Bob (human) profile is null');
+
+  // Disconnect Alice → bot takeover after GRACE_MS
+  hub.close(alice.cid);
+  t.mock.timers.tick(GRACE_MS);
+  const afterTakeover = lastOf(bob.msgs, 'state').state;
+  assert.strictEqual(afterTakeover.players[0].profile, 'cautious', 'taken-over seat gets cautious');
+
+  // Alice reconnects → humanBack clears profile
+  const { fn, msgs } = mkSend();
+  const cid = hub.open(fn);
+  hub.message(cid, { t: 'hello', token: 'tok0', name: 'Alice' });
+  const afterBack = lastOf(msgs, 'state').state;
+  assert.strictEqual(afterBack.players[0].profile, null, 'returned human seat gets null profile');
+});

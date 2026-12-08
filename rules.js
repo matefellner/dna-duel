@@ -6,6 +6,8 @@
 
 var COMPLEMENT_MAP = { A: 'T', T: 'A', C: 'G', G: 'C' };
 
+var PROFILES = ['sniper', 'rusher', 'cautious', 'hunter'];
+
 function complement(seq) {
   var result = '';
   for (var i = 0; i < seq.length; i++) {
@@ -278,6 +280,13 @@ function newGame(seq, rng, seats) {
                    'shield','shield','shield'];
   shuffleArr(itemTypes, rng);
   var items = {};
+
+  // Assign distinct profiles to bot seats (after all existing shuffles to preserve seeded outcomes)
+  var profilePool = shuffleArr(PROFILES.slice(), rng);
+  var poolIdx = 0;
+  for (var pi = 0; pi < 4; pi++) {
+    players[pi].profile = players[pi].isBot ? profilePool[poolIdx++] : null;
+  }
   for (var j = 0; j < map.itemIds.length; j++) {
     items[map.itemIds[j]] = { type: itemTypes[j], readyAt: 1 };
   }

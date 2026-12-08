@@ -167,6 +167,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (disposed || !state || state.over !== null || seats[pid].isBot) return;
     seats[pid].isBot = true;
     state.players[pid].isBot = true;
+    state.players[pid].profile = 'cautious';
     events.push({ type: 'botTakeover', pid });
     if (state.turn === pid) {
       stopTimers();          // cancels the human turn timer
@@ -179,6 +180,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (disposed || !state || state.over !== null || !seats[pid].isBot || !seats[pid].human) return;
     seats[pid].isBot = false;
     state.players[pid].isBot = false;
+    state.players[pid].profile = null;
     events.push({ type: 'humanBack', pid });
     if (state.turn === pid) {
       stopTimers();          // pending bot step never runs: one driver only
