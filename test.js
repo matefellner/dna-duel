@@ -864,7 +864,7 @@ function corridorState(items, profile) {
     if (i > 0) { adj[id].push(ids[i - 1]); adj[ids[i - 1]].push(id); }
   });
   const pl = (id, node, alive, prof) => ({ id: id, name: 'P' + id, isBot: id !== 0, human: id === 0,
-    node: node, hp: 5, weapon: false, burst: 0, speed: [], shield: false, alive: alive, profile: prof });
+    node: node, hp: G.MAX_HP, weapon: false, burst: 0, speed: [], shield: false, alive: alive, profile: prof });
   return {
     map: { nodes: nodes, adj: adj, starts: ['P', 'E'], baseIds: [], pIds: [], itemIds: Object.keys(items) },
     players: [pl(0, 'E', true, null), pl(1, 'P', true, profile), pl(2, 'P', false, 'hunter'), pl(3, 'P', false, 'hunter')],
