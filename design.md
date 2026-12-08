@@ -94,11 +94,12 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 
 ### Tárgyak a foszfátok oxigénjein *(v2)*
 - Tárgyhelyek: minden foszfát két szélső (kilógó) oxigénje — `OP1`, `OP2` — összesen 16 hely. A szálvégi harmadik oxigén (`OP3`) nem tárgyhely.
-- Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 6 **+1 élet**, 5 **fegyver**, 5 **burst**.
+- Induláskor mindegyiken van tárgy; a típus helyhez kötött, véletlen elosztás: 4 **+1 élet**, 4 **fegyver**, 4 **burst**, 4 **gyorsítás**.
 - Felvétel: amikor a figura a mezőre lép, ingyen. A felvett tárgy **4 kör** múlva újratermelődik ugyanott, ugyanolyan típussal. Egy kör = minden élő játékos egyszer sorra került. Amíg nincs ott tárgy, az oxigénen visszaszámláló jelzi, hány kör van még hátra.
 - +1 élet: legfeljebb a kezdő 4-ig. Teli élettel nem veszi fel, a tárgy marad.
 - Fegyver: +1 lőtáv. Egyszerre egy; ha már van, nem veszi fel, a tárgy marad.
 - **Burst:** a következő 3 lövésed dupla sebzést ad (a Golyó bónusszal együtt duplázódik: 2×2 = 4). Minden lövés fogyaszt egyet, a mellé ment is. Felvétel feltöltés 3-ra; ha már 3 van, nem veszi fel.
+- **Gyorsítás:** felvételkor azonnal +1 ingyen lépés ebben a körben (csak lépésre, lövésre nem). Ami a kör végéig megmarad, elvész. Mindig felvehető.
 
 ### Figurák *(v2)*
 A figurák legyenek jól láthatók: nagyobbak, mint az atomok, vastag, kontrasztos (sötét + világos dupla) körvonallal, egymástól jól elütő színekkel, mindkét témában.
