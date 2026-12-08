@@ -795,6 +795,41 @@ test('bot ignores unneeded item node preference', () => {
   assert.strictEqual(a.to, 'n3', 'bot moves to bestNode3, not unneeded heal item node');
 });
 
+test('bot uses free move when actions=0', () => {
+  const G2 = load();
+  const customMap = {
+    nodes: {
+      'P':  {id:'P',  kind:'atom', label:'', x:0, y:0},
+      'n1': {id:'n1', kind:'atom', label:'', x:0, y:0},
+      'n2': {id:'n2', kind:'atom', label:'', x:0, y:0},
+      'E':  {id:'E',  kind:'atom', label:'', x:0, y:0},
+    },
+    adj: {
+      'P':  ['n1'],
+      'n1': ['P', 'n2'],
+      'n2': ['n1', 'E'],
+      'E':  ['n2'],
+    },
+    starts: ['P', 'E'], baseIds: [], pIds: []
+  };
+  const s = {
+    map: customMap,
+    players: [
+      {id:0, name:'Player', isBot:false, node:'E', hp:4, weapon:false, burst:0, alive:true},
+      {id:1, name:'Bot',    isBot:true,  node:'P', hp:4, weapon:false, burst:0, alive:true},
+    ],
+    items: {}, round: 1, freeMoves: 1,
+    turn: 1, actions: 0, log: [], over: null
+  };
+  // Bot at P, actions=0 but freeMoves=1; enemy at E (dist=3).
+  // Should use free move to approach: move to n1 (dist=2 from E).
+  const a = G2.botAction(s, 1);
+  assert.strictEqual(a.type, 'move', 'type is move when freeMoves=1 actions=0');
+  const newDist = G2.distances(customMap, a.to)['E'];
+  const curDist = G2.distances(customMap, 'P')['E'];
+  assert.ok(newDist < curDist, 'moved strictly closer to enemy');
+});
+
 test('bot prefers takeable burst', () => {
   const G2 = load();
   const customMap = {

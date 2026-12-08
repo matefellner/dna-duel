@@ -518,8 +518,8 @@ function botAction(state, pid) {
   var player = state.players[pid];
   var map = state.map;
 
-  // Rule 4: no actions → end immediately
-  if (state.actions < 1) return { type: 'end' };
+  // Rule 4: no actions and no free moves → end immediately
+  if (state.actions < 1 && (state.freeMoves || 0) < 1) return { type: 'end' };
 
   if (state.actions >= 2) {
     // Rule 1: some enemy has hitChance > 0 from current position → shoot best
