@@ -58,15 +58,16 @@ test('item spots', () => {
     assert.ok(id.endsWith('.OP1') || id.endsWith('.OP2'), id + ' is OP1 or OP2');
     assert.ok(!id.endsWith('.OP3'), id + ' is not OP3');
   }
-  // Type distribution 4/4/4/4
+  // Type distribution 4/3/3/3/3
   const G2 = load();
   const rng = G2.makeRng(1);
   const s = G2.newGame('ACTG', rng);
   const vals = Array.from(Object.values(s.items));
   assert.strictEqual(vals.filter(v => v.type === 'heal').length, 4, '4 heal');
-  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 4, '4 weapon');
-  assert.strictEqual(vals.filter(v => v.type === 'burst').length, 4, '4 burst');
-  assert.strictEqual(vals.filter(v => v.type === 'speed').length, 4, '4 speed');
+  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 3, '3 weapon');
+  assert.strictEqual(vals.filter(v => v.type === 'burst').length, 3, '3 burst');
+  assert.strictEqual(vals.filter(v => v.type === 'speed').length, 3, '3 speed');
+  assert.strictEqual(vals.filter(v => v.type === 'shield').length, 3, '3 shield');
 });
 
 test('starts on P', () => {
@@ -92,15 +93,19 @@ test('new game', () => {
   assert.ok(Array.from(s.players).every(p => p.hp === 4), 'all hp = 4');
   const vals = Array.from(Object.values(s.items));
   assert.strictEqual(vals.filter(v => v.type === 'heal').length, 4, '4 heal items');
-  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 4, '4 weapon items');
-  assert.strictEqual(vals.filter(v => v.type === 'burst').length, 4, '4 burst items');
-  assert.strictEqual(vals.filter(v => v.type === 'speed').length, 4, '4 speed items');
+  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 3, '3 weapon items');
+  assert.strictEqual(vals.filter(v => v.type === 'burst').length, 3, '3 burst items');
+  assert.strictEqual(vals.filter(v => v.type === 'speed').length, 3, '3 speed items');
+  assert.strictEqual(vals.filter(v => v.type === 'shield').length, 3, '3 shield items');
   assert.strictEqual(s.round, 1, 'round starts at 1');
   assert.strictEqual(s.turn, 0);
   assert.strictEqual(s.actions, 0);
   assert.strictEqual(s.freeMoves, 0, 'freeMoves starts at 0');
   assert.strictEqual(s.over, null);
   assert.ok(Array.from(s.players).every(p => p.burst === 0), 'all burst = 0');
+  assert.ok(Array.from(s.players).every(p => Array.isArray(p.speed) && p.speed.length === 0), 'all speed = []');
+  assert.ok(Array.from(s.players).every(p => p.shield === false), 'all shield = false');
+  assert.strictEqual(s.lastRoll, 0, 'lastRoll starts at 0');
 });
 
 test('roll', () => {
@@ -331,13 +336,13 @@ test('burst pickup', () => {
   assert.strictEqual(s.players[0].burst, 3, 'burst set to 3 after pickup');
   assert.strictEqual(G2.itemAt(s, 'L0.OP1'), null, 'burst item not available after pickup');
 
-  // burst not taken when already 3
+  // burst not taken when already at cap (9)
   s.players[0].node = 'L0.P';
   s.items['L0.OP1'] = { type: 'burst', readyAt: 1 };
   s.actions = 1;
-  s.players[0].burst = 3;
+  s.players[0].burst = 9;
   G2.move(s, 0, 'L0.OP1');
-  assert.strictEqual(s.players[0].burst, 3, 'burst stays 3 when already full');
+  assert.strictEqual(s.players[0].burst, 9, 'burst stays 9 when already at cap');
   assert.strictEqual(G2.itemAt(s, 'L0.OP1'), 'burst', 'burst item stays when player full');
 });
 
@@ -870,4 +875,187 @@ test('bot prefers takeable burst', () => {
   const a = G2.botAction(s, 1);
   assert.strictEqual(a.type, 'move', 'type is move');
   assert.strictEqual(a.to, 'n2', 'bot prefers burst item node when takeable');
+});
+
+// --- v3 engine tests ---
+
+test('burst cap', () => {
+  const G2 = load();
+  const rng = G2.makeRng(1);
+  const s = G2.newGame('ACTG', rng);
+  s.turn = 0;
+  s.round = 1;
+  s.players[0].node = 'L0.P';
+  s.items = {};
+  s.items['L0.OP1'] = { type: 'burst', readyAt: 1 };
+
+  // burst=8 → picks up 3 capped at 9
+  s.players[0].burst = 8;
+  s.actions = 1;
+  G2.move(s, 0, 'L0.OP1');
+  assert.strictEqual(s.players[0].burst, 9, 'burst 8+3 capped at 9');
+
+  // burst=9 → cannot take
+  s.players[0].node = 'L0.P';
+  s.items['L0.OP1'] = { type: 'burst', readyAt: 1 };
+  s.actions = 1;
+  s.players[0].burst = 9;
+  G2.move(s, 0, 'L0.OP1');
+  assert.strictEqual(s.players[0].burst, 9, 'burst stays 9 when already at cap');
+  assert.strictEqual(G2.itemAt(s, 'L0.OP1'), 'burst', 'burst item stays when player at cap');
+});
+
+test('shield pickup', () => {
+  const G2 = load();
+  const rng = G2.makeRng(1);
+  const s = G2.newGame('ACTG', rng);
+  s.turn = 0;
+  s.round = 1;
+  s.players[0].node = 'L0.P';
+  s.players[0].shield = false;
+  s.items = {};
+  s.items['L0.OP1'] = { type: 'shield', readyAt: 1 };
+  s.actions = 1;
+  G2.move(s, 0, 'L0.OP1');
+  assert.strictEqual(s.players[0].shield, true, 'shield set after pickup');
+  assert.strictEqual(G2.itemAt(s, 'L0.OP1'), null, 'shield item not available after pickup');
+
+  // shield not taken when already has one
+  s.players[0].node = 'L0.P';
+  s.items['L0.OP1'] = { type: 'shield', readyAt: 1 };
+  s.actions = 1;
+  s.players[0].shield = true;
+  G2.move(s, 0, 'L0.OP1');
+  assert.strictEqual(s.players[0].shield, true, 'shield unchanged when already has one');
+  assert.strictEqual(G2.itemAt(s, 'L0.OP1'), 'shield', 'shield item stays when player has shield');
+});
+
+test('shield absorbs burst', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  // Shooter on G base (+1 dmg), burst=3
+  s.players[0].node = 'L3.B'; // base 'G'
+  s.players[0].burst = 3;
+  s.players[0].weapon = false;
+  s.players[1].node = 'L3.C1'; // dist 1 from L3.B
+  s.players[1].hp = 4;
+  s.players[1].alive = true;
+  s.players[1].shield = true;
+  s.turn = 0;
+  s.actions = 2;
+  const result = G2.shoot(s, 0, 1, () => 0.99); // roll 6, always hits
+  assert.ok(result !== null, 'shot fired');
+  assert.strictEqual(result.hit, true, 'hit');
+  assert.strictEqual(result.damage, 0, 'shield absorbs: damage = 0');
+  assert.strictEqual(result.shielded, true, 'shielded flag true');
+  assert.strictEqual(s.players[1].hp, 4, 'target hp unchanged');
+  assert.strictEqual(s.players[1].shield, false, 'target shield consumed');
+  assert.strictEqual(s.players[0].burst, 2, 'shooter burst charge still spent');
+  assert.ok(s.log[s.log.length - 1].includes('SHIELD'), 'SHIELD in log');
+});
+
+test('shield min 1', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[0].shield = true;
+  s.turn = 0;
+  // rng returns 0 → roll = floor(0*6)+1 = 1; shield: max(1, 1-1) = max(1, 0) = 1
+  G2.rollActions(s, () => 0);
+  assert.strictEqual(s.actions, 1, 'shield with roll=1 gives 1 action (not 0)');
+  assert.strictEqual(s.lastRoll, 1, 'lastRoll set to 1');
+});
+
+test('speed stacks', () => {
+  const G2 = load();
+  const rng = G2.makeRng(1);
+  const s = G2.newGame('ACTG', rng);
+  s.turn = 0;
+  s.round = 1;
+  // Place all players on distinct far-away nodes to avoid occupancy conflicts
+  s.players[0].node = 'L0.P';
+  s.players[1].node = 'R0.P';
+  s.players[2].node = 'L2.P';
+  s.players[3].node = 'R2.P';
+  s.players[0].speed = [];
+  s.players[0].shield = false;
+  s.items = {};
+  s.items['L0.OP1'] = { type: 'speed', readyAt: 1 };
+  s.items['L0.OP2'] = { type: 'speed', readyAt: 1 };
+  s.actions = 4;
+  s.freeMoves = 0;
+
+  // Pick up first speed (cost 1 action): speed=[5], freeMoves=1
+  G2.move(s, 0, 'L0.OP1');
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [5], 'first stack pushed');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 after first speed pickup');
+
+  // Go back to P (using freemove), then pick up second speed
+  G2.move(s, 0, 'L0.P'); // cost 1, uses freemove
+  assert.strictEqual(s.freeMoves, 0, 'freeMoves consumed going back to P');
+  assert.strictEqual(s.actions, 3, 'actions unchanged (freemove used)');
+
+  G2.move(s, 0, 'L0.OP2'); // cost 1 (action), pickup: speed=[5,5], freeMoves=1
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [5, 5], 'two stacks after second pickup');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 after second pickup (prior freemove was spent)');
+
+  // Now simulate two stacks at different levels to test independent expiry
+  // (as if one was picked up a few turns earlier)
+  s.players[0].speed = [5, 3];
+  G2.rollActions(s, () => 0.5); // roll=4; decrement: [4, 2], freeMoves=2
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [4, 2], 'both stacks decremented');
+  assert.strictEqual(s.freeMoves, 2, 'freeMoves=2 from two active stacks');
+
+  G2.rollActions(s, () => 0.5); // [3, 1], freeMoves=2
+  assert.strictEqual(s.freeMoves, 2, 'freeMoves=2 on second rollActions');
+  G2.rollActions(s, () => 0.5); // [2, 0] → drop zero → [2], freeMoves=1
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [2], 'smaller stack expired first');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 after one stack expires');
+
+  G2.rollActions(s, () => 0.5); // [1]
+  G2.rollActions(s, () => 0.5); // [0] → []
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [], 'all stacks expired');
+  assert.strictEqual(s.freeMoves, 0, 'freeMoves=0 when all stacks expired');
+});
+
+test('speed lasts 5 turns', () => {
+  const G2 = load();
+  const rng = G2.makeRng(1);
+  const s = G2.newGame('ACTG', rng);
+  s.turn = 0;
+  s.round = 1;
+  s.players[0].node = 'L0.P';
+  s.players[0].speed = [];
+  s.players[0].shield = false;
+  s.items = {};
+  s.items['L0.OP1'] = { type: 'speed', readyAt: 1 };
+  s.actions = 1;
+  s.freeMoves = 0;
+
+  // Turn 1: pickup speed; speed=[5], freeMoves=1 immediately
+  G2.move(s, 0, 'L0.OP1');
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [5], 'stack [5] created on pickup');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 on pickup turn (turn 1)');
+
+  // Turn 2 start: rollActions decrements → [4], freeMoves=1
+  G2.rollActions(s, () => 0.5);
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [4], 'stack [4] on turn 2');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 on turn 2');
+
+  // Turn 3: → [3]
+  G2.rollActions(s, () => 0.5);
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 on turn 3');
+
+  // Turn 4: → [2]
+  G2.rollActions(s, () => 0.5);
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 on turn 4');
+
+  // Turn 5: → [1], still active
+  G2.rollActions(s, () => 0.5);
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [1], 'stack [1] on turn 5');
+  assert.strictEqual(s.freeMoves, 1, 'freeMoves=1 on turn 5 (last active)');
+
+  // Turn 6: [1]→[0] → drop → [], freeMoves=0 (expired)
+  G2.rollActions(s, () => 0.5);
+  assert.deepStrictEqual(Array.from(s.players[0].speed), [], 'stack expired on turn 6');
+  assert.strictEqual(s.freeMoves, 0, 'freeMoves=0 on turn 6 (stack expired)');
 });

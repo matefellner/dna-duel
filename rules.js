@@ -212,6 +212,8 @@ function shortestPath(map, fromId, toId) {
 // Game state, dice, movement, items.
 // No document/window access; randomness only via rng argument.
 
+var RESPAWN_ROUNDS = 4;
+
 // makeRng(seed) — mulberry32 PRNG, returns () => number in [0,1)
 function makeRng(seed) {
   var s = seed >>> 0;
@@ -236,9 +238,9 @@ function shuffleArr(arr, rng) {
 }
 
 // newGame(seq, rng) -> State
-// State = { map, players, items, round, turn, actions, freeMoves, log, over }
-// Player = { id, name, isBot, node, hp, weapon, burst, alive }
-// items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed', readyAt: number } }
+// State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over }
+// Player = { id, name, isBot, node, hp, weapon, burst, speed, shield, alive }
+// items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
 function newGame(seq, rng) {
   var map = buildMap(seq);
 
@@ -254,13 +256,18 @@ function newGame(seq, rng) {
       hp: 4,
       weapon: false,
       burst: 0,
+      speed: [],
+      shield: false,
       alive: true
     });
   }
 
-  // 4 heal + 4 weapon + 4 burst + 4 speed shuffled over itemIds (16 spots)
-  var itemTypes = ['heal','heal','heal','heal','weapon','weapon','weapon','weapon',
-                   'burst','burst','burst','burst','speed','speed','speed','speed'];
+  // 4 heal + 3 weapon + 3 burst + 3 speed + 3 shield = 16 spots
+  var itemTypes = ['heal','heal','heal','heal',
+                   'weapon','weapon','weapon',
+                   'burst','burst','burst',
+                   'speed','speed','speed',
+                   'shield','shield','shield'];
   shuffleArr(itemTypes, rng);
   var items = {};
   for (var j = 0; j < map.itemIds.length; j++) {
@@ -275,6 +282,7 @@ function newGame(seq, rng) {
     turn: 0,
     actions: 0,
     freeMoves: 0,
+    lastRoll: 0,
     log: [],
     over: null
   };
@@ -298,19 +306,34 @@ function itemCountdown(state, nodeId) {
 }
 
 // canTake(state, pid, type) -> boolean
-// heal: hp < 4; weapon: !weapon; burst: burst < 3; speed: always true.
+// heal: hp < 4; weapon: !weapon; burst: burst < 9; speed: always true; shield: !shield.
 function canTake(state, pid, type) {
   var p = state.players[pid];
   if (type === 'heal')   return p.hp < 4;
   if (type === 'weapon') return !p.weapon;
-  if (type === 'burst')  return p.burst < 3;
+  if (type === 'burst')  return p.burst < 9;
   if (type === 'speed')  return true;
+  if (type === 'shield') return !p.shield;
   return false;
 }
 
-// rollActions(state, rng) -> number — sets and returns state.actions = 1..6
+// rollActions(state, rng) -> number
+// At start of player p's turn: decrement speed stacks, drop zeros, set freeMoves = speed.length,
+// roll d6 (stored in state.lastRoll), apply shield penalty (actions = max(1, roll-1) if shield),
+// set state.actions, return it.
 function rollActions(state, rng) {
-  state.actions = Math.floor(rng() * 6) + 1;
+  var p = state.players[state.turn];
+  // Decrement speed stacks, drop those that reach 0
+  var newSpeed = [];
+  for (var i = 0; i < p.speed.length; i++) {
+    p.speed[i]--;
+    if (p.speed[i] > 0) newSpeed.push(p.speed[i]);
+  }
+  p.speed = newSpeed;
+  state.freeMoves = p.speed.length;
+  var roll = Math.floor(rng() * 6) + 1;
+  state.lastRoll = roll;
+  state.actions = p.shield ? Math.max(1, roll - 1) : roll;
   return state.actions;
 }
 
@@ -405,9 +428,11 @@ function canShoot(state, sid, tid) {
   return dist !== undefined && dist <= range(state, sid);
 }
 
-// shoot(state, sid, tid, rng) -> null | { roll, hit, damage }
+// shoot(state, sid, tid, rng) -> null | { roll, hit, damage, burst, shielded }
 // Returns null (no state change) if !canShoot.
 // Spends 2 actions, rolls d6, applies damage if hit, checks end condition.
+// If target has shield on a hit: damage=0, shield consumed, burst charge still spent;
+// hit stays true, shielded:true; log suffix ' SHIELD'.
 function shoot(state, sid, tid, rng) {
   if (!canShoot(state, sid, tid)) return null;
   var shooter = state.players[sid];
@@ -419,15 +444,22 @@ function shoot(state, sid, tid, rng) {
   var hit  = (roll === 6 || roll + atk > dist + def);
   var damage = 0;
   var burstActive = shooter.burst > 0;
+  var shielded = false;
   state.actions -= 2;
   if (hit) {
-    var G = baseAt(state, sid) === 'G' ? 1 : 0;
-    damage = (1 + G) * (burstActive ? 2 : 1);
-    target.hp -= damage;
-    if (target.hp <= 0) target.alive = false;
+    if (target.shield) {
+      // Shield absorbs: damage stays 0, shield consumed, burst charge still spent by shooter
+      target.shield = false;
+      shielded = true;
+    } else {
+      var G = baseAt(state, sid) === 'G' ? 1 : 0;
+      damage = (1 + G) * (burstActive ? 2 : 1);
+      target.hp -= damage;
+      if (target.hp <= 0) target.alive = false;
+    }
   }
   if (burstActive) shooter.burst--;
-  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : ''));
+  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') + (shielded ? ' SHIELD' : ''));
   // End condition: human (P0) dead → lose; no bots alive → win
   if (!state.players[0].alive) {
     state.over = 'lose';
@@ -438,7 +470,7 @@ function shoot(state, sid, tid, rng) {
     }
     if (!anyBotAlive) state.over = 'win';
   }
-  return { roll: roll, hit: hit, damage: damage, burst: burstActive };
+  return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded };
 }
 
 // endTurn(state) — no-op if over; else advance to next alive player, reset actions/freeMoves.
@@ -487,11 +519,15 @@ function move(state, pid, toId) {
     var nodeId = path[i];
     var itype = itemAt(state, nodeId);
     if (itype !== null && canTake(state, pid, itype)) {
-      if (itype === 'heal')   player.hp += 1;
+      if (itype === 'heal')        player.hp += 1;
       else if (itype === 'weapon') player.weapon = true;
-      else if (itype === 'burst')  player.burst = 3;
-      else if (itype === 'speed')  state.freeMoves = (state.freeMoves || 0) + 1;
-      state.items[nodeId].readyAt = state.round + 4;
+      else if (itype === 'burst')  player.burst = Math.min(9, player.burst + 3);
+      else if (itype === 'speed')  {
+        player.speed.push(5);
+        state.freeMoves = (state.freeMoves || 0) + 1;
+      }
+      else if (itype === 'shield') player.shield = true;
+      state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
     }
   }
 
