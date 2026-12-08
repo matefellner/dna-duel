@@ -81,7 +81,7 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 ### Lövés
 - Távolság = legrövidebb út kötésekben (gráftávolság). Más figurák nem takarnak.
 - Alap lőtáv: 3. Növeli: Távcső bázis +1, fegyver +1.
-- Célzás: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
+- Találati szabály: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
 - Sebzés: 1 (Golyó bázisról 2; burst alatt duplázva). Kezdő élet: 5 (v4-től). 0 életnél kiesik.
 
 ### Bázisbónuszok (csak amíg a figura a bázison áll)

@@ -412,9 +412,9 @@ function hitChanceFrom(state, sid, fromNode, tid) {
   if (!shooter.alive || !target.alive) return 0;
   var fromNodeObj = state.map.nodes[fromNode];
   var isT  = fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'T';
-  var rng  = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0);
+  var rangeV = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0);
   var dist = distances(state.map, fromNode)[target.node];
-  if (dist === undefined || dist > rng) return 0;
+  if (dist === undefined || dist > rangeV) return 0;
   var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C') ? 1 : 0;
   var def = baseAt(state, tid) === 'A' ? 1 : 0;
   var hits = 0;
@@ -660,8 +660,8 @@ function botExpDmg(sh, D, def, tShield) {
       var shots = Math.floor((a - Math.max(0, m - sh.free)) / 2);
       if (shots < 1) { if (m >= sh.free) break; else continue; }
       var stay = (m === 0);
-      var rng = 3 + (sh.weapon ? 1 : 0) + (stay && sh.base === 'T' ? 1 : 0);
-      if (d > rng) continue;
+      var rangeV = 3 + (sh.weapon ? 1 : 0) + (stay && sh.base === 'T' ? 1 : 0);
+      if (d > rangeV) continue;
       var p = botHitP(d, (stay && sh.base === 'C') ? 1 : 0, def);
       var dmg = (1 + (stay && sh.base === 'G' ? 1 : 0)) * burstMul;
       var ev = dmg * (shots * p - (tShield ? 1 - Math.pow(1 - p, shots) : 0));

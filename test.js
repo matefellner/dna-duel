@@ -1379,6 +1379,22 @@ test('profiles seeded', () => {
   );
 });
 
+// Same {placeholder} set and the same number of '|' segments per key in hu and en
+// (tutorial rows are split by '|' and read pairwise). Recurses into arrays/objects; skips non-strings.
+function assertI18nParity(hu, en, where) {
+  const ph = v => [...new Set((v.match(/\{(\w+)\}/g) || []))].sort();
+  const pipes = v => v.split('|').length;
+  (function walk(a, b, k) {
+    if (typeof a === 'string' && typeof b === 'string') {
+      assert.deepStrictEqual(ph(a), ph(b), `${where} ${k}: placeholder sets differ`);
+      assert.equal(pipes(a), pipes(b), `${where} ${k}: '|' segment counts differ`);
+    } else if (a && b && typeof a === 'object' && typeof b === 'object') {
+      assert.deepStrictEqual(Object.keys(a).sort(), Object.keys(b).sort(), `${where} ${k}: shape differs`);
+      Object.keys(a).forEach(x => walk(a[x], b[x], k + '.' + x));
+    }
+  })(hu, en, '');
+}
+
 test('i18n keys match (single)', () => {
   const fs = require('fs');
   const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
@@ -1401,6 +1417,7 @@ test('i18n keys match (single)', () => {
     assert.ok(I18N.hu[k] !== '', `hu.${k} is not empty`);
     assert.ok(I18N.en[k] !== '', `en.${k} is not empty`);
   });
+  assertI18nParity(I18N.hu, I18N.en, 'single');
 });
 
 test('i18n keys match (web)', () => {
@@ -1414,4 +1431,5 @@ test('i18n keys match (web)', () => {
     assert.ok(hu[k] !== '', `hu.${k} is not empty`);
     assert.ok(en[k] !== '', `en.${k} is not empty`);
   });
+  assertI18nParity(hu, en, 'web');
 });

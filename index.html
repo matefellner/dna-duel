@@ -419,6 +419,7 @@ aside {
   var lang = (function () {
     var v = '';
     try { v = localStorage.getItem('dnaGame.lang') || ''; } catch (e) {}
+    if (v !== 'hu' && v !== 'en') v = '';
     if (!v) { var nl = (navigator.language || '').toLowerCase(); v = nl.indexOf('hu') === 0 ? 'hu' : 'en'; }
     return v;
   })();
@@ -504,8 +505,6 @@ aside {
       die_shot_burst: ' <b>(burst ×2)</b>',
       die_roll_cap: 'Kördobás: <b>{name}</b>',
       die_roll_actions: '{n} akció',
-      die_roll_shield_reduced: 'dobás {roll}, pajzs −1 → {n} akció',
-      die_roll_shield_min: 'dobás {roll}, pajzs (min. 1) → {n} akció',
       shot_hit: 'TALÁLT −{dmg}{burst}',
       shot_shielded: 'PAJZS',
       shot_miss: 'MELLÉ',
@@ -628,8 +627,6 @@ aside {
       die_shot_burst: ' <b>(burst \xd72)</b>',
       die_roll_cap: 'Turn roll: <b>{name}</b>',
       die_roll_actions: '{n} action(s)',
-      die_roll_shield_reduced: 'roll {roll}, shield −1 → {n} action(s)',
-      die_roll_shield_min: 'roll {roll}, shield (min 1) → {n} action(s)',
       shot_hit: 'HIT −{dmg}{burst}',
       shot_shielded: 'SHIELD',
       shot_miss: 'MISS',
@@ -837,7 +834,8 @@ aside {
     logSeen: 0,      // how many engine log entries have been processed
     log: [],         // [{type, params, cls}] event objects, rebuilt via tlog() on render
     nodeEls: {},
-    figEls: []
+    figEls: [],
+    lastDie: null    // last die event as data (showDie / renderDie)
   };
 
   // ---------------------------------------------------------------- names / text
@@ -1148,12 +1146,29 @@ aside {
 
   function render() { renderBoard(); renderPanel(); }
 
-  function showDie(value, caption) {
+  // info = { kind: 'roll', pid, roll, actions, hasShield } | { kind: 'shot', sid, tid, res }; kept as data
+  // in ui.lastDie so a language switch can re-render the caption (renderDie).
+  function showDie(value, info) {
     var d = $('die');
     d.textContent = value;
     d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
-    $('die-cap').innerHTML = caption;
+    ui.lastDie = info;
+    renderDie();
   }
+  function dieCaption(d) {
+    if (!d) return t('die_initial');
+    if (d.kind === 'shot') {
+      var res = d.res;
+      var burstSfx = res.burst ? t('die_shot_burst') : '';
+      var shotOutcome = res.shielded ? t('die_shot_shielded') : res.hit ? t('die_shot_hit', { dmg: res.damage, burst: burstSfx }) : t('die_shot_miss');
+      return t('die_shot_cap', { from: pname(d.sid), to: pname(d.tid) }) + '<br>' + shotOutcome;
+    }
+    var rollTxt = !d.hasShield ? t('log_roll_plain', { n: d.actions })
+      : d.actions < d.roll ? t('log_roll_shield_reduced', { roll: d.roll, n: d.actions })
+      : t('log_roll_shield_min', { roll: d.roll, n: d.actions });
+    return t('die_roll_cap', { name: pname(d.pid) }) + '<br>' + (d.hasShield ? rollTxt : t('die_roll_actions', { n: d.actions }));
+  }
+  function renderDie() { $('die-cap').innerHTML = dieCaption(ui.lastDie); }
 
   // ---------------------------------------------------------------- tooltip / hover
   function showTip(html, e) { tip.innerHTML = html; tip.style.display = 'block'; moveTip(e); }
@@ -1291,9 +1306,7 @@ aside {
     var res = shoot(s, sid, tid, ui.rng);
     if (!res) return null;
     syncLog();
-    var burstSfx = res.burst ? t('die_shot_burst') : '';
-    var shotOutcome = res.shielded ? t('die_shot_shielded') : res.hit ? t('die_shot_hit', { dmg: res.damage, burst: burstSfx }) : t('die_shot_miss');
-    showDie(res.roll, t('die_shot_cap', { from: pname(sid), to: pname(tid) }) + '<br>' + shotOutcome);
+    showDie(res.roll, { kind: 'shot', sid: sid, tid: tid, res: { burst: res.burst, shielded: res.shielded, hit: res.hit, damage: res.damage } });
     renderPanel();
     clearHover();
     var line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(sid) }, L.fx);
@@ -1325,11 +1338,8 @@ aside {
     // Shield cost: rules.js already applied it; the UI only explains the difference.
     var hasShield = !!s.players[pid].shield;
     var shieldReduced = hasShield && n < roll;
-    var rollTxt = !hasShield ? t('log_roll_plain', { n: n })
-      : shieldReduced ? t('log_roll_shield_reduced', { roll: roll, n: n })
-      : t('log_roll_shield_min', { roll: roll, n: n });
     pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, cls: 'sys' });
-    showDie(roll, t('die_roll_cap', { name: pname(pid) }) + '<br>' + (hasShield ? rollTxt : t('die_roll_actions', { n: n })));
+    showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield });
     if (s.players[pid].isBot) {
       ui.busy = true;
       render();
@@ -1404,10 +1414,13 @@ aside {
   }
 
   // ---------------------------------------------------------------- overlay
-  function showOverlay() {
+  function overlayText() {
     var win = ui.state.over === 'win';
     $('ov-title').textContent = win ? t('ov_win_title') : t('ov_lose_title');
     $('ov-text').textContent = win ? t('ov_win_text') : t('ov_lose_text');
+  }
+  function showOverlay() {
+    overlayText();
     $('overlay').classList.add('show');
     pushEvent({ type: 'gameover', result: ui.state.over, cls: 'big' });
     renderPanel();
@@ -1765,7 +1778,9 @@ aside {
     if (ui.state) {
       buildBoard();
       render();
+      if ($('overlay').classList.contains('show')) overlayText();
     }
+    renderDie();
     if (tut.open) tutRender();
   }
 
