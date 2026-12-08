@@ -1,0 +1,419 @@
+'use strict';
+
+// ---- constants (one place for all tasks) ----
+const TURN_MS       = 60000;
+const BOT_STEP_MS   = 700;
+const GRACE_MS      = 15000;
+const ENDED_TTL_MS  = 600000;
+const ABANDON_MS    = 120000;
+const MAX_ROOMS     = 200;
+const MAX_MSG_BYTES = 1024;
+const RATE          = 20;
+
+const SEQ        = 'ACTG';
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const NAME_RE    = /^[\p{L}\p{N} _-]{3,16}$/u;
+
+// ---- hub factory ----
+function createHub({ rules, rng } = {}) {
+  if (typeof rng !== 'function') rng = () => Math.random();
+
+  const conns      = new Map(); // cid  -> conn
+  const rooms      = new Map(); // code -> room
+  const tokenToConn = new Map(); // token -> cid (live connection only)
+
+  let _nextCid = 1;
+  function newCid() { return String(_nextCid++); }
+
+  // Generate a unique 4-char room code using rng
+  function genCode() {
+    let code;
+    do {
+      code = Array.from({ length: 4 }, () =>
+        CODE_CHARS[Math.floor(rng() * CODE_CHARS.length)]
+      ).join('');
+    } while (rooms.has(code));
+    return code;
+  }
+
+  // Send a message to a connection (no-op if cid not found)
+  function sendTo(cid, obj) {
+    const conn = conns.get(cid);
+    if (conn) conn.send(obj);
+  }
+
+  // Build lobby list: public, waiting, not-full rooms
+  function getLobbyList() {
+    const list = [];
+    for (const r of rooms.values()) {
+      if (r.public && r.status === 'waiting' && r.seats.length < 4) {
+        const hostSeat = r.seats[r.hostSeat];
+        list.push({
+          code: r.code,
+          host: hostSeat ? hostSeat.name : '',
+          humans: r.seats.length,
+          max: 4
+        });
+      }
+    }
+    return list;
+  }
+
+  // Send lobby to every connected non-room connection that has said hello
+  function broadcastLobby() {
+    const list = getLobbyList();
+    for (const conn of conns.values()) {
+      if (conn.name && !conn.roomCode) {
+        conn.send({ t: 'lobby', rooms: list });
+      }
+    }
+  }
+
+  // Send room state to every connected seat in the room
+  function sendRoom(room) {
+    for (const seat of room.seats) {
+      if (!seat.cid || !seat.connected) continue;
+      const payload = {
+        t:        'room',
+        code:     room.code,
+        public:   room.public,
+        status:   room.status,
+        hostSeat: room.hostSeat,
+        seq:      SEQ,
+        seats:    room.seats.map(s => ({
+          name:      s.name,
+          human:     s.human,
+          isBot:     s.isBot,
+          connected: s.connected,
+          you:       s === seat
+        }))
+      };
+      if (room.winner !== undefined && room.winner !== null) payload.winner = room.winner;
+      sendTo(seat.cid, payload);
+    }
+  }
+
+  // Find first disconnected seat with matching token (for grace-period reconnect)
+  function findDisconnectedSeat(token) {
+    for (const room of rooms.values()) {
+      const seat = room.seats.find(s => s.token === token && !s.connected);
+      if (seat) return { room, seat };
+    }
+    return null;
+  }
+
+  // Suffix a name so it is unique within the room (≤16 chars)
+  function suffixName(name, room) {
+    const taken = new Set(room.seats.map(s => s.name));
+    if (!taken.has(name)) return name;
+    for (let n = 2; ; n++) {
+      const suffix  = ` ${n}`;
+      const base    = name.substring(0, 16 - suffix.length);
+      const candidate = base + suffix;
+      if (!taken.has(candidate)) return candidate;
+    }
+  }
+
+  // Remove a seat from a room immediately (or start grace on disconnect)
+  function removeFromRoom(cid, room, { disconnect = false } = {}) {
+    const idx = room.seats.findIndex(s => s.cid === cid);
+    if (idx === -1) return;
+    const seat = room.seats[idx];
+
+    if (disconnect && room.status === 'waiting') {
+      // Start grace-period: seat stays, connection marked as gone
+      seat.connected = false;
+      if (seat.graceTimer) clearTimeout(seat.graceTimer);
+      seat.graceTimer = setTimeout(() => {
+        // Grace expired — free the seat
+        const r = rooms.get(room.code);
+        if (!r) return;
+        const sIdx = r.seats.indexOf(seat);
+        if (sIdx === -1) return;
+        seat.graceTimer = null;
+        r.seats.splice(sIdx, 1);
+        if (r.seats.length === 0) {
+          rooms.delete(r.code);
+          broadcastLobby();
+          return;
+        }
+        // Adjust hostSeat
+        if (sIdx === r.hostSeat) {
+          r.hostSeat = Math.min(sIdx, r.seats.length - 1);
+        } else if (sIdx < r.hostSeat) {
+          r.hostSeat = Math.max(0, r.hostSeat - 1);
+        }
+        sendRoom(r);
+        broadcastLobby();
+      }, GRACE_MS);
+
+      // Notify other members that this seat is now disconnected
+      sendRoom(room);
+      return; // conn.roomCode stays; conn is about to be deleted by handleClose
+    }
+
+    // Immediate removal
+    if (seat.graceTimer) {
+      clearTimeout(seat.graceTimer);
+      seat.graceTimer = null;
+    }
+    room.seats.splice(idx, 1);
+
+    const conn = conns.get(cid);
+    if (conn) conn.roomCode = null;
+
+    if (room.seats.length === 0) {
+      rooms.delete(room.code);
+      broadcastLobby();
+      return;
+    }
+
+    // Host handover
+    if (idx === room.hostSeat) {
+      room.hostSeat = Math.min(idx, room.seats.length - 1);
+    } else if (idx < room.hostSeat) {
+      room.hostSeat = Math.max(0, room.hostSeat - 1);
+    }
+
+    sendRoom(room);
+    broadcastLobby();
+  }
+
+  // ---- message handlers ----
+
+  function handleHello(cid, obj) {
+    const conn = conns.get(cid);
+    if (!conn) return;
+
+    const rawName = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!NAME_RE.test(rawName)) {
+      sendTo(cid, { t: 'error', code: 'name', msg: 'Érvénytelen név (3–16 karakter: betű, szám, szóköz, _ -).' });
+      return;
+    }
+
+    const token = typeof obj.token === 'string' && obj.token ? obj.token : null;
+
+    // Active connection takeover: same token already connected elsewhere
+    if (token) {
+      const oldCid = tokenToConn.get(token);
+      if (oldCid && oldCid !== cid) {
+        const oldConn = conns.get(oldCid);
+        if (oldConn) {
+          oldConn.send({ t: 'error', code: 'replaced', msg: 'Egy másik lapon megnyitottad a játékot.' });
+          // Transfer room membership to new connection
+          if (oldConn.roomCode) {
+            const room = rooms.get(oldConn.roomCode);
+            if (room) {
+              const seat = room.seats.find(s => s.cid === oldCid);
+              if (seat) {
+                if (seat.graceTimer) { clearTimeout(seat.graceTimer); seat.graceTimer = null; }
+                seat.cid = cid;
+                seat.connected = true;
+                conn.roomCode = oldConn.roomCode;
+              }
+            }
+            oldConn.roomCode = null;
+          }
+          conns.delete(oldCid);
+        }
+        tokenToConn.delete(token);
+      }
+    }
+
+    conn.token = token;
+    conn.name  = rawName;
+    if (token) tokenToConn.set(token, cid);
+
+    // Grace-period reconnect: find a disconnected seat for this token
+    if (token && !conn.roomCode) {
+      const found = findDisconnectedSeat(token);
+      if (found) {
+        const { room, seat } = found;
+        if (seat.graceTimer) { clearTimeout(seat.graceTimer); seat.graceTimer = null; }
+        seat.cid       = cid;
+        seat.connected = true;
+        conn.roomCode  = room.code;
+        sendTo(cid, { t: 'me', name: seat.name });
+        sendRoom(room);
+        return;
+      }
+    }
+
+    sendTo(cid, { t: 'me', name: rawName });
+
+    // If we took over a live seat, send room state
+    if (conn.roomCode) {
+      const room = rooms.get(conn.roomCode);
+      if (room) { sendRoom(room); return; }
+      conn.roomCode = null;
+    }
+
+    // No room: send current lobby
+    sendTo(cid, { t: 'lobby', rooms: getLobbyList() });
+  }
+
+  function handleCreate(cid, obj) {
+    const conn = conns.get(cid);
+    if (!conn) return;
+
+    if (rooms.size >= MAX_ROOMS) {
+      sendTo(cid, { t: 'error', code: 'limit', msg: 'Túl sok szoba van nyitva, próbálj később.' });
+      return;
+    }
+
+    // Leave current room first
+    if (conn.roomCode) {
+      const old = rooms.get(conn.roomCode);
+      if (old) removeFromRoom(cid, old);
+      else conn.roomCode = null;
+    }
+
+    const isPublic = typeof obj.public === 'boolean' ? obj.public : true;
+    const code  = genCode();
+    const room  = {
+      code,
+      public: isPublic,
+      status: 'waiting',
+      hostSeat: 0,
+      seq:    SEQ,
+      seats:  [],
+      winner: null
+    };
+    const seat = {
+      name: conn.name, human: true, isBot: false, connected: true,
+      cid, token: conn.token, graceTimer: null
+    };
+    room.seats.push(seat);
+    rooms.set(code, room);
+    conn.roomCode = code;
+
+    sendRoom(room);
+    broadcastLobby();
+  }
+
+  function handleJoin(cid, obj) {
+    const conn = conns.get(cid);
+    if (!conn) return;
+
+    const code = typeof obj.code === 'string' ? obj.code.toUpperCase() : '';
+    const room = rooms.get(code);
+
+    if (!room) {
+      sendTo(cid, { t: 'error', code: 'nosuch', msg: 'Nincs ilyen szoba.' });
+      return;
+    }
+
+    if (room.status !== 'waiting') {
+      // Check if this token has a seat here (reconnect to running game — Task 3)
+      if (conn.token) {
+        const seat = room.seats.find(s => s.token === conn.token);
+        if (seat) {
+          if (seat.graceTimer) { clearTimeout(seat.graceTimer); seat.graceTimer = null; }
+          if (conn.roomCode && conn.roomCode !== code) {
+            const old = rooms.get(conn.roomCode);
+            if (old) removeFromRoom(cid, old);
+            else conn.roomCode = null;
+          }
+          seat.cid       = cid;
+          seat.connected = true;
+          conn.roomCode  = code;
+          sendRoom(room);
+          return;
+        }
+      }
+      sendTo(cid, { t: 'error', code: 'running', msg: 'A meccs már elkezdődött.' });
+      return;
+    }
+
+    if (room.seats.length >= 4) {
+      sendTo(cid, { t: 'error', code: 'full', msg: 'A szoba tele van.' });
+      return;
+    }
+
+    // Leave current room
+    if (conn.roomCode) {
+      const old = rooms.get(conn.roomCode);
+      if (old) removeFromRoom(cid, old);
+      else conn.roomCode = null;
+    }
+
+    const name = suffixName(conn.name, room);
+    const seat = {
+      name, human: true, isBot: false, connected: true,
+      cid, token: conn.token, graceTimer: null
+    };
+    room.seats.push(seat);
+    conn.roomCode = code;
+
+    sendRoom(room);
+    broadcastLobby();
+  }
+
+  function handleLeave(cid) {
+    const conn = conns.get(cid);
+    if (!conn || !conn.roomCode) return;
+    const room = rooms.get(conn.roomCode);
+    if (room) removeFromRoom(cid, room);
+    else conn.roomCode = null;
+    // broadcastLobby is called inside removeFromRoom (which also sends lobby to this conn)
+  }
+
+  // ---- public API ----
+
+  function open(sendFn) {
+    const cid = newCid();
+    conns.set(cid, { cid, send: sendFn, token: null, name: null, roomCode: null });
+    return cid;
+  }
+
+  function message(cid, obj) {
+    const conn = conns.get(cid);
+    if (!conn) return;
+    if (typeof obj !== 'object' || !obj) return;
+
+    const { t } = obj;
+
+    if (t === 'hello') { handleHello(cid, obj); return; }
+
+    // All subsequent messages require hello
+    if (!conn.name) {
+      sendTo(cid, { t: 'error', code: 'invalid', msg: 'Először küldj hello üzenetet.' });
+      return;
+    }
+
+    if (t === 'create') { handleCreate(cid, obj); return; }
+    if (t === 'join')   { handleJoin(cid, obj);   return; }
+    if (t === 'leave')  { handleLeave(cid);        return; }
+
+    // start / move / shoot / end → Task 3
+    sendTo(cid, { t: 'error', code: 'invalid', msg: 'Érvénytelen üzenet ebben az állapotban.' });
+  }
+
+  function close(cid) {
+    const conn = conns.get(cid);
+    if (!conn) return;
+
+    if (conn.roomCode) {
+      const room = rooms.get(conn.roomCode);
+      if (room) {
+        if (room.status === 'waiting') {
+          removeFromRoom(cid, room, { disconnect: true });
+        }
+        // playing/ended: Task 3 handles bot takeover
+      }
+    }
+
+    if (conn.token && tokenToConn.get(conn.token) === cid) {
+      tokenToConn.delete(conn.token);
+    }
+    conns.delete(cid);
+  }
+
+  return { open, message, close };
+}
+
+module.exports = {
+  createHub,
+  TURN_MS, BOT_STEP_MS, GRACE_MS, ENDED_TTL_MS, ABANDON_MS,
+  MAX_ROOMS, MAX_MSG_BYTES, RATE, SEQ
+};
