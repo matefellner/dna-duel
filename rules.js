@@ -590,15 +590,16 @@ function move(state, pid, toId) {
 // step beyond it, 'weak' = own range to the weakest enemy, number = fixed distance to the nearest);
 // close/far: penalty per step closer/farther than pref (far grows with the round, BOT_PRESSURE);
 // items/near: value of an item picked up now / reachable later; base: value of ending on that base.
-// Tuned with tools/sim.js (results in tools/sim-results.md).
+// Risk order (spec: rusher takes risks, cautious avoids them): danger and hurt are
+// rusher < sniper = hunter < cautious. Tuned with tools/sim.js (results in tools/sim-results.md).
 var BOT_WEIGHTS = {
-  sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.6, opp: 0.5, pref: 'range', close: 0.6, far: 0.1, near: 0.5,
+  sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.7, opp: 0.5, pref: 'range', close: 0.6, far: 0.1, near: 0.5,
               items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 } },
-  rusher:   { dmg: 1.3, kill: 2.5, weak: 0.2, danger: 0.9, hurt: 0.9, opp: 0.9, pref: 2, close: 0.0, far: 0.1, near: 0.5,
+  rusher:   { dmg: 1.3, kill: 2.5, weak: 0.2, danger: 0.75, hurt: 0.5, opp: 0.9, pref: 2, close: 0.0, far: 0.05, near: 0.5,
               items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 } },
-  cautious: { dmg: 0.9, kill: 2.5, weak: 0.2, danger: 0.9, hurt: 0.8, opp: 0.3, pref: 'range+1', close: 0.3, far: 0.25, near: 0.6,
+  cautious: { dmg: 0.9, kill: 2.5, weak: 0.2, danger: 1.05, hurt: 1.0, opp: 0.3, pref: 'range+1', close: 0.3, far: 0.35, near: 0.6,
               items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 } },
-  hunter:   { dmg: 1.0, kill: 3.5, weak: 0.8, danger: 0.9, hurt: 0.6, opp: 0.7, pref: 'weak', close: 0.0, far: 0.15, near: 0.5,
+  hunter:   { dmg: 1.0, kill: 3.5, weak: 0.8, danger: 0.9, hurt: 0.7, opp: 0.7, pref: 'weak', close: 0.0, far: 0.15, near: 0.5,
               items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 } }
 };
 

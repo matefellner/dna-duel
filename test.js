@@ -967,6 +967,11 @@ test('cautious retreats', () => {
   assert.strictEqual(a.type, 'move', 'moves instead of trading shots');
   const after = G2.distances(s.map, a.to)['L1.C4'];
   assert.ok(after > before, 'ends farther from the threat (' + before + ' → ' + after + ')');
+  // Contrast: the rusher in the very same spot (1 hp, same enemy, same actions) stays in the fight.
+  const r = staged(G2, { turn: 1, actions: 3, profile: 'rusher', players: [[0, 'L1.C4', 4], [1, 'L1.O5', 1]] });
+  const ar = G2.botAction(r, 1);
+  assert.ok(ar.type === 'shoot' || (ar.type === 'move' && G2.distances(r.map, ar.to)['L1.C4'] <= before),
+    'rusher engages instead of retreating: ' + JSON.stringify(ar));
   // With a heal or shield within reach it takes it on the way out.
   const s2 = staged(G2, { turn: 1, actions: 3, profile: 'cautious', players: [[0, 'L1.C4', 4], [1, 'L1.O5', 1]] });
   s2.items = { 'L1.OP1': { type: 'shield', readyAt: 1 } };
