@@ -1378,3 +1378,27 @@ test('profiles seeded', () => {
     'same seed → same profiles'
   );
 });
+
+test('i18n keys match (single)', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const start = src.indexOf('/*I18N-START*/');
+  const end = src.indexOf('/*I18N-END*/');
+  assert.ok(start !== -1 && end !== -1, 'I18N markers found');
+  // Extract the var declaration between the markers
+  const block = src.slice(start + '/*I18N-START*/'.length, end).trim();
+  // Evaluate the I18N block in a sandboxed context
+  let I18N;
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(block + '\nreturn I18N;');
+  I18N = fn();
+  assert.ok(I18N && I18N.hu && I18N.en, 'I18N has hu and en');
+  const huKeys = Object.keys(I18N.hu).sort();
+  const enKeys = Object.keys(I18N.en).sort();
+  assert.deepStrictEqual(huKeys, enKeys, 'hu and en have identical key sets');
+  // No empty strings
+  huKeys.forEach(k => {
+    assert.ok(I18N.hu[k] !== '', `hu.${k} is not empty`);
+    assert.ok(I18N.en[k] !== '', `en.${k} is not empty`);
+  });
+});

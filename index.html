@@ -313,10 +313,14 @@ aside {
 </head>
 <body class="busy">
 <header>
-  <h1>DNS-párbaj <small>körökre osztott lövöldözés egy DNS-szakaszon</small></h1>
+  <h1 id="page-h1">DNS-párbaj <small id="page-subtitle">körökre osztott lövöldözés egy DNS-szakaszon</small></h1>
   <div class="hdr-right">
     <button type="button" class="rules-btn" id="btn-rules" aria-haspopup="dialog">Szabályok</button>
-    <div class="theme" role="group" aria-label="Téma">
+    <div class="theme" id="lang-sw" role="group" aria-label="Language">
+      <button type="button" data-lang="hu" aria-pressed="true">HU</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+    </div>
+    <div class="theme" id="theme-sw" role="group" aria-label="Téma">
       <button type="button" data-theme-choice="auto">Auto</button>
       <button type="button" data-theme-choice="light">Világos</button>
       <button type="button" data-theme-choice="dark">Sötét</button>
@@ -356,15 +360,15 @@ aside {
       <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
     </div>
     <div class="row between">
-      <div class="actions">Akciók: <b id="actions-n">0</b><span class="pips" id="pips"></span><span class="free-txt" id="free"></span></div>
-      <div class="round">Kör: <b id="round-n">1</b></div>
+      <div class="actions"><span id="lbl-actions">Akciók:</span> <b id="actions-n">0</b><span class="pips" id="pips"></span><span class="free-txt" id="free"></span></div>
+      <div class="round"><span id="lbl-round">Kör:</span> <b id="round-n">1</b></div>
     </div>
     <ul class="players" id="players"></ul>
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
       <button type="button" id="btn-new" class="secondary">Új játék</button>
     </div>
-    <div class="log-title">Eseménynapló</div>
+    <div class="log-title" id="lbl-log">Eseménynapló</div>
     <ul class="log" id="log"></ul>
   </aside>
 </main>
@@ -399,31 +403,303 @@ aside {
   // ---------------------------------------------------------------- constants
   var SEQ = 'ACTG';
   var SVGNS = 'http://www.w3.org/2000/svg';
-  var BASES = {
-    A: { name: 'Adenin',  bonus: 'Álca',      eff: 'védő bónusz +1' },
-    T: { name: 'Timin',   bonus: 'Találat',   eff: 'támadó bónusz +1' },
-    G: { name: 'Guanin',  bonus: 'Golyó',     eff: 'sebzés +1' },
-    C: { name: 'Citozin', bonus: 'Céltávcső', eff: 'lőtáv +1' }
-  };
+  var BASES;  // rebuilt by rebuildDicts()
   var RING = { C4: 1, O4: 1, C1: 1, C2: 1, C3: 1 };
   var RING_ORDER = ['C4', 'O4', 'C1', 'C2', 'C3'];
-  var STEP_MS = 150;       // figure animation per bond
-  var BOT_GAP_MS = 400;    // pause between bot actions
-  var SHOT_MS = 750;       // shot animation hold
-  var FIG_LABEL = ['Te', '1', '2', '3'];
+  var STEP_MS = 150;
+  var BOT_GAP_MS = 400;
+  var SHOT_MS = 750;
+  var FIG_LABEL = ['', '1', '2', '3'];  // [0] set by rebuildDicts()
   var FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
-  var FIG_R = 24;          // figure body radius (atoms are 13, P is 17)
-  // Tooltip line: "Tárgy — <b>Title:</b> desc"; `name` is the lowercase form used in running text.
-  var ITEMS = {
-    heal:   { name: '+1 élet',   title: '+1 élet',   desc: 'legfeljebb 4 életig',                                         color: 'var(--heal)',   no: 'teli életed van' },
-    weapon: { name: 'fegyver',   title: 'Fegyver',   desc: '+1 lőtáv (egyszerre egy)',                                    color: 'var(--weapon)', no: 'már van fegyvered' },
-    burst:  { name: 'burst',     title: 'Burst',     desc: '+3 töltet (legfeljebb 9); minden lövés egyet fogyaszt, töltettel dupla sebzés', color: 'var(--burst)', no: 'már 9 burst töltésed van' },
-    speed:  { name: 'gyorsítás', title: 'Gyorsítás', desc: '+1 ingyen lépés körönként, 5 saját körön át (halmozható)',     color: 'var(--speed)',  no: 'most nem vehető fel' },
-    shield: { name: 'pajzs',     title: 'Pajzs',     desc: 'elnyel 1 találatot, −1 akció/kör (min. 1)',                   color: 'var(--shield-ring)', no: 'már van pajzsod' }
-  };
-  // Countdown ring scale = RESPAWN_ROUNDS (rules.js).
+  var FIG_R = 24;
+  var ITEMS;  // rebuilt by rebuildDicts()
   var ROOM_W = 100, ROOM_H = 112;
   var THEME_KEY = 'dnaGame.theme';
+  var LANG_KEY = 'dnaGame.lang';
+  var lang = (function () {
+    var v = '';
+    try { v = localStorage.getItem('dnaGame.lang') || ''; } catch (e) {}
+    if (!v) { var nl = (navigator.language || '').toLowerCase(); v = nl.indexOf('hu') === 0 ? 'hu' : 'en'; }
+    return v;
+  })();
+
+  /*I18N-START*/
+  var I18N = {
+    hu: {
+      page_title: 'DNS-párbaj',
+      header_subtitle: 'körökre osztott lövöldözés egy DNS-szakaszon',
+      btn_rules: 'Szabályok',
+      theme_label: 'Téma',
+      theme_auto: 'Auto',
+      theme_light: 'Világos',
+      theme_dark: 'Sötét',
+      board_aria: 'Játéktábla',
+      die_initial: 'Még nem volt dobás.',
+      lbl_actions: 'Akciók:',
+      lbl_round: 'Kör:',
+      btn_end_turn: 'Kör vége',
+      btn_new_game: 'Új játék',
+      lbl_log: 'Eseménynapló',
+      tut_close_label: 'Bezárás',
+      tut_close_title: 'Bezárás (Esc)',
+      tut_prev: '← Előző',
+      tut_next: 'Következő →',
+      tut_finish: 'Kezdjük!',
+      tut_dots_aria: 'Diák',
+      tut_dot_aria: '{n}. dia: {title}',
+      you: 'Te',
+      profile_sniper: 'Mesterlövész',
+      profile_rusher: 'Rohamozó',
+      profile_cautious: 'Óvatos',
+      profile_hunter: 'Vadász',
+      base_A_name: 'Adenin', base_A_bonus: 'Álca', base_A_eff: 'védő bónusz +1', base_A_eff_short: 'védő +1',
+      base_T_name: 'Timin', base_T_bonus: 'Távcső', base_T_eff: 'lőtáv +1', base_T_eff_short: 'lőtáv +1',
+      base_G_name: 'Guanin', base_G_bonus: 'Golyó', base_G_eff: 'sebzés +1', base_G_eff_short: 'sebzés +1',
+      base_C_name: 'Citozin', base_C_bonus: 'Célzás', base_C_eff: 'támadó bónusz +1', base_C_eff_short: 'támd. +1',
+      node_base: '{base} bázis ({bonus})',
+      node_phosphate: 'foszfát (P)',
+      node_carbon: 'szénatom',
+      node_oh: 'OH-vég',
+      node_ominus: 'oxigén (O⁻)',
+      node_oxygen: 'oxigén',
+      item_heal_name: '+1 élet', item_heal_title: '+1 élet', item_heal_desc: 'legfeljebb 4 életig', item_heal_no: 'teli életed van',
+      item_weapon_name: 'fegyver', item_weapon_title: 'Fegyver', item_weapon_desc: '+1 lőtáv (egyszerre egy)', item_weapon_no: 'már van fegyvered',
+      item_burst_name: 'burst', item_burst_title: 'Burst', item_burst_desc: '+3 töltet (legfeljebb 9); minden lövés egyet fogyaszt, töltettel dupla sebzés', item_burst_no: 'már 9 burst töltésed van',
+      item_speed_name: 'gyorsítás', item_speed_title: 'Gyorsítás', item_speed_desc: '+1 ingyen lépés körönként, 5 saját körön át (halmozható)', item_speed_no: 'most nem vehető fel',
+      item_shield_name: 'pajzs', item_shield_title: 'Pajzs', item_shield_desc: 'elnyel 1 találatot, −1 akció/kör (min. 1)', item_shield_no: 'már van pajzsod',
+      tip_item: 'Tárgy — <b>{title}:</b> {desc}',
+      tip_item_no: 'Nem veszed fel: {reason}',
+      tip_item_slot: 'Tárgyhely ({name}) — újratermelődik {n} kör múlva',
+      tip_move: '→ {cost} lépés{free}, marad {left} akció',
+      tip_move_free: ' ({n} ingyen)',
+      tip_occupied: 'Foglalt mező',
+      tip_unreachable: 'Nem elérhető ({n} lépés)',
+      tip_fig: '<b>{name}</b> — {hp} élet',
+      tip_fig_bonus: 'Bónusz: {bonuses}',
+      tip_base: '{bonus}: {eff}',
+      tip_dist: 'Távolság: {d} (lőtávod {range})',
+      tip_hit_chance: 'Találati esély: <b>{pct}%</b>',
+      tip_shoot: 'Kattints a lövéshez (2 akció)',
+      tip_no_actions: 'Lövéshez 2 akció kell',
+      tip_out_of_range: 'Lőtávon kívül',
+      bonus_weapon_title: 'Fegyver: +1 lőtáv',
+      bonus_weapon_chip: 'fegyver',
+      bonus_burst_title: 'Burst: {n} töltet — a következő {n} lövés dupla sebzés',
+      bonus_burst_chip: '×{n}',
+      bonus_speed_title: 'Gyorsítás: {n} aktív, +{n} ingyen lépés körönként; a legkorábban lejáró még {min} saját körig tart',
+      bonus_speed_chip: '×{n} ({min} kör)',
+      bonus_shield_title: 'Pajzs: elnyeli a következő találatot; −1 akció/kör (min. 1)',
+      bonus_shield_chip: 'pajzs',
+      hp_title: '{n} élet',
+      free_moves: '+{n} ingyen lépés',
+      player_dead: 'kiesett',
+      ov_win_title: 'Győzelem!',
+      ov_win_text: 'Minden bot kiesett — te maradtál talpon.',
+      ov_lose_title: 'Vereség',
+      ov_lose_text: 'Kiestél. Ezúttal a botok győztek.',
+      die_shot_cap: 'Lövés: <b>{from} → {to}</b>',
+      die_shot_hit: 'Talált, −{dmg} élet{burst}',
+      die_shot_shielded: 'Talált, de a <b>pajzs</b> elnyelte',
+      die_shot_miss: 'Mellé',
+      die_shot_burst: ' <b>(burst ×2)</b>',
+      die_roll_cap: 'Kördobás: <b>{name}</b>',
+      die_roll_actions: '{n} akció',
+      die_roll_shield_reduced: 'dobás {roll}, pajzs −1 → {n} akció',
+      die_roll_shield_min: 'dobás {roll}, pajzs (min. 1) → {n} akció',
+      shot_hit: 'TALÁLT −{dmg}{burst}',
+      shot_shielded: 'PAJZS',
+      shot_miss: 'MELLÉ',
+      shot_burst: ' ×2',
+      log_newgame: 'Új játék kezdődött.',
+      log_roll_plain: 'dobás {n}',
+      log_roll_shield_reduced: 'dobás {roll}, pajzs −1 → {n} akció',
+      log_roll_shield_min: 'dobás {roll}, pajzs (min. 1) → {n} akció',
+      log_turn_you: 'Te köröd: {rollTxt}',
+      log_turn_bot: '{name} köre: {rollTxt}',
+      log_shot: '{who}: lövés, dobás {roll} — {outcome}',
+      log_shot_hit_outcome: 'TALÁLT (−{dmg}){burst}',
+      log_shot_shielded_outcome: 'TALÁLT, de a pajzs elnyelte (pajzs elveszett)',
+      log_shot_miss_outcome: 'mellé',
+      log_burst_suffix: ' [burst ×2]',
+      log_move: '{name} → {node} ({cost} lépés)',
+      log_pickup: '{name}: {item} felvéve',
+      log_elim_you: 'Kiestél.',
+      log_elim_bot: '{name} kiesett.',
+      log_gameover_win: 'A játék véget ért: győzelem.',
+      log_gameover_lose: 'A játék véget ért: vereség.',
+      status_your_turn: 'Te következel — lépj vagy lőj.',
+      pip_free_title: 'ingyen lépés',
+      tut0_title: 'A cél és a kör',
+      tut0_text: 'Te (a rózsaszín <b>„Te"</b> figura) és <b>3 bot</b>, mindenki mindenki ellen. Az nyer, aki utolsóként áll.|A köröd elején dobsz egy kockával: <b>a dobás = ennyi akciód</b> van.|<b>Lépés:</b> 1 akció kötésenként. <b>Lövés:</b> 2 akció. Szabadon keverheted, pl. lép 1, lő, lép 2.|A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.',
+      tut0_lbl: 'dobás: 5|5 akció|lép 1|lő 2|lép 2',
+      tut1_title: 'Lépés',
+      tut1_text: 'Minden kötés <b>1 lépés</b>. Kattints egy kiemelt mezőre: a legrövidebb úton odamész.|Foglalt mezőn <b>átmehetsz</b>, de nem állhatsz meg rajta.|A két szál között csak a bázispárokon át lehet átjutni.',
+      tut1_lbl: 'dobás: 4 → elérhető mezők kiemelve|foglalt:|csak át|túl messze',
+      tut2_title: 'Lövés',
+      tut2_text: '<b>2 akció.</b> Lőtáv: <b>3 kötés</b>, a kötések mentén mérve. Más figurák nem takarnak.|Talál, ha <b>dobás + támadó bónusz &gt; távolság + védő bónusz</b>. Lőtávon belül a <b>6-os mindig talál</b>.|Sebzés 1. Mindenki <b>4 élettel</b> indul, 0 életnél kiesik.',
+      tut2_lbl: 'távolság: 3 kötés|3 kötés → 4, 5, 6 talál|(bónuszok nélkül, 50%)',
+      tut3_title: 'Bázisok',
+      tut3_text: 'A két szál között 4 bázispár van; minden bázis <b>egyetlen mező</b>, egy szoba.|A bónusz <b>csak addig él, amíg a bázison állsz</b>.|Átkelés a másik szálra: cukor → bázis → párja → cukor (3 lépés).',
+      tut4_title: 'Tárgyak az oxigéneken',
+      tut4_text: 'Mindenki egy <b>foszfáton (P)</b> kezd. Minden foszfát két szélső oxigénjén tárgy vár.|Rálépsz, és felveszed, ingyen. Ha nem veheted fel (pl. teli élettel), ott marad.|A felvett tárgy <b>4 kör múlva</b> újra megjelenik; addig visszaszámláló mutatja, hány kör van hátra.',
+      tut4_lbl: 'tárgy: lépj rá!|(+1 élet)|felvették:|még 3 kör|foszfát',
+      tut5_title: 'Tárgytípusok',
+      tut5_text: 'Felvétel rálépéssel, akció nélkül. A bónuszaidat a figurádon és oldalt a panelen is látod.',
+      tut6_title: 'Jelvények, botok, győzelem',
+      tut6_text: 'A bónuszok jelvényként látszanak a figurán: fegyver, burst-töltet, gyorsítás (hány aktív), pajzs.|A botok, ha tudnak, a <b>legjobb esélyű célra</b> lőnek; ha nem, lőállásba vagy a legközelebbi ellenfél felé lépnek, útba ejtve bázist vagy tárgyat.|Ha mindhárom bot kiesik, <b>nyertél</b>. Ha te esel ki, vége a játéknak.',
+      tut6_lbl: 'burst: 6 töltet|gyorsítás: 2 aktív|3 bot|utolsó álló nyer'
+    },
+    en: {
+      page_title: 'DNA Duel',
+      header_subtitle: 'turn-based shooter on a DNA strand',
+      btn_rules: 'Rules',
+      theme_label: 'Theme',
+      theme_auto: 'Auto',
+      theme_light: 'Light',
+      theme_dark: 'Dark',
+      board_aria: 'Game board',
+      die_initial: 'No roll yet.',
+      lbl_actions: 'Actions:',
+      lbl_round: 'Round:',
+      btn_end_turn: 'End Turn',
+      btn_new_game: 'New Game',
+      lbl_log: 'Event Log',
+      tut_close_label: 'Close',
+      tut_close_title: 'Close (Esc)',
+      tut_prev: '← Prev',
+      tut_next: 'Next →',
+      tut_finish: "Let's go!",
+      tut_dots_aria: 'Slides',
+      tut_dot_aria: 'Slide {n}: {title}',
+      you: 'You',
+      profile_sniper: 'Sniper',
+      profile_rusher: 'Rusher',
+      profile_cautious: 'Cautious',
+      profile_hunter: 'Hunter',
+      base_A_name: 'Adenine', base_A_bonus: 'Armor', base_A_eff: 'defender bonus +1', base_A_eff_short: 'def +1',
+      base_T_name: 'Thymine', base_T_bonus: 'Telescope', base_T_eff: 'range +1', base_T_eff_short: 'range +1',
+      base_G_name: 'Guanine', base_G_bonus: 'Gunpowder', base_G_eff: 'damage +1', base_G_eff_short: 'dmg +1',
+      base_C_name: 'Cytosine', base_C_bonus: 'Crosshair', base_C_eff: 'attacker bonus +1', base_C_eff_short: 'atk +1',
+      node_base: '{base} base ({bonus})',
+      node_phosphate: 'phosphate (P)',
+      node_carbon: 'carbon',
+      node_oh: 'OH end',
+      node_ominus: 'oxygen (O⁻)',
+      node_oxygen: 'oxygen',
+      item_heal_name: '+1 HP', item_heal_title: '+1 HP', item_heal_desc: 'up to 4 HP', item_heal_no: "you're at full HP",
+      item_weapon_name: 'weapon', item_weapon_title: 'Weapon', item_weapon_desc: '+1 range (one at a time)', item_weapon_no: 'you already have a weapon',
+      item_burst_name: 'burst', item_burst_title: 'Burst', item_burst_desc: '+3 ammo (max 9); each shot uses one; with ammo deals double damage', item_burst_no: "you're at 9 burst charges",
+      item_speed_name: 'speed', item_speed_title: 'Speed', item_speed_desc: '+1 free move per turn for 5 turns (stackable)', item_speed_no: 'cannot pick up now',
+      item_shield_name: 'shield', item_shield_title: 'Shield', item_shield_desc: 'absorbs 1 hit; −1 action/turn (min 1)', item_shield_no: 'you already have a shield',
+      tip_item: 'Item — <b>{title}:</b> {desc}',
+      tip_item_no: 'Cannot take: {reason}',
+      tip_item_slot: 'Item slot ({name}) — respawns in {n} turn(s)',
+      tip_move: '→ {cost} step(s){free}, {left} action(s) left',
+      tip_move_free: ' ({n} free)',
+      tip_occupied: 'Occupied',
+      tip_unreachable: 'Out of reach ({n} steps)',
+      tip_fig: '<b>{name}</b> — {hp} HP',
+      tip_fig_bonus: 'Bonus: {bonuses}',
+      tip_base: '{bonus}: {eff}',
+      tip_dist: 'Distance: {d} (your range {range})',
+      tip_hit_chance: 'Hit chance: <b>{pct}%</b>',
+      tip_shoot: 'Click to shoot (2 actions)',
+      tip_no_actions: 'Need 2 actions to shoot',
+      tip_out_of_range: 'Out of range',
+      bonus_weapon_title: 'Weapon: +1 range',
+      bonus_weapon_chip: 'weapon',
+      bonus_burst_title: 'Burst: {n} charges — next {n} shots deal double damage',
+      bonus_burst_chip: '\xd7{n}',
+      bonus_speed_title: 'Speed: {n} active, +{n} free move/turn; soonest expires in {min} turn(s)',
+      bonus_speed_chip: '\xd7{n} ({min} turn(s))',
+      bonus_shield_title: 'Shield: absorbs next hit; −1 action/turn (min 1)',
+      bonus_shield_chip: 'shield',
+      hp_title: '{n} HP',
+      free_moves: '+{n} free move(s)',
+      player_dead: 'eliminated',
+      ov_win_title: 'Victory!',
+      ov_win_text: 'All bots eliminated — you are the last one standing.',
+      ov_lose_title: 'Defeat',
+      ov_lose_text: 'You were eliminated. The bots won this time.',
+      die_shot_cap: 'Shot: <b>{from} → {to}</b>',
+      die_shot_hit: 'Hit, −{dmg} HP{burst}',
+      die_shot_shielded: 'Hit, but the <b>shield</b> absorbed it',
+      die_shot_miss: 'Miss',
+      die_shot_burst: ' <b>(burst \xd72)</b>',
+      die_roll_cap: 'Turn roll: <b>{name}</b>',
+      die_roll_actions: '{n} action(s)',
+      die_roll_shield_reduced: 'roll {roll}, shield −1 → {n} action(s)',
+      die_roll_shield_min: 'roll {roll}, shield (min 1) → {n} action(s)',
+      shot_hit: 'HIT −{dmg}{burst}',
+      shot_shielded: 'SHIELD',
+      shot_miss: 'MISS',
+      shot_burst: ' \xd72',
+      log_newgame: 'New game started.',
+      log_roll_plain: 'roll {n}',
+      log_roll_shield_reduced: 'roll {roll}, shield −1 → {n} action(s)',
+      log_roll_shield_min: 'roll {roll}, shield (min 1) → {n} action(s)',
+      log_turn_you: 'Your turn: {rollTxt}',
+      log_turn_bot: "{name}'s turn: {rollTxt}",
+      log_shot: '{who}: shot, roll {roll} — {outcome}',
+      log_shot_hit_outcome: 'HIT (−{dmg}){burst}',
+      log_shot_shielded_outcome: 'HIT, but absorbed by shield (shield lost)',
+      log_shot_miss_outcome: 'miss',
+      log_burst_suffix: ' [burst \xd72]',
+      log_move: '{name} → {node} ({cost} step(s))',
+      log_pickup: '{name}: picked up {item}',
+      log_elim_you: 'You were eliminated.',
+      log_elim_bot: '{name} was eliminated.',
+      log_gameover_win: 'Game over: victory.',
+      log_gameover_lose: 'Game over: defeat.',
+      status_your_turn: 'Your turn — move or shoot.',
+      pip_free_title: 'free move',
+      tut0_title: 'Goal and Turn',
+      tut0_text: 'You (the pink <b>“You”</b> token) versus <b>3 bots</b>, everyone vs everyone. Last one standing wins.|At the start of your turn you roll a die: <b>the result = your actions</b>.|<b>Move:</b> 1 action per bond. <b>Shoot:</b> 2 actions. Mix freely, e.g. move 1, shoot, move 2.|Leftover actions are lost. End your turn anytime with the <b>End Turn</b> button.',
+      tut0_lbl: 'roll: 5|5 actions|move 1|shoot 2|move 2',
+      tut1_title: 'Moving',
+      tut1_text: 'Each bond is <b>1 step</b>. Click a highlighted node to move via the shortest path.|You can pass through <b>occupied nodes</b> but cannot stop on them.|You can only cross between strands through base pairs.',
+      tut1_lbl: 'roll: 4 → reachable nodes highlighted|occupied:|pass only|too far',
+      tut2_title: 'Shooting',
+      tut2_text: '<b>2 actions.</b> Range: <b>3 bonds</b> measured along bonds. Other tokens do not block.|Hit if <b>roll + attacker bonus &gt; distance + defender bonus</b>. Within range, a <b>6 always hits</b>.|Damage 1. Everyone starts with <b>4 HP</b>, eliminated at 0.',
+      tut2_lbl: 'distance: 3 bonds|3 bonds → 4, 5, 6 hits|(without bonuses, 50%)',
+      tut3_title: 'Bases',
+      tut3_text: 'There are 4 base pairs between the strands; each base is <b>one node</b>, a room.|The bonus is active <b>only while you stand on the base</b>.|Cross to the other strand: sugar → base → its pair → sugar (3 steps).',
+      tut4_title: 'Items on oxygens',
+      tut4_text: 'Everyone starts on a <b>phosphate (P)</b>. Each phosphate has an item on its two outer oxygens.|Step on it to pick it up for free. If you cannot take it (e.g. full HP), it stays.|A taken item <b>respawns after 4 turns</b>; a countdown shows how many turns remain.',
+      tut4_lbl: 'item: step on it!|(+1 HP)|taken:|3 turns left|phosphate',
+      tut5_title: 'Item types',
+      tut5_text: 'Pick up by stepping on it, no action required. Bonuses are shown on your token and in the side panel.',
+      tut6_title: 'Badges, bots, victory',
+      tut6_text: 'Bonuses appear as badges on your token: weapon, burst charges, speed (how many active), shield.|Bots shoot the highest-odds target when possible; otherwise move toward a firing position or the nearest enemy, picking up items along the way.|If all three bots are eliminated, <b>you win</b>. If you are eliminated, the game is over.',
+      tut6_lbl: 'burst: 6 charges|speed: 2 active|3 bots|last standing wins'
+    }
+  };
+  /*I18N-END*/
+
+  function t(key, p) {
+    var s = (I18N[lang] && I18N[lang][key] !== undefined) ? I18N[lang][key] : (I18N.hu[key] !== undefined ? I18N.hu[key] : key);
+    if (!p) return s;
+    return s.replace(/\{(\w+)\}/g, function (_, k) { return p[k] !== undefined ? String(p[k]) : '{' + k + '}'; });
+  }
+
+  function rebuildDicts() {
+    document.documentElement.lang = lang;
+    FIG_LABEL[0] = t('you');
+    BASES = {
+      A: { name: t('base_A_name'), bonus: t('base_A_bonus'), eff: t('base_A_eff') },
+      T: { name: t('base_T_name'), bonus: t('base_T_bonus'), eff: t('base_T_eff') },
+      G: { name: t('base_G_name'), bonus: t('base_G_bonus'), eff: t('base_G_eff') },
+      C: { name: t('base_C_name'), bonus: t('base_C_bonus'), eff: t('base_C_eff') }
+    };
+    ITEMS = {
+      heal:   { name: t('item_heal_name'),   title: t('item_heal_title'),   desc: t('item_heal_desc'),   color: 'var(--heal)',        no: t('item_heal_no') },
+      weapon: { name: t('item_weapon_name'), title: t('item_weapon_title'), desc: t('item_weapon_desc'), color: 'var(--weapon)',      no: t('item_weapon_no') },
+      burst:  { name: t('item_burst_name'),  title: t('item_burst_title'),  desc: t('item_burst_desc'),  color: 'var(--burst)',       no: t('item_burst_no') },
+      speed:  { name: t('item_speed_name'),  title: t('item_speed_title'),  desc: t('item_speed_desc'),  color: 'var(--speed)',       no: t('item_speed_no') },
+      shield: { name: t('item_shield_name'), title: t('item_shield_title'), desc: t('item_shield_desc'), color: 'var(--shield-ring)', no: t('item_shield_no') }
+    };
+  }
+  rebuildDicts();
 
   // ---------------------------------------------------------------- dom
   var $ = function (id) { return document.getElementById(id); };
@@ -558,24 +834,29 @@ aside {
     rng: null,
     state: null,
     busy: true,      // input locked (animation / bot turn)
-    logSeen: 0,      // how many state.log entries were translated
-    log: [],         // [{text, cls}]
+    logSeen: 0,      // how many engine log entries have been processed
+    log: [],         // [{type, params, cls}] event objects, rebuilt via tlog() on render
     nodeEls: {},
     figEls: []
   };
 
   // ---------------------------------------------------------------- names / text
-  function pname(pid) { return pid === 0 ? 'Te' : ui.state.players[pid].name; }
+  function pname(pid) {
+    if (pid === 0) return t('you');
+    var p = ui.state.players[pid];
+    if (!p.human && p.profile) return t('profile_' + p.profile);
+    return p.name;
+  }
 
   function describeNode(id) {
     var n = ui.state.map.nodes[id];
     if (!n) return id;
-    if (n.kind === 'base') return n.base + ' bázis (' + BASES[n.base].bonus + ')';
-    if (n.kind === 'p') return 'foszfát (P)';
-    if (n.label === '') return 'szénatom';
-    if (n.label === 'OH') return 'OH-vég';
-    if (n.label === 'O⁻') return 'oxigén (O⁻)';
-    return 'oxigén';
+    if (n.kind === 'base') return t('node_base', { base: n.base, bonus: BASES[n.base].bonus });
+    if (n.kind === 'p') return t('node_phosphate');
+    if (n.label === '') return t('node_carbon');
+    if (n.label === 'OH') return t('node_oh');
+    if (n.label === 'O⁻') return t('node_ominus');
+    return t('node_oxygen');
   }
 
   // Speed stacks as "own turns still boosted": on the player's own turn the current turn counts
@@ -590,43 +871,64 @@ aside {
   function bonusList(p) {
     var out = [];
     if (!p.alive) return out;
-    if (p.weapon) out.push({ type: 'weapon', short: '', text: 'fegyver', chip: 'fegyver', title: 'Fegyver: +1 lőtáv' });
-    if (p.burst > 0) out.push({ type: 'burst', short: String(p.burst), text: 'burst ×' + p.burst, chip: '×' + p.burst,
-      title: 'Burst: ' + p.burst + ' töltet — a következő ' + p.burst + ' lövés dupla sebzés' });
+    if (p.weapon) out.push({ type: 'weapon', short: '', text: t('bonus_weapon_chip'), chip: t('bonus_weapon_chip'), title: t('bonus_weapon_title') });
+    if (p.burst > 0) out.push({ type: 'burst', short: String(p.burst), text: 'burst \xd7' + p.burst, chip: t('bonus_burst_chip', { n: p.burst }),
+      title: t('bonus_burst_title', { n: p.burst }) });
     var sp = speedLeft(p);
     if (sp.length) {
       var minLeft = Math.min.apply(null, sp);
-      out.push({ type: 'speed', short: String(sp.length), text: 'gyorsítás ×' + sp.length + ' (' + minLeft + ' kör)',
-        chip: '×' + sp.length + ' (' + minLeft + ' kör)',
-        title: 'Gyorsítás: ' + sp.length + ' aktív, +' + sp.length + ' ingyen lépés körönként; a legkorábban lejáró még ' + minLeft + ' saját körig tart' });
+      out.push({ type: 'speed', short: String(sp.length), text: t('item_speed_name') + ' \xd7' + sp.length,
+        chip: t('bonus_speed_chip', { n: sp.length, min: minLeft }),
+        title: t('bonus_speed_title', { n: sp.length, min: minLeft }) });
     }
-    if (p.shield) out.push({ type: 'shield', short: '', text: 'pajzs', chip: 'pajzs', title: 'Pajzs: elnyeli a következő találatot; −1 akció/kör (min. 1)' });
+    if (p.shield) out.push({ type: 'shield', short: '', text: t('bonus_shield_chip'), chip: t('bonus_shield_chip'), title: t('bonus_shield_title') });
     return out;
   }
 
-  function translateLog(s) {
-    var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)( BURST)?( SHIELD)?/.exec(s);
-    if (m) {
-      var hit = m[4] !== undefined;
-      var shielded = m[6] !== undefined;
-      return {
-        text: pname(+m[1]) + ' → ' + pname(+m[2]) + ': lövés, dobás ' + m[3] + ' — ' +
-              (shielded ? 'TALÁLT, de a pajzs elnyelte (pajzs elveszett)' : hit ? 'TALÁLT (−' + m[4] + ')' : 'mellé') +
-              (m[5] ? ' [burst ×2]' : ''),
-        cls: hit && !shielded ? 'hit' : ''
-      };
+  // ---------------------------------------------------------------- event log (stored as data, rebuilt via tlog() on render)
+  function tlog(ev) {
+    switch (ev.type) {
+      case 'newgame': return t('log_newgame');
+      case 'roll': {
+        var rt;
+        if (!ev.hasShield) rt = t('log_roll_plain', { n: ev.roll });
+        else if (ev.shieldReduced) rt = t('log_roll_shield_reduced', { roll: ev.roll, n: ev.actions });
+        else rt = t('log_roll_shield_min', { roll: ev.roll, n: ev.actions });
+        return ev.pid === 0 ? t('log_turn_you', { rollTxt: rt }) : t('log_turn_bot', { name: pname(ev.pid), rollTxt: rt });
+      }
+      case 'shot': {
+        var who = pname(ev.from) + ' → ' + pname(ev.to);
+        var burst = ev.burst ? t('log_burst_suffix') : '';
+        var outcome = ev.shielded ? t('log_shot_shielded_outcome')
+          : ev.hit ? t('log_shot_hit_outcome', { dmg: ev.dmg, burst: burst })
+          : t('log_shot_miss_outcome');
+        return t('log_shot', { who: who, roll: ev.roll, outcome: outcome });
+      }
+      case 'move': return t('log_move', { name: pname(ev.pid), node: describeNode(ev.to), cost: ev.cost });
+      case 'pickup': return t('log_pickup', { name: pname(ev.pid), item: t('item_' + ev.item + '_name') });
+      case 'elim': return ev.pid === 0 ? t('log_elim_you') : t('log_elim_bot', { name: pname(ev.pid) });
+      case 'gameover': return ev.result === 'win' ? t('log_gameover_win') : t('log_gameover_lose');
+      default: return ev.text || String(ev.type);
     }
-    m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
-    if (m) return { text: pname(+m[1]) + ' → ' + describeNode(m[2]) + ' (' + m[3] + ' lépés)', cls: '' };
-    return { text: s, cls: 'sys' };
   }
 
-  function pushLog(text, cls) { ui.log.push({ text: text, cls: cls || '' }); }
+  function pushEvent(ev) { ui.log.push(ev); }
+
   function syncLog() {
     var lg = ui.state.log;
     while (ui.logSeen < lg.length) {
-      var t = translateLog(lg[ui.logSeen++]);
-      pushLog(t.text, t.cls);
+      var s = lg[ui.logSeen++];
+      var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)( BURST)?( SHIELD)?/.exec(s);
+      if (m) {
+        var hit = m[4] !== undefined;
+        var shielded = m[6] !== undefined;
+        pushEvent({ type: 'shot', from: +m[1], to: +m[2], roll: +m[3], hit: hit, shielded: shielded,
+          dmg: hit ? +m[4] : 0, burst: !!m[5], cls: hit && !shielded ? 'hit' : '' });
+        continue;
+      }
+      m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
+      if (m) { pushEvent({ type: 'move', pid: +m[1], to: m[2], cost: +m[3], cls: '' }); continue; }
+      pushEvent({ type: 'raw', text: s, cls: 'sys' });
     }
   }
 
@@ -783,10 +1085,10 @@ aside {
   function renderPanel() {
     var s = ui.state;
     var st;
-    if (s.over === 'win') st = 'Győzelem!';
-    else if (s.over === 'lose') st = 'Vereség.';
-    else if (s.turn === 0) st = ui.busy ? 'Te következel…' : 'Te következel — lépj vagy lőj.';
-    else st = pname(s.turn) + ' köre…';
+    if (s.over === 'win') st = t('ov_win_title');
+    else if (s.over === 'lose') st = t('ov_lose_title');
+    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : t('status_your_turn');
+    else st = pname(s.turn) + '…';
     $('status').textContent = st;
 
     $('actions-n').textContent = s.actions;
@@ -799,10 +1101,10 @@ aside {
     var free = s.freeMoves || 0;
     for (var f = 0; f < free; f++) {
       var fd = document.createElement('i');
-      fd.className = 'free'; fd.title = 'ingyen lépés';
+      fd.className = 'free'; fd.title = t('pip_free_title');
       pips.appendChild(fd);
     }
-    $('free').textContent = free > 0 ? '+' + free + ' ingyen lépés' : '';
+    $('free').textContent = free > 0 ? t('free_moves', { n: free }) : '';
     $('round-n').textContent = s.round;
 
     var ul = $('players'); ul.innerHTML = '';
@@ -811,12 +1113,12 @@ aside {
       if (p.alive && s.over === null && s.turn === p.id) li.className = 'active';
       if (!p.alive) li.className = 'dead';
       var chip = document.createElement('span');
-      chip.className = 'chip'; chip.style.background = figColor(p.id); chip.textContent = FIG_LABEL[p.id];
+      chip.className = 'chip'; chip.style.background = figColor(p.id); chip.textContent = p.id === 0 ? t('you') : String(p.id);
       var mid = document.createElement('div');
       var extras = [];
       var b = p.alive ? baseAt(s, p.id) : null;
-      if (b) extras.push(BASES[b].bonus + ': ' + BASES[b].eff);
-      if (!p.alive) extras.push('kiesett');
+      if (b) extras.push(t('tip_base', { bonus: BASES[b].bonus, eff: BASES[b].eff }));
+      if (!p.alive) extras.push(t('player_dead'));
       // chips (icon + short value; full text in the title) share the second line with the base effect
       var chips = bonusList(p).map(function (x) {
         return '<span class="bchip bchip-' + x.type + '" title="' + x.title + '">' + iconSvg(x.type) + x.chip + '</span>';
@@ -827,7 +1129,7 @@ aside {
       hp.className = 'hp';
       var h = Math.max(0, p.hp);
       hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, 4 - h)) + '</span>';
-      hp.title = h + ' élet';
+      hp.title = t('hp_title', { n: h });
       li.appendChild(chip); li.appendChild(mid); li.appendChild(hp);
       ul.appendChild(li);
     });
@@ -838,7 +1140,7 @@ aside {
     var log = $('log'); log.innerHTML = '';
     for (var j = ui.log.length - 1; j >= 0 && j >= ui.log.length - 200; j--) {
       var e = document.createElement('li');
-      e.textContent = ui.log[j].text;
+      e.textContent = tlog(ui.log[j]);
       if (ui.log[j].cls) e.className = ui.log[j].cls;
       log.appendChild(e);
     }
@@ -873,10 +1175,10 @@ aside {
       var spot = s.items[id];
       var type = itemAt(s, id);
       if (type !== null) {
-        lines.push('Tárgy — <b>' + ITEMS[type].title + ':</b> ' + ITEMS[type].desc);
-        if (s.turn === 0 && s.players[0].alive && !canTake(s, 0, type)) lines.push('<span class="warn">Nem veszed fel: ' + ITEMS[type].no + '</span>');
+        lines.push(t('tip_item', { title: ITEMS[type].title, desc: ITEMS[type].desc }));
+        if (s.turn === 0 && s.players[0].alive && !canTake(s, 0, type)) lines.push('<span class="warn">' + t('tip_item_no', { reason: ITEMS[type].no }) + '</span>');
       } else {
-        lines.push('Tárgyhely (' + ITEMS[spot.type].name + ') — újratermelődik ' + itemCountdown(s, id) + ' kör múlva');
+        lines.push(t('tip_item_slot', { name: ITEMS[spot.type].name, n: itemCountdown(s, id) }));
       }
     }
     return lines;
@@ -894,10 +1196,11 @@ aside {
         var pts = path.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         var freeUse = Math.min(r[id], s.freeMoves || 0);
-        lines.push('→ ' + r[id] + ' lépés' + (freeUse ? ' (' + freeUse + ' ingyen)' : '') + ', marad ' + (s.actions - (r[id] - freeUse)) + ' akció');
+        var freeStr = freeUse ? t('tip_move_free', { n: freeUse }) : '';
+        lines.push(t('tip_move', { cost: r[id], free: freeStr, left: s.actions - (r[id] - freeUse) }));
       } else if (id !== s.players[0].node) {
         var d = distances(s.map, s.players[0].node)[id];
-        lines.push('<span class="warn">' + (occupied(s, id) ? 'Foglalt mező' : 'Nem elérhető (' + d + ' lépés)') + '</span>');
+        lines.push('<span class="warn">' + (occupied(s, id) ? t('tip_occupied') : t('tip_unreachable', { n: d })) + '</span>');
       }
     }
     showTip(lines.join('<br>'), e);
@@ -914,24 +1217,24 @@ aside {
     var s = ui.state, p = s.players[pid];
     if (!p.alive) return;
     clear(L.path);
-    var lines = ['<b>' + pname(pid) + '</b> — ' + p.hp + ' élet'];
+    var lines = ['<b>' + pname(pid) + '</b> — ' + t('hp_title', { n: p.hp })];
     var bl = bonusList(p);
-    if (bl.length) lines.push('Bónusz: ' + bl.map(function (x) { return x.text; }).join(' · '));
+    if (bl.length) lines.push(t('tip_fig_bonus', { bonuses: bl.map(function (x) { return x.text; }).join(' \xb7 ') }));
     var b = baseAt(s, pid);
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
     if (pid !== 0 && humanCanAct()) {
       var d = distances(s.map, s.players[0].node)[p.node];
       var rg = range(s, 0);
-      lines.push('Távolság: ' + d + ' (lőtávod ' + rg + ')');
-      lines.push('Találati esély: <b>' + Math.round(hitChance(s, 0, pid) * 100) + '%</b>');
+      lines.push(t('tip_dist', { d: d, range: rg }));
+      lines.push(t('tip_hit_chance', { pct: Math.round(hitChance(s, 0, pid) * 100) }));
       if (canShoot(s, 0, pid)) {
-        lines.push('Kattints a lövéshez (2 akció)');
-        var a = figPos(s.players[0].node), t = figPos(p.node);
-        el('line', { x1: a.x, y1: a.y, x2: t.x, y2: t.y, 'class': 'aim' }, L.path);
+        lines.push(t('tip_shoot'));
+        var ap = figPos(s.players[0].node), tp = figPos(p.node);
+        el('line', { x1: ap.x, y1: ap.y, x2: tp.x, y2: tp.y, 'class': 'aim' }, L.path);
       } else if (s.actions < 2) {
-        lines.push('<span class="warn">Lövéshez 2 akció kell</span>');
+        lines.push('<span class="warn">' + t('tip_no_actions') + '</span>');
       } else {
-        lines.push('<span class="warn">Lőtávon kívül</span>');
+        lines.push('<span class="warn">' + t('tip_out_of_range') + '</span>');
       }
     }
     showTip(lines.join('<br>'), e);
@@ -969,7 +1272,7 @@ aside {
     if (!move(s, pid, to)) return false;
     syncLog();
     s.map.itemIds.forEach(function (nid) {
-      if (before[nid] !== null && itemAt(s, nid) === null) pushLog(pname(pid) + ': ' + ITEMS[before[nid]].name + ' felvéve', 'sys');
+      if (before[nid] !== null && itemAt(s, nid) === null) pushEvent({ type: 'pickup', pid: pid, item: before[nid], cls: 'sys' });
     });
     renderPanel();
     clearHover();
@@ -988,14 +1291,16 @@ aside {
     var res = shoot(s, sid, tid, ui.rng);
     if (!res) return null;
     syncLog();
-    showDie(res.roll, 'Lövés: <b>' + pname(sid) + ' → ' + pname(tid) + '</b><br>' +
-      (res.shielded ? 'Talált, de a <b>pajzs</b> elnyelte' : res.hit ? 'Talált, −' + res.damage + ' élet' : 'Mellé') +
-      (res.burst ? ' <b>(burst ×2)</b>' : ''));
+    var burstSfx = res.burst ? t('die_shot_burst') : '';
+    var shotOutcome = res.shielded ? t('die_shot_shielded') : res.hit ? t('die_shot_hit', { dmg: res.damage, burst: burstSfx }) : t('die_shot_miss');
+    showDie(res.roll, t('die_shot_cap', { from: pname(sid), to: pname(tid) }) + '<br>' + shotOutcome);
     renderPanel();
     clearHover();
     var line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(sid) }, L.fx);
+    var shotBurst = res.burst ? t('shot_burst') : '';
+    var shotLabel = res.shielded ? t('shot_shielded') : res.hit ? t('shot_hit', { dmg: res.damage, burst: shotBurst }) : t('shot_miss');
     var txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (res.shielded ? 'shield' : res.hit ? 'hit' : 'miss') }, L.fx,
-      res.roll + ' · ' + (res.shielded ? 'PAJZS' : res.hit ? 'TALÁLT −' + res.damage : 'MELLÉ') + (res.burst ? ' ×2' : ''));
+      res.roll + ' \xb7 ' + shotLabel);
     if (res.hit && !res.shielded) {
       var fg = ui.figEls[tid];
       fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');
@@ -1005,7 +1310,7 @@ aside {
     if (line.parentNode) line.parentNode.removeChild(line);
     if (txt.parentNode) txt.parentNode.removeChild(txt);
     ui.figEls[tid].classList.remove('flash');
-    if (!s.players[tid].alive) pushLog(tid === 0 ? 'Kiestél.' : pname(tid) + ' kiesett.', 'big');
+    if (!s.players[tid].alive) pushEvent({ type: 'elim', pid: tid, cls: 'big' });
     render();
     return res;
   }
@@ -1018,11 +1323,13 @@ aside {
     var n = rollActions(s, ui.rng);
     var roll = s.lastRoll;
     // Shield cost: rules.js already applied it; the UI only explains the difference.
-    var rollTxt = !s.players[pid].shield ? 'dobás ' + n
-      : n < roll ? 'dobás ' + roll + ', pajzs −1 → ' + n + ' akció'
-      : 'dobás ' + roll + ', pajzs (min. 1) → ' + n + ' akció';
-    pushLog((pid === 0 ? 'Te köröd' : pname(pid) + ' köre') + ': ' + rollTxt, 'sys');
-    showDie(roll, 'Kördobás: <b>' + pname(pid) + '</b><br>' + (s.players[pid].shield ? rollTxt : n + ' akció'));
+    var hasShield = !!s.players[pid].shield;
+    var shieldReduced = hasShield && n < roll;
+    var rollTxt = !hasShield ? t('log_roll_plain', { n: n })
+      : shieldReduced ? t('log_roll_shield_reduced', { roll: roll, n: n })
+      : t('log_roll_shield_min', { roll: roll, n: n });
+    pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, cls: 'sys' });
+    showDie(roll, t('die_roll_cap', { name: pname(pid) }) + '<br>' + (hasShield ? rollTxt : t('die_roll_actions', { n: n })));
     if (s.players[pid].isBot) {
       ui.busy = true;
       render();
@@ -1099,10 +1406,10 @@ aside {
   // ---------------------------------------------------------------- overlay
   function showOverlay() {
     var win = ui.state.over === 'win';
-    $('ov-title').textContent = win ? 'Győzelem!' : 'Vereség';
-    $('ov-text').textContent = win ? 'Minden bot kiesett — te maradtál talpon.' : 'Kiestél. Ezúttal a botok győztek.';
+    $('ov-title').textContent = win ? t('ov_win_title') : t('ov_lose_title');
+    $('ov-text').textContent = win ? t('ov_win_text') : t('ov_lose_text');
     $('overlay').classList.add('show');
-    pushLog(win ? 'A játék véget ért: győzelem.' : 'A játék véget ért: vereség.', 'big');
+    pushEvent({ type: 'gameover', result: ui.state.over, cls: 'big' });
     renderPanel();
   }
 
@@ -1116,7 +1423,7 @@ aside {
     ui.logSeen = 0;
     ui.log = [];
     ui.busy = true;
-    pushLog('Új játék. Te vagy a rózsaszín „Te” figura.', 'sys');
+    pushEvent({ type: 'newgame', cls: 'sys' });
     buildBoard();
     startTurn();
   }
@@ -1170,192 +1477,167 @@ aside {
   }
   function tArrow(g, x1, x2, y) { el('path', { d: 'M' + x1 + ' ' + y + 'H' + x2 + 'M' + (x2 - 10) + ' ' + (y - 9) + 'L' + x2 + ' ' + y + 'L' + (x2 - 10) + ' ' + (y + 9), 'class': 'tut-arrow' }, g); }
 
-  var TUT = [
-    {
-      title: 'A cél és a kör',
-      text: [
-        'Te (a rózsaszín <b>„Te”</b> figura) és <b>3 bot</b>, mindenki mindenki ellen. Az nyer, aki utolsóként áll.',
-        'A köröd elején dobsz egy kockával: <b>a dobás = ennyi akciód</b> van.',
-        '<b>Lépés:</b> 1 akció kötésenként. <b>Lövés:</b> 2 akció. Szabadon keverheted, pl. lép 1, lő, lép 2.',
-        'A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.'
-      ],
-      pic: function () {
-        var s = tSvg(470, 150);
-        tDie(s, 75, 68, 92, 5);
-        tText(s, 75, 133, 'dobás: 5', 'mid muted');
-        tArrow(s, 140, 188, 68);
-        tText(s, 330, 22, '5 akció', 'mid');
-        var groups = [[1, 'lép 1'], [2, 'lő 2'], [2, 'lép 2']];
-        var x = 222;
-        groups.forEach(function (gr) {
-          var x0 = x;
-          for (var k = 0; k < gr[0]; k++) { el('circle', { cx: x, cy: 68, r: 12, 'class': 'tut-apip' }, s); x += 32; }
-          tText(s, (x0 + x - 32) / 2, 106, gr[1], 'mid');
-          x += 30;
-        });
-        return s;
-      }
-    },
-    {
-      title: 'Lépés',
-      text: [
-        'Minden kötés <b>1 lépés</b>. Kattints egy kiemelt mezőre: a legrövidebb úton odamész.',
-        'Foglalt mezőn <b>átmehetsz</b>, de nem állhatsz meg rajta.',
-        'A két szál között csak a bázispárokon át lehet átjutni.'
-      ],
-      pic: function () {
-        var s = tSvg(580, 165);
-        var xs = [50, 130, 210, 290, 370, 450, 530], y = 72;
-        var lab = ['P', 'O', '', '', 'O', '', 'O'];
-        for (var i = 1; i < xs.length; i++) tBond(s, [xs[i - 1], y], [xs[i], y]);
-        [1, 3, 4].forEach(function (i) { el('circle', { cx: xs[i], cy: y, r: lab[i] ? 17 : 14, 'class': 'tut-reach' }, s); });
-        xs.forEach(function (x, i) { if (i === 0) drawP(s, x, y); else drawAtom(s, x, y, lab[i]); });
-        el('polyline', { points: xs.slice(0, 5).map(function (x) { return x + ',' + y; }).join(' '), 'class': 'hover-path' }, s);
-        tFig(s, 0, xs[0], y);
-        tFig(s, 1, xs[2], y);
-        tText(s, 14, 20, 'dobás: 4 → elérhető mezők kiemelve', '');
-        ['', '1', '', '3', '4', '5', '6'].forEach(function (t, i) { if (t) tText(s, xs[i], 122, t, 'mid ' + (i > 4 ? 'muted' : 'big')); });
-        tText(s, xs[2], 116, 'foglalt:', 'mid muted');
-        tText(s, xs[2], 134, 'csak át', 'mid muted');
-        tText(s, 490, 150, 'túl messze', 'mid muted');
-        return s;
-      }
-    },
-    {
-      title: 'Lövés',
-      text: [
-        '<b>2 akció.</b> Lőtáv: <b>3 kötés</b>, a kötések mentén mérve. Más figurák nem takarnak.',
-        'Talál, ha <b>dobás + támadó bónusz &gt; távolság + védő bónusz</b>. Lőtávon belül a <b>6-os mindig talál</b>.',
-        'Sebzés 1. Mindenki <b>4 élettel</b> indul, 0 életnél kiesik.'
-      ],
-      pic: function () {
-        var s = tSvg(560, 205);
-        var pts = [[60, 62], [100, 150], [240, 150], [280, 62]];
-        for (var i = 1; i < pts.length; i++) tBond(s, pts[i - 1], pts[i]);
-        drawAtom(s, pts[1][0], pts[1][1], 'O');
-        drawAtom(s, pts[2][0], pts[2][1], '');
-        for (var j = 1; j < pts.length; j++) {
-          var mx = (pts[j - 1][0] + pts[j][0]) / 2, my = (pts[j - 1][1] + pts[j][1]) / 2;
-          if (j === 2) my += 22; else mx += (j === 1 ? -22 : 22);
-          el('circle', { cx: mx, cy: my, r: 11, 'class': 'tut-num' }, s);
-          tText(s, mx, my + 0.5, String(j), 'mid');
+  var TUT;
+  function buildTUT() {
+    return [
+      {
+        title: t('tut0_title'),
+        text: t('tut0_text').split('|'),
+        pic: function () {
+          var lbl = t('tut0_lbl').split('|'); // 'dobás: 5|5 akció|lép 1|lő 2|lép 2'
+          var s = tSvg(470, 150);
+          tDie(s, 75, 68, 92, 5);
+          tText(s, 75, 133, lbl[0], 'mid muted');
+          tArrow(s, 140, 188, 68);
+          tText(s, 330, 22, lbl[1], 'mid');
+          var groups = [[1, lbl[2]], [2, lbl[3]], [2, lbl[4]]];
+          var x = 222;
+          groups.forEach(function (gr) {
+            var x0 = x;
+            for (var k = 0; k < gr[0]; k++) { el('circle', { cx: x, cy: 68, r: 12, 'class': 'tut-apip' }, s); x += 32; }
+            tText(s, (x0 + x - 32) / 2, 106, gr[1], 'mid');
+            x += 30;
+          });
+          return s;
         }
-        el('line', { x1: pts[0][0], y1: pts[0][1], x2: pts[3][0], y2: pts[3][1], 'class': 'aim' }, s);
-        tFig(s, 0, pts[0][0], pts[0][1]);
-        tFig(s, 2, pts[3][0], pts[3][1]);
-        tText(s, 170, 22, 'távolság: 3 kötés', 'mid');
-        for (var r = 1; r <= 6; r++) {
-          var col = (r - 1) % 3, row = r > 3 ? 1 : 0;
-          tDie(s, 400 + col * 56, 52 + row * 58, 44, r, r > 3 ? 'hit' : 'dim');
+      },
+      {
+        title: t('tut1_title'),
+        text: t('tut1_text').split('|'),
+        pic: function () {
+          var lbl = t('tut1_lbl').split('|'); // header|occupied:|pass only|too far
+          var s = tSvg(580, 165);
+          var xs = [50, 130, 210, 290, 370, 450, 530], y = 72;
+          var lab = ['P', 'O', '', '', 'O', '', 'O'];
+          for (var i = 1; i < xs.length; i++) tBond(s, [xs[i - 1], y], [xs[i], y]);
+          [1, 3, 4].forEach(function (i) { el('circle', { cx: xs[i], cy: y, r: lab[i] ? 17 : 14, 'class': 'tut-reach' }, s); });
+          xs.forEach(function (x, i) { if (i === 0) drawP(s, x, y); else drawAtom(s, x, y, lab[i]); });
+          el('polyline', { points: xs.slice(0, 5).map(function (x) { return x + ',' + y; }).join(' '), 'class': 'hover-path' }, s);
+          tFig(s, 0, xs[0], y);
+          tFig(s, 1, xs[2], y);
+          tText(s, 14, 20, lbl[0], '');
+          ['', '1', '', '3', '4', '5', '6'].forEach(function (tn, i) { if (tn) tText(s, xs[i], 122, tn, 'mid ' + (i > 4 ? 'muted' : 'big')); });
+          tText(s, xs[2], 116, lbl[1], 'mid muted');
+          tText(s, xs[2], 134, lbl[2], 'mid muted');
+          tText(s, 490, 150, lbl[3], 'mid muted');
+          return s;
         }
-        tText(s, 456, 162, '3 kötés → 4, 5, 6 talál', 'mid big hit');
-        tText(s, 456, 186, '(bónuszok nélkül, 50%)', 'mid muted');
-        return s;
-      }
-    },
-    {
-      title: 'Bázisok',
-      text: [
-        'A két szál között 4 bázispár van; minden bázis <b>egyetlen mező</b>, egy szoba.',
-        'A bónusz <b>csak addig él, amíg a bázison állsz</b>.',
-        'Átkelés a másik szálra: cukor → bázis → párja → cukor (3 lépés).'
-      ],
-      pic: function () {
-        var s = tSvg(580, 170);
-        var rooms = [['A', 70], ['T', 205], ['C', 375], ['G', 510]], y = 66;
-        [[0, 1, 2], [2, 3, 3]].forEach(function (pr) {
-          var a = rooms[pr[0]][1] + ROOM_W / 2, b = rooms[pr[1]][1] - ROOM_W / 2;
-          for (var k = 0; k < pr[2]; k++) {
-            var dy = (k - (pr[2] - 1) / 2) * 14;
-            el('line', { x1: a, y1: y + dy, x2: b, y2: y + dy, 'class': 'hbond' }, s);
+      },
+      {
+        title: t('tut2_title'),
+        text: t('tut2_text').split('|'),
+        pic: function () {
+          var lbl = t('tut2_lbl').split('|'); // dist label|hit label|no-bonus note
+          var s = tSvg(560, 205);
+          var pts = [[60, 62], [100, 150], [240, 150], [280, 62]];
+          for (var i = 1; i < pts.length; i++) tBond(s, pts[i - 1], pts[i]);
+          drawAtom(s, pts[1][0], pts[1][1], 'O');
+          drawAtom(s, pts[2][0], pts[2][1], '');
+          for (var j = 1; j < pts.length; j++) {
+            var mx = (pts[j - 1][0] + pts[j][0]) / 2, my = (pts[j - 1][1] + pts[j][1]) / 2;
+            if (j === 2) my += 22; else mx += (j === 1 ? -22 : 22);
+            el('circle', { cx: mx, cy: my, r: 11, 'class': 'tut-num' }, s);
+            tText(s, mx, my + 0.5, String(j), 'mid');
           }
-        });
-        var eff = { A: 'védő +1', T: 'támadó +1', C: 'lőtáv +1', G: 'sebzés +1' };
-        rooms.forEach(function (r) {
-          drawRoom(s, r[0], r[1], y);
-          tText(s, r[1], 146, eff[r[0]], 'mid big');
-        });
-        return s;
+          el('line', { x1: pts[0][0], y1: pts[0][1], x2: pts[3][0], y2: pts[3][1], 'class': 'aim' }, s);
+          tFig(s, 0, pts[0][0], pts[0][1]);
+          tFig(s, 2, pts[3][0], pts[3][1]);
+          tText(s, 170, 22, lbl[0], 'mid');
+          for (var r = 1; r <= 6; r++) {
+            var col = (r - 1) % 3, row = r > 3 ? 1 : 0;
+            tDie(s, 400 + col * 56, 52 + row * 58, 44, r, r > 3 ? 'hit' : 'dim');
+          }
+          tText(s, 456, 162, lbl[1], 'mid big hit');
+          tText(s, 456, 186, lbl[2], 'mid muted');
+          return s;
+        }
+      },
+      {
+        title: t('tut3_title'),
+        text: t('tut3_text').split('|'),
+        pic: function () {
+          var s = tSvg(580, 170);
+          var rooms = [['A', 70], ['T', 205], ['C', 375], ['G', 510]], y = 66;
+          [[0, 1, 2], [2, 3, 3]].forEach(function (pr) {
+            var a = rooms[pr[0]][1] + ROOM_W / 2, b = rooms[pr[1]][1] - ROOM_W / 2;
+            for (var k = 0; k < pr[2]; k++) {
+              var dy = (k - (pr[2] - 1) / 2) * 14;
+              el('line', { x1: a, y1: y + dy, x2: b, y2: y + dy, 'class': 'hbond' }, s);
+            }
+          });
+          rooms.forEach(function (r) {
+            drawRoom(s, r[0], r[1], y);
+            tText(s, r[1], 146, t('base_' + r[0] + '_eff_short'), 'mid big');
+          });
+          return s;
+        }
+      },
+      {
+        title: t('tut4_title'),
+        text: t('tut4_text').split('|'),
+        pic: function () {
+          var lbl = t('tut4_lbl').split('|'); // item label|heal name|taken|countdown|phosphate
+          var s = tSvg(560, 200);
+          var P = [320, 100], o1 = [250, 48], o2 = [250, 152], o5 = [400, 100], c5 = [470, 100];
+          tBond(s, P, o1); tBond(s, P, o2); tBond(s, P, o5); tBond(s, o5, c5);
+          el('line', { x1: c5[0], y1: c5[1], x2: c5[0] + 50, y2: c5[1], 'class': 'bond', 'stroke-dasharray': '3 6' }, s);
+          drawP(s, P[0], P[1]);
+          drawAtom(s, o1[0], o1[1], 'O');
+          drawAtom(s, o2[0], o2[1], 'O⁻');
+          drawAtom(s, o5[0], o5[1], 'O');
+          drawAtom(s, c5[0], c5[1], '');
+          drawItem(s, 'heal', o1[0], o1[1]);
+          drawCountdown(s, o2[0], o2[1], 3, 'burst');
+          tText(s, 216, 40, lbl[0], 'end');
+          tText(s, 216, 60, lbl[1], 'end muted');
+          tText(s, 216, 144, lbl[2], 'end');
+          tText(s, 216, 164, lbl[3], 'end muted');
+          tText(s, P[0], 150, lbl[4], 'mid muted');
+          return s;
+        }
+      },
+      {
+        title: t('tut5_title'),
+        text: t('tut5_text').split('|'),
+        pic: function () {
+          var types = ['heal', 'weapon', 'burst', 'speed', 'shield'];
+          var d = document.createElement('div');
+          d.className = 'tut-items';
+          types.forEach(function (type) {
+            var svg = el('svg', { viewBox: '-16 -16 32 32', 'aria-hidden': 'true', focusable: 'false' });
+            drawItem(svg, type, 0, 0);
+            var name = document.createElement('b'); name.textContent = ITEMS[type].title;
+            var desc = document.createElement('span'); desc.innerHTML = ITEMS[type].desc;
+            d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
+          });
+          return d;
+        }
+      },
+      {
+        title: t('tut6_title'),
+        text: t('tut6_text').split('|'),
+        pic: function () {
+          var lbl = t('tut6_lbl').split('|'); // burst label|speed label|bots|win
+          var s = tSvg(580, 160);
+          var f = tFig(s, 0, 150, 80, 1.6);
+          var bg = el('g', { 'class': 'badges' }, f);
+          drawBadge(bg, 'weapon', -22.5, -22.5);
+          drawBadge(bg, 'burst', 22.5, -22.5, '6');
+          drawBadge(bg, 'speed', 22.5, 22.5, '2');
+          drawBadge(bg, 'shield', -22.5, 22.5);
+          tText(s, 84, 44, t('item_weapon_name'), 'end');
+          tText(s, 234, 44, lbl[0], '');
+          tText(s, 234, 116, lbl[1], '');
+          tText(s, 84, 116, t('item_shield_name'), 'end');
+          [1, 2, 3].forEach(function (pid, i) { tFig(s, pid, 425 + i * 58, 70); });
+          tText(s, 483, 24, lbl[2], 'mid muted');
+          tText(s, 483, 124, lbl[3], 'mid big');
+          return s;
+        }
       }
-    },
-    {
-      title: 'Tárgyak az oxigéneken',
-      text: [
-        'Mindenki egy <b>foszfáton (P)</b> kezd. Minden foszfát két szélső oxigénjén tárgy vár.',
-        'Rálépsz, és felveszed, ingyen. Ha nem veheted fel (pl. teli élettel), ott marad.',
-        'A felvett tárgy <b>4 kör múlva</b> újra megjelenik; addig visszaszámláló mutatja, hány kör van hátra.'
-      ],
-      pic: function () {
-        var s = tSvg(560, 200);
-        var P = [320, 100], o1 = [250, 48], o2 = [250, 152], o5 = [400, 100], c5 = [470, 100];
-        tBond(s, P, o1); tBond(s, P, o2); tBond(s, P, o5); tBond(s, o5, c5);
-        el('line', { x1: c5[0], y1: c5[1], x2: c5[0] + 50, y2: c5[1], 'class': 'bond', 'stroke-dasharray': '3 6' }, s);
-        drawP(s, P[0], P[1]);
-        drawAtom(s, o1[0], o1[1], 'O');
-        drawAtom(s, o2[0], o2[1], 'O⁻');
-        drawAtom(s, o5[0], o5[1], 'O');
-        drawAtom(s, c5[0], c5[1], '');
-        drawItem(s, 'heal', o1[0], o1[1]);
-        drawCountdown(s, o2[0], o2[1], 3, 'burst');
-        tText(s, 216, 40, 'tárgy: lépj rá!', 'end');
-        tText(s, 216, 60, '(+1 élet)', 'end muted');
-        tText(s, 216, 144, 'felvették:', 'end');
-        tText(s, 216, 164, 'még 3 kör', 'end muted');
-        tText(s, P[0], 150, 'foszfát', 'mid muted');
-        return s;
-      }
-    },
-    {
-      title: 'Tárgytípusok',
-      text: [
-        'Felvétel rálépéssel, akció nélkül. A bónuszaidat a figurádon és oldalt a panelen is látod.'
-      ],
-      pic: function () {
-        var rows = [
-          ['heal', '+1 élet', '+1 élet, legfeljebb 4-ig.'],
-          ['weapon', 'Fegyver', '+1 lőtáv. Egyszerre egy lehet nálad.'],
-          ['burst', 'Burst', '+3 töltet (legfeljebb 9). Minden lövés elhasznál egyet; amíg van, <b>dupla sebzés</b>.'],
-          ['speed', 'Gyorsítás', '+1 ingyen lépés körönként, 5 saját körön át. Halmozható; csak lépésre.'],
-          ['shield', 'Pajzs', 'Elnyeli a következő találatot, aztán eltörik. Amíg nálad van: <b>−1 akció</b> dobásonként (min. 1).']
-        ];
-        var d = document.createElement('div');
-        d.className = 'tut-items';
-        rows.forEach(function (r) {
-          var svg = el('svg', { viewBox: '-16 -16 32 32', 'aria-hidden': 'true', focusable: 'false' });
-          drawItem(svg, r[0], 0, 0);
-          var name = document.createElement('b'); name.textContent = r[1];
-          var desc = document.createElement('span'); desc.innerHTML = r[2];
-          d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
-        });
-        return d;
-      }
-    },
-    {
-      title: 'Jelvények, botok, győzelem',
-      text: [
-        'A bónuszok jelvényként látszanak a figurán: fegyver, burst-töltet, gyorsítás (hány aktív), pajzs.',
-        'A botok, ha tudnak, a <b>legjobb esélyű célra</b> lőnek; ha nem, lőállásba vagy a legközelebbi ellenfél felé lépnek, útba ejtve bázist vagy tárgyat.',
-        'Ha mindhárom bot kiesik, <b>nyertél</b>. Ha te esel ki, vége a játéknak.'
-      ],
-      pic: function () {
-        var s = tSvg(580, 160);
-        var f = tFig(s, 0, 150, 80, 1.6);
-        var bg = el('g', { 'class': 'badges' }, f);
-        drawBadge(bg, 'weapon', -22.5, -22.5);
-        drawBadge(bg, 'burst', 22.5, -22.5, '6');
-        drawBadge(bg, 'speed', 22.5, 22.5, '2');
-        drawBadge(bg, 'shield', -22.5, 22.5);
-        tText(s, 84, 44, 'fegyver', 'end');
-        tText(s, 234, 44, 'burst: 6 töltet', '');
-        tText(s, 234, 116, 'gyorsítás: 2 aktív', '');
-        tText(s, 84, 116, 'pajzs', 'end');
-        [1, 2, 3].forEach(function (pid, i) { tFig(s, pid, 425 + i * 58, 70); });
-        tText(s, 483, 24, '3 bot', 'mid muted');
-        tText(s, 483, 124, 'utolsó álló nyer', 'mid big');
-        return s;
-      }
-    }
-  ];
+    ];
+  }
+  TUT = buildTUT();
 
   function tutRender() {
     var sl = TUT[tut.i];
@@ -1369,7 +1651,8 @@ aside {
     var last = tut.i === TUT.length - 1;
     if (tut.i === 0 && document.activeElement === prev) next.focus();
     prev.disabled = tut.i === 0;
-    next.textContent = last ? 'Kezdjük!' : 'Következő →';
+    prev.textContent = t('tut_prev');
+    next.textContent = last ? t('tut_finish') : t('tut_next');
     Array.prototype.forEach.call($('tut-dots').children, function (b, k) {
       if (k === tut.i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
     });
@@ -1391,29 +1674,37 @@ aside {
     clearHover();
     tut.i = i || 0;
     tutRender();
-    var t = $('tut');
-    t.classList.add('show');
-    t.setAttribute('aria-hidden', 'false');
+    var tutEl = $('tut');
+    tutEl.classList.add('show');
+    tutEl.setAttribute('aria-hidden', 'false');
     setInert(true);
     $('tut-next').focus();
   }
   function tutClose() {
     if (!tut.open) return;
     tut.open = false;
-    var t = $('tut');
-    t.classList.remove('show');
-    t.setAttribute('aria-hidden', 'true');
+    var tutEl = $('tut');
+    tutEl.classList.remove('show');
+    tutEl.setAttribute('aria-hidden', 'true');
     setInert(false);
     $('btn-rules').focus();
   }
-  TUT.forEach(function (sl, k) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('aria-label', (k + 1) + '. dia: ' + sl.title);
-    b.title = sl.title;
-    b.addEventListener('click', function () { tutGo(k); });
-    $('tut-dots').appendChild(b);
-  });
+  function rebuildTutDots() {
+    var dots = $('tut-dots');
+    while (dots.firstChild) dots.removeChild(dots.firstChild);
+    TUT.forEach(function (sl, k) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-label', t('tut_dot_aria', { n: k + 1, title: sl.title }));
+      b.title = sl.title;
+      b.addEventListener('click', function () { tutGo(k); });
+      dots.appendChild(b);
+    });
+    Array.prototype.forEach.call($('tut-dots').children, function (b, k) {
+      if (k === tut.i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    });
+  }
+  rebuildTutDots();
   $('tut-prev').addEventListener('click', function () { tutGo(tut.i - 1); });
   $('tut-next').addEventListener('click', function () { if (tut.i === TUT.length - 1) tutClose(); else tutGo(tut.i + 1); });
   $('tut-close').addEventListener('click', tutClose);
@@ -1432,6 +1723,52 @@ aside {
       f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
     }
   });
+
+  // ---------------------------------------------------------------- language switch
+  function applyStaticText() {
+    document.title = t('page_title');
+    var h1 = $('page-h1'); if (h1) h1.firstChild.nodeValue = t('page_title');
+    var sub = $('page-subtitle'); if (sub) sub.textContent = t('header_subtitle');
+    var br = $('btn-rules'); if (br) br.textContent = t('btn_rules');
+    var la = $('lbl-actions'); if (la) la.textContent = t('lbl_actions');
+    var lr = $('lbl-round'); if (lr) lr.textContent = t('lbl_round');
+    var ll = $('lbl-log'); if (ll) ll.textContent = t('lbl_log');
+    var be = $('btn-end'); if (be) be.textContent = t('btn_end_turn');
+    var bn = $('btn-new'); if (bn) bn.textContent = t('btn_new_game');
+    // theme button aria-labels
+    Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
+      var c = b.getAttribute('data-theme-choice');
+      b.textContent = t('theme_' + c);
+    });
+    // tut-close button
+    var tc = $('tut-close'); if (tc) { tc.setAttribute('aria-label', t('tut_close_label')); tc.setAttribute('title', t('tut_close_title')); }
+    // lang buttons
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-lang') === lang ? 'true' : 'false');
+    });
+    // board aria-label
+    var board = document.getElementById('board'); if (board) board.setAttribute('aria-label', t('board_aria'));
+  }
+
+  function switchLang(l) {
+    if (l === lang) return;
+    lang = l;
+    try { localStorage.setItem(LANG_KEY, l); } catch (e) {}
+    rebuildDicts();
+    TUT = buildTUT();
+    rebuildTutDots();
+    applyStaticText();
+    if (ui.state) {
+      buildBoard();
+      render();
+    }
+    if (tut.open) tutRender();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (b) {
+    b.addEventListener('click', function () { switchLang(b.getAttribute('data-lang')); });
+  });
+  applyStaticText();
 
   // ---------------------------------------------------------------- wiring
   $('btn-end').addEventListener('click', function () {
