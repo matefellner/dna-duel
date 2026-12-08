@@ -383,11 +383,11 @@ function baseAt(state, pid) {
 }
 
 // range(state, pid) -> number
-// Base range 3 + 1 if on C base + 1 if holding weapon.
+// Base range 3 + 1 if on T base (Távcső) + 1 if holding weapon.
 function range(state, pid) {
   var base = baseAt(state, pid);
   var player = state.players[pid];
-  return 3 + (base === 'C' ? 1 : 0) + (player.weapon ? 1 : 0);
+  return 3 + (base === 'T' ? 1 : 0) + (player.weapon ? 1 : 0);
 }
 
 // hitChanceFrom(state, sid, fromNode, tid) -> number (0..1)
@@ -400,11 +400,11 @@ function hitChanceFrom(state, sid, fromNode, tid) {
   var target  = state.players[tid];
   if (!shooter.alive || !target.alive) return 0;
   var fromNodeObj = state.map.nodes[fromNode];
-  var isC  = fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C';
-  var rng  = 3 + (isC ? 1 : 0) + (shooter.weapon ? 1 : 0);
+  var isT  = fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'T';
+  var rng  = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0);
   var dist = distances(state.map, fromNode)[target.node];
   if (dist === undefined || dist > rng) return 0;
-  var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'T') ? 1 : 0;
+  var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C') ? 1 : 0;
   var def = baseAt(state, tid) === 'A' ? 1 : 0;
   var hits = 0;
   for (var r = 1; r <= 6; r++) {
@@ -447,7 +447,7 @@ function shoot(state, sid, tid, rng) {
   var shooter = state.players[sid];
   var target  = state.players[tid];
   var roll    = Math.floor(rng() * 6) + 1;
-  var atk  = baseAt(state, sid) === 'T' ? 1 : 0;
+  var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
   var def  = baseAt(state, tid) === 'A' ? 1 : 0;
   var dist = distances(state.map, shooter.node)[target.node];
   var hit  = (roll === 6 || roll + atk > dist + def);

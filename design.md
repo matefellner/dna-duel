@@ -80,16 +80,16 @@ A képet követi: színes bázisok (A zöld, T lila, G kék, C piros), narancs c
 
 ### Lövés
 - Távolság = legrövidebb út kötésekben (gráftávolság). Más figurák nem takarnak.
-- Alap lőtáv: 3. Növeli: Céltávcső bázis +1, fegyver +1.
-- Találat: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
+- Alap lőtáv: 3. Növeli: Távcső bázis +1, fegyver +1.
+- Célzás: k6 dobás + támadó bónusz **>** távolság + védő bónusz. A 6-os mindig talál, ha lőtávon belül van a cél. *(a 6-os szabály az én döntésem: lőtávon belül ne legyen lehetetlen lövés)*
 - Sebzés: 1 (Golyó bázisról 2; burst alatt duplázva). Kezdő élet: 4. 0 életnél kiesik.
 
 ### Bázisbónuszok (csak amíg a figura a bázison áll)
 | Bázis | Név | Hatás |
 |-|-|-|
 | A (adenin) | Álca | a védő bónusza +1 (nehezebb eltalálni) |
-| T (timin) | Találat | a támadó bónusza +1 |
-| C (citozin) | Céltávcső | lőtáv +1 |
+| T (timin) | Távcső | lőtáv +1 |
+| C (citozin) | Célzás | a támadó bónusza +1 |
 | G (guanin) | Golyó | sebzés +1 |
 
 ### Tárgyak a foszfátok oxigénjein *(v2)*

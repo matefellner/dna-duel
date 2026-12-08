@@ -428,12 +428,14 @@ test('hit chance: dist 3 target on A', () => {
 });
 
 test('hit chance: shooter on T dist 3', () => {
+  // v4: T = Távcső (range+1, not atk). range=4, atk=0, dist=3 -> roll>3 -> 3/6.
+  // Before v4: T = Találat (atk+1). range=3, atk=1, dist=3 -> roll+1>3 -> 4/6.
   const G2 = load();
   const s = G2.newGame('ACTG', G2.makeRng(1));
   s.players[0].node = 'L2.B'; // base 'T'
   s.players[0].weapon = false;
   s.players[1].node = 'R1.O4';
-  assert.strictEqual(G2.hitChance(s, 0, 1), 4/6);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 3/6);
 });
 
 test('hit chance: dist 4 out of range', () => {
@@ -446,12 +448,14 @@ test('hit chance: dist 4 out of range', () => {
 });
 
 test('hit chance: shooter on C dist 4', () => {
+  // v4: C = Célzás (atk+1, not range). range=3, dist=4 -> out of range -> 0.
+  // Before v4: C = Céltávcső (range+1). range=4, atk=0, dist=4 -> roll>4 -> 2/6.
   const G2 = load();
   const s = G2.newGame('ACTG', G2.makeRng(1));
   s.players[0].node = 'L1.B'; // base 'C'
   s.players[0].weapon = false;
   s.players[1].node = 'L1.O3';
-  assert.strictEqual(G2.hitChance(s, 0, 1), 2/6);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
 });
 
 test('hit chance: shooter C+weapon target A dist 5', () => {
@@ -482,7 +486,97 @@ test('hit chance: shooter C+weapon target A dist 5', () => {
     ],
     items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
   };
-  assert.strictEqual(G2.hitChance(s, 0, 1), 1/6);
+  // v4: C = Célzás (atk+1, not range). range = 3+0+1(weapon)=4; dist=5 -> out of range -> 0.
+  // Before v4: C = Céltávcső (range+1). range=3+1+1=5; atk=0; dist=5; def=1(A) -> roll>6 impossible, roll=6 -> 1/6.
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
+});
+
+// --- Task 4 (v4): T = Távcső (range+1), C = Célzás (atk+1) ---
+
+test('telescope range: T=4 no-weapon, T+weapon=5, C=3', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[0].weapon = false;
+  s.players[0].node = 'L2.B'; // base 'T'
+  assert.strictEqual(G2.range(s, 0), 4, 'T base, no weapon: range 4');
+  s.players[0].weapon = true;
+  assert.strictEqual(G2.range(s, 0), 5, 'T base + weapon: range 5');
+  s.players[0].weapon = false;
+  s.players[0].node = 'L1.B'; // base 'C'
+  assert.strictEqual(G2.range(s, 0), 3, 'C base: no range bonus, range 3');
+});
+
+test('crosshair attack: C=atk+1 in hitChanceFrom, T=no atk', () => {
+  const G2 = load();
+  // Map: C_node --m1--m2-- t_node (C_node to t_node: dist=3)
+  //      T_node -- t_node        (T_node to t_node: dist=1)
+  const customMap = {
+    nodes: {
+      'C_node': {id:'C_node', kind:'base', label:'C', x:0, y:0, base:'C'},
+      'm1':     {id:'m1',     kind:'atom', label:'', x:0, y:0},
+      'm2':     {id:'m2',     kind:'atom', label:'', x:0, y:0},
+      't_node': {id:'t_node', kind:'atom', label:'', x:0, y:0},
+      'T_node': {id:'T_node', kind:'base', label:'T', x:0, y:0, base:'T'},
+      'other':  {id:'other',  kind:'atom', label:'', x:0, y:0},
+    },
+    adj: {
+      'C_node': ['m1'], 'm1': ['C_node','m2'], 'm2': ['m1','t_node'],
+      't_node': ['m2','T_node'], 'T_node': ['t_node'], 'other': [],
+    },
+    starts: [], baseIds: ['C_node','T_node'], pIds: []
+  };
+  const baseState = {
+    map: customMap,
+    players: [
+      {id:0, name:'Player', isBot:false, node:'C_node', hp:4, weapon:false, burst:0, alive:true},
+      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:4, weapon:false, burst:0, alive:true},
+      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+    ],
+    items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
+  };
+  // Shooter on C (atk+1), target at dist=3, no def: range=3, atk=1
+  // hit when roll+1>3 -> roll>2 -> rolls 3,4,5,6 = 4/6
+  assert.strictEqual(G2.hitChanceFrom(baseState, 0, 'C_node', 1), 4/6, 'C atk+1 dist=3: 4/6');
+
+  // Shooter on T (range+1, no atk), target at dist=1: range=4, atk=0
+  // hit when roll+0>1 -> roll>1 -> rolls 2,3,4,5,6 = 5/6
+  assert.strictEqual(G2.hitChanceFrom(baseState, 0, 'T_node', 1), 5/6, 'T range+1, no atk: dist=1 -> 5/6');
+});
+
+test('crosshair attack: C=atk+1 in shoot', () => {
+  const G2 = load();
+  // Custom map: C_node --m1--m2-- t_node (dist=3), no def bonus
+  const customMap = {
+    nodes: {
+      'C_node': {id:'C_node', kind:'base', label:'C', x:0, y:0, base:'C'},
+      'm1':     {id:'m1',     kind:'atom', label:'', x:0, y:0},
+      'm2':     {id:'m2',     kind:'atom', label:'', x:0, y:0},
+      't_node': {id:'t_node', kind:'atom', label:'', x:0, y:0},
+      'other':  {id:'other',  kind:'atom', label:'', x:0, y:0},
+    },
+    adj: {
+      'C_node': ['m1'], 'm1': ['C_node','m2'], 'm2': ['m1','t_node'], 't_node': ['m2'],
+      'other': [],
+    },
+    starts: [], baseIds: ['C_node'], pIds: []
+  };
+  const s = {
+    map: customMap,
+    players: [
+      {id:0, name:'Player', isBot:false, node:'C_node', hp:4, weapon:false, burst:0, alive:true},
+      {id:1, name:'Bot 1',  isBot:true,  node:'t_node', hp:4, weapon:false, burst:0, alive:true},
+      {id:2, name:'Bot 2',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+      {id:3, name:'Bot 3',  isBot:true,  node:'other',  hp:4, weapon:false, burst:0, alive:true},
+    ],
+    items: {}, round: 1, freeMoves: 0, turn: 0, actions: 2, log: [], over: null
+  };
+  // dist C_node->t_node = 3; range = 3 (C=atk not range); atk=1
+  // roll=3 (rng()=2/6): 3+1=4 > 3+0 -> hit
+  const result = G2.shoot(s, 0, 1, () => 2/6); // floor(2/6*6)+1 = floor(2)+1 = 3
+  assert.ok(result !== null, 'shot accepted (in range with C atk+1)');
+  assert.strictEqual(result.roll, 3, 'roll=3');
+  assert.strictEqual(result.hit, true, 'hit: 3+atk(1)=4 > dist(3)+def(0)');
 });
 
 test('shoot rejects', () => {
@@ -571,7 +665,7 @@ test('burst miss', () => {
   const G2 = load();
   const s = G2.newGame('ACTG', G2.makeRng(1));
   // L0.C1 -> L0.B (base A, def+1), dist=1
-  // roll=1, atk=0 (C1 not T), def=1 -> 1>2? No; 1===6? No -> miss
+  // roll=1, atk=0 (C1 is not a C base), def=1 -> 1>2? No; 1===6? No -> miss
   s.players[0].node = 'L0.C1';
   s.players[0].burst = 1;
   s.players[0].weapon = false;
