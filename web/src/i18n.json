@@ -210,7 +210,11 @@
     "demo_caption": "Négy bot játszik — lépj be, és szállj be te is.",
     "active_heading": "Folyamatban lévő meccsek",
     "active_players": "{humans} ember + {bots} bot",
-    "active_round": "{n}. kör"
+    "active_round": "{n}. kör",
+    "shot_hit": "TALÁLT −{dmg}{burst}",
+    "shot_shielded": "PAJZS",
+    "shot_miss": "MELLÉ",
+    "shot_burst": " ×2"
   },
   "en": {
     "you": "You",
@@ -423,6 +427,10 @@
     "demo_caption": "Four bots are playing — join in.",
     "active_heading": "Games in progress",
     "active_players": "{humans} human + {bots} bot",
-    "active_round": "Round {n}"
+    "active_round": "Round {n}",
+    "shot_hit": "HIT −{dmg}{burst}",
+    "shot_shielded": "SHIELD",
+    "shot_miss": "MISS",
+    "shot_burst": " ×2"
   }
 }

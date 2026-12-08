@@ -56,7 +56,7 @@ export function startDemo(board, { onPlayers } = {}) {
     const state = G.newGame(SEQ, rng, seatDefs);
 
     board.render(state, -1);
-    if (onPlayers) onPlayers(state.players.slice());
+    if (onPlayers) onPlayers(state.players.slice(), state);
     if (cancelled) return;
 
     // Turn loop

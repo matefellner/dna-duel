@@ -12,29 +12,45 @@ export default function Demo() {
   const [, , t] = useLang();
   const svgRef = useRef(null);
   const [players, setPlayers] = useState(null);
+  // Mutable opts so the board can re-read t after a language switch.
+  const optsRef = useRef(null);
+  // Last rendered state so we can re-render on language switch.
+  const lastStateRef = useRef(null);
+  const boardRef = useRef(null);
 
+  // Mount the board and start the demo once.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
 
-    const board = createBoard(svg, {
-      seq: 'ACTG',
-      t,
-      canAct: () => false,
-      onNode: () => {},
-      onFig: () => {}
-    });
+    const opts = { seq: 'ACTG', t, canAct: () => false, onNode: () => {}, onFig: () => {} };
+    optsRef.current = opts;
+
+    const board = createBoard(svg, opts);
+    boardRef.current = board;
 
     const cleanup = startDemo(board, {
-      onPlayers: ps => setPlayers(ps.map(p => ({ id: p.id, profile: p.profile })))
+      onPlayers: (ps, state) => {
+        lastStateRef.current = state;
+        setPlayers(ps.map(p => ({ id: p.id, profile: p.profile })));
+      }
     });
 
     return () => {
       cleanup();
       board.destroy();
+      boardRef.current = null;
+      optsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // board is mounted once; caption re-renders via lang state without remounting
+  }, []);
+
+  // Re-render the board when language changes (without restarting the demo).
+  useEffect(() => {
+    if (!optsRef.current || !boardRef.current) return;
+    optsRef.current.t = t;
+    if (lastStateRef.current) boardRef.current.render(lastStateRef.current, -1);
+  }, [t]);
 
   return (
     <div className="demo-wrap">

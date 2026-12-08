@@ -211,7 +211,8 @@ export const BADGE_POS = {   // offsets from the figure centre (body radius 24)
 // ---------------------------------------------------------------- board
 export function createBoard(svg, opts) {
   const map = G.buildMap(opts.seq);
-  const tr = opts.t || (k => k);   // translation function
+  // Read opts.t lazily so callers can update opts.t and call render() to re-translate.
+  function tr(key, params) { return (opts.t || (k => k))(key, params); }
   const nodes = map.nodes;
   let S = null;            // board's own copy of the displayed state (with map); play() moves figures in it
   let me = -1;
@@ -533,7 +534,7 @@ export function createBoard(svg, opts) {
     const a = figPos(S.players[ev.pid].node), b = figPos(S.players[ev.target].node);
     const line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(ev.pid) }, L.fx);
     const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : ev.hit ? 'hit' : 'miss') }, L.fx,
-      ev.roll + ' · ' + (ev.shielded ? 'PAJZS' : ev.hit ? 'TALÁLT −' + ev.damage : 'MELLÉ') + (ev.burst ? ' ×2' : ''));
+      ev.roll + ' · ' + (ev.shielded ? tr('shot_shielded') : ev.hit ? tr('shot_hit', { dmg: ev.damage, burst: ev.burst ? tr('shot_burst') : '' }) : tr('shot_miss')));
     const fg = figEls[ev.target];
     if (ev.hit && !ev.shielded) {
       fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');

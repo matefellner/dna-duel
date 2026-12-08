@@ -970,42 +970,48 @@ test('lobby lists active games', (t) => {
 
   // observer outside any room
   const obs = stranger(hub);
-  const lobbyInit = lastOf(obs.msgs, 'lobby');
-  assert.ok(Array.isArray(lobbyInit.active), 'lobby has active field');
-  assert.equal(lobbyInit.active.length, 0, 'no active games initially');
+  assert.ok(Array.isArray(lastOf(obs.msgs, 'lobby').active), 'lobby has active field');
+  assert.equal(lastOf(obs.msgs, 'lobby').active.length, 0, 'no active games initially');
 
-  // create and start a public game (1 human + 3 bots)
-  const a = mkSend();
-  const ac = hub.open(a.fn);
+  // create a public room with 2 humans (Alice hosts, Bob joins)
+  const a = mkSend(), ac = hub.open(a.fn);
   hub.message(ac, { t: 'hello', token: 'ta', name: 'Alice' });
   hub.message(ac, { t: 'create', public: true });
   const pubCode = lastOf(a.msgs, 'room').code;
+
+  const p2 = mkSend(), p2c = hub.open(p2.fn);
+  hub.message(p2c, { t: 'hello', token: 'tb2', name: 'Bob' });
+  hub.message(p2c, { t: 'join', code: pubCode });
 
   // waiting: not in active
   assert.equal(lastOf(obs.msgs, 'lobby').active.length, 0, 'waiting not in active');
 
   hub.message(ac, { t: 'start' });
 
-  // playing: in active
+  // playing: in active with correct fields
   const afterStart = lastOf(obs.msgs, 'lobby');
   assert.equal(afterStart.active.length, 1, 'public playing room in active');
   const entry = afterStart.active[0];
   assert.equal(entry.code, pubCode, 'code matches');
-  assert.equal(entry.humans, 1, 'humans count');
-  assert.equal(entry.bots, 3, 'bots count');
+  assert.equal(entry.humans, 2, 'humans count (both connected)');
+  assert.equal(entry.bots, 2, 'bots count');
   assert.equal(typeof entry.round, 'number', 'round is a number');
 
   // private game: not in active
-  const b = mkSend();
-  const bc = hub.open(b.fn);
-  hub.message(bc, { t: 'hello', token: 'tb', name: 'Bob' });
-  hub.message(bc, { t: 'create', public: false });
-  hub.message(bc, { t: 'start' });
-  const afterPrivate = lastOf(obs.msgs, 'lobby');
-  assert.equal(afterPrivate.active.filter(r => r.code !== pubCode).length, 0, 'private not in active');
+  const priv = mkSend(), pc = hub.open(priv.fn);
+  hub.message(pc, { t: 'hello', token: 'tp', name: 'Carol' });
+  hub.message(pc, { t: 'create', public: false });
+  hub.message(pc, { t: 'start' });
+  assert.equal(lastOf(obs.msgs, 'lobby').active.filter(r => r.code !== pubCode).length, 0, 'private not in active');
 
-  // game over: removed from active
-  const over = playOut(t, a.msgs);
+  // human disconnect: humans count drops in active entry
+  hub.close(ac);
+  const afterDisconnect = lastOf(obs.msgs, 'lobby');
+  assert.equal(afterDisconnect.active.length, 1, 'room still active after Alice disconnect');
+  assert.equal(afterDisconnect.active[0].humans, 1, 'humans drops to 1 after disconnect');
+
+  // game over: removed from active (use Bob's connection which stays open)
+  const over = playOut(t, p2.msgs);
   assert.ok(over, 'game ended');
   const afterOver = lastOf(obs.msgs, 'lobby');
   assert.equal(afterOver.active.some(r => r.code === pubCode), false, 'ended not in active');
