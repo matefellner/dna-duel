@@ -25,9 +25,51 @@ A játékban is megnézheted: **Szabályok** gomb a fejlécben (első megnyitás
   - **pajzs**: elnyeli a következő találatot, aztán eltörik; amíg nálad van, 1-gyel kevesebb akciót kapsz (legalább 1). Egyszerre egy.
 - A bónuszok (fegyver, burst-töltet, gyorsítás, pajzs) jelvényként látszanak a figurákon és oldalt a panelen.
 
+## Többjátékos
+
+Körökre osztott többjátékos mód (legfeljebb 4 fő), szobákban. Az egyjátékos oldal változatlan marad GitHubon és a `/solo/` útvonalon.
+
+### Hogyan működik
+
+- Szobát kóddal vagy linkkel lehet csatlakozni; a nyilvános szobák a főoldalon láthatók.
+- Ha valamelyik ülőhely üres, bot tölti ki.
+- Körönként 60 másodperc van; ha lejár, a kör automatikusan lezárul.
+- Ha lecsatlakozol, egy bot veszi át a helyedet; ha visszatérsz, folytathatod ott, ahol abbahagytad.
+
+### Helyi fejlesztés
+
+```bash
+npm install
+
+# Vite fejlesztői szerver (5173) + Node szerver (8790):
+npm run dev
+
+# Vagy gyártási build + indítás:
+npm run build && npm start  # → http://localhost:8790
+```
+
+### Tesztek
+
+```bash
+npm test
+```
+
+### Deploy (fly.io)
+
+```bash
+# Első alkalommal (egyszer kell):
+fly launch --no-deploy
+
+# Minden deploy:
+fly deploy --ha=false   # egy gép kötelező; a szobák memóriában élnek
+```
+
 ## Fejlesztés
 
 - `rules.js`: a pálya, a szabályok és a botok, DOM nélkül.
-- `index.html`: a felület.
-- `design.md`: a terv.
-- Tesztek: `node --test test.js`
+- `index.html`: az egyjátékos felület.
+- `server/`: Node WebSocket-szerver (szobák, hub).
+- `web/`: React kliens (többjátékos felület).
+- `design.md`: az egyjátékos terv.
+- `design-multiplayer.md`: a többjátékos terv.
+- Tesztek: `npm test`
