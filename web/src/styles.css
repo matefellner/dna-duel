@@ -189,7 +189,7 @@ main.room-waiting {
 .waiting-hint { margin: 0; font-size: 14px; }
 
 /* ---- Misc room states ---- */
-main.room-loading, main.room-notice, main.room-name-prompt, main.room-game {
+main.room-loading, main.room-notice, main.room-name-prompt {
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 20px 18px;
 }
@@ -198,4 +198,3 @@ main.room-loading, main.room-notice, main.room-name-prompt, main.room-game {
 .room-name-prompt form { display: flex; flex-direction: column; gap: 10px; }
 .room-name-prompt label { font-weight: 600; font-size: 14px; }
 .notice-msg { font-size: 16px; font-weight: 600; }
-.game-stub { text-align: center; font-size: 16px; color: var(--muted); }

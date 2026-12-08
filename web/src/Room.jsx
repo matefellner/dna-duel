@@ -147,22 +147,9 @@ export default function Room({ code, navigate }) {
     );
   }
 
-  // Playing or ended → Game stub
+  // Playing or ended → game screen (owns its header: rules, theme, leave)
   if (room.status === 'playing' || room.status === 'ended') {
-    return (
-      <div className="page">
-        <header>
-          <h1>DNS-párbaj <small>{code}</small></h1>
-          <div className="hdr-right">
-            <Theme />
-            <button className="btn btn-secondary btn-sm" onClick={leaveRoom}>Kilépés</button>
-          </div>
-        </header>
-        <main className="room-game">
-          <Game room={room} />
-        </main>
-      </div>
-    );
+    return <Game room={room} code={code} onLeave={leaveRoom} />;
   }
 
   // Waiting room

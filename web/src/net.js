@@ -72,10 +72,13 @@ function handleMessage(msg) {
       setState({ me: { name: msg.name }, error: null });
       break;
     case 'lobby':
-      setState({ lobby: msg });
+      // Only sent to connections outside a room: a kept game state would be stale.
+      setState({ lobby: msg, gameState: null });
       break;
     case 'room':
-      setState({ room: msg });
+      // Another room (or a fresh waiting room): drop the previous game's state.
+      setState(store.room && store.room.code === msg.code && msg.status !== 'waiting'
+        ? { room: msg } : { room: msg, gameState: null });
       break;
     case 'state':
       setState({ gameState: msg });
