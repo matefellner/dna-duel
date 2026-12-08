@@ -197,12 +197,12 @@ let current = null;   // the open dialog's close(), if any
 // Opens the dialog at slide 0. The app root is made inert while open; focus returns to returnFocusEl.
 // onClose runs after any close (button, Esc, backdrop, or the returned close()).
 // t is the i18n translation function; figLabel[0] is the label for the player's own figure.
-export function openTutorial(returnFocusEl, onClose, t) {
+export function openTutorial(returnFocusEl, onClose, t, startAt = 0) {
   if (current) return current;
   const tr = t || (k => k);
   const figLabel = [tr('you'), '1', '2', '3'];
   const TUT = buildTUT(tr, figLabel);
-  let i = 0;
+  let i = (startAt >= 0 && startAt < TUT.length) ? startAt : 0;
   const root = document.getElementById('root');
 
   const tut = document.createElement('div');
@@ -278,6 +278,7 @@ export function openTutorial(returnFocusEl, onClose, t) {
   tut.addEventListener('click', e => { if (e.target === tut) close(); });
   document.addEventListener('keydown', onKey);
 
+  close.getSlide = () => i;
   current = close;
   document.body.appendChild(tut);
   if (root) root.setAttribute('inert', '');

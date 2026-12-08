@@ -38,6 +38,14 @@ function Icon({ type }) {
   return null;
 }
 
+// Shared display-name logic: profile name for pure bots, name+(bot) for taken-over seats.
+function displayName(p, seat, pid, me, t) {
+  if (pid === me) return t('you');
+  if (p && p.human === false) return t('profile_' + p.profile);
+  if (p && p.human && p.isBot) return ((p.name) || (seat && seat.name) || String(pid + 1)) + t('bot_tag');
+  return (p && p.name) || (seat && seat.name) || String(pid + 1);
+}
+
 // Own turn, input open: the single gate for clicks, end-turn and auto-end.
 function canActFor(s, me, blocked) {
   return !blocked && !!s && me >= 0 && s.over === null && s.turn === me &&
@@ -150,13 +158,7 @@ export default function Game({ room, code, onLeave }) {
     L.pending = false;
 
     const tr = () => L.t || (k => k);
-    const pn = (pid, s) => {
-      if (pid === L.me) return (tr())('you');
-      const p = s && s.players[pid];
-      if (p && p.human === false) return (tr())('profile_' + p.profile);
-      const seat = L.room.seats[pid];
-      return (p && p.name) || (seat && seat.name) || String(pid + 1);
-    };
+    const pn = (pid, s) => displayName(s && s.players[pid], L.room.seats[pid], pid, L.me, tr());
     const canAct = () => canActFor(shown, L.me, L.busy || L.pending || L.tutOpen || L.room.status !== 'playing');
 
     function intent(obj) {
@@ -371,11 +373,12 @@ export default function Game({ room, code, onLeave }) {
   useEffect(() => () => { if (tutCloseRef.current) tutCloseRef.current(); }, []);
   useEffect(() => {
     if (!tutCloseRef.current) return;
+    const slide = tutCloseRef.current.getSlide ? tutCloseRef.current.getSlide() : 0;
     tutCloseRef.current();   // onClose fires, sets tutCloseRef.current = null and tutOpen = false
-    openRules();             // reopen in new language at slide 0
+    openRules(slide);        // reopen in new language on the same slide
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
-  function openRules() {
+  function openRules(startAt = 0) {
     if (boardRef.current) boardRef.current.clearHover();
     setTutOpen(true);
     live.current.tutOpen = true;
@@ -383,18 +386,13 @@ export default function Game({ room, code, onLeave }) {
       tutCloseRef.current = null;
       live.current.tutOpen = false;
       setTutOpen(false);
-    }, t);
+    }, t, startAt);
   }
 
   // ---------------------------------------------------------------- derived view
   const s = view ? Object.assign({}, view.state, { map }) : null;
   const myTurnOpen = canActFor(s, me, busy || pending || tutOpen || room.status !== 'playing');
-  const pname = pid => {
-    if (pid === me) return t('you');
-    const p = s && s.players[pid];
-    if (p && p.human === false) return t('profile_' + p.profile) || nameOf(pid);
-    return nameOf(pid);
-  };
+  const pname = pid => displayName(s && s.players[pid], room.seats[pid], pid, me, t);
   const isOver = room.status === 'ended' || (s && s.over !== null);
   const winner = room.status === 'ended' ? room.winner : (s && s.winner !== undefined ? s.winner : null);
   const isHost = me >= 0 && room.hostSeat === me;
@@ -480,7 +478,6 @@ export default function Game({ room, code, onLeave }) {
                       <div>
                         {pname(p.id)}
                         {p.id === me && p.name ? <span className="meta"> ({p.name})</span> : null}
-                        {p.human && p.isBot ? <span className="meta">{t('bot_tag')}</span> : null}
                         {p.human && !p.isBot && seat && !seat.connected ? <span className="meta"> {t('reconnecting_tag')}</span> : null}
                       </div>
                       <div className="bonuses">
