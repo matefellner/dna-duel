@@ -327,6 +327,11 @@ export default function Game({ room, code, onLeave }) {
   const endTitle = isOver ? winnerTitle(winner, me, pid => nameOf(pid)) : '';
   const showEnd = isOver && !busy && !endHidden;
   const meDead = s && me >= 0 && s.players[me] && !s.players[me].alive;
+  // Ended room: who holds a seat in the next match (newcomers sit after the 4 match seats).
+  const nextLine = room.status === 'ended'
+    ? 'Következő meccs: ' + room.seats.filter(x => x.next).map(x => (x.you ? 'te' : x.name)).join(', ')
+      + (room.seats.filter(x => x.next).length < 4 ? ' + botok' : '') + '.'
+    : '';
 
   let status = '';
   if (s) {
@@ -420,6 +425,7 @@ export default function Game({ room, code, onLeave }) {
               <b>{endTitle}</b>
               {isHost ? <button type="button" className="btn btn-primary btn-sm" onClick={newMatch}>Új meccs</button>
                 : <span className="meta">A házigazda indíthat új meccset.</span>}
+              {nextLine && <span className="meta">{nextLine}</span>}
             </div>
           )}
           <div className="buttons">
@@ -442,6 +448,7 @@ export default function Game({ room, code, onLeave }) {
               <button type="button" className="secondary" onClick={onLeave}>Kilépés</button>
             </div>
             {!isHost && <p className="ov-hint">Új meccset a házigazda indíthat.</p>}
+            {nextLine && <p className="ov-hint">{nextLine}</p>}
           </div>
         </div>
       )}

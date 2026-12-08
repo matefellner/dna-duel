@@ -1,5 +1,5 @@
 import { useState, useEffect, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError } from './net.js';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate, REPLACED_MSG } from './net.js';
 import Theme from './Theme.jsx';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
@@ -36,7 +36,7 @@ export default function Lobby({ navigate }) {
   function createRoom(isPublic) {
     if (!net.me) { submitName(); return; }
     clearError();
-    send({ t: 'create', public: isPublic });
+    netCreate(isPublic);
     setShowCreate(false);
   }
 
@@ -65,7 +65,8 @@ export default function Lobby({ navigate }) {
 
   const displayName = net.me?.name || getStoredName();
   const rooms = net.lobby?.rooms || [];
-  const serverError = net.error && !['nosuch','full','running'].includes(net.error.code)
+  const replaced = net.error?.code === 'replaced';
+  const serverError = net.error && !['nosuch','full','running','replaced'].includes(net.error.code)
     ? net.error.msg : null;
 
   return (
@@ -149,10 +150,16 @@ export default function Lobby({ navigate }) {
         {/* Public room list */}
         <section className="lobby-list">
           <h2 className="list-heading">Nyitott szobák</h2>
-          {!net.connected && (
+          {replaced && (
+            <p className="notice-msg" role="alert">{REPLACED_MSG}</p>
+          )}
+          {!net.connected && !replaced && (
             <p className="muted">Kapcsolódás…</p>
           )}
-          {net.connected && rooms.length === 0 && (
+          {net.connected && !net.me && (
+            <p className="muted">Add meg a neved, hogy lásd a nyitott szobákat.</p>
+          )}
+          {net.connected && net.me && rooms.length === 0 && (
             <p className="muted">Nincs nyitott szoba.</p>
           )}
           {rooms.length > 0 && (

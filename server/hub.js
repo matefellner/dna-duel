@@ -11,14 +11,16 @@ const MAX_MSG_BYTES = 1024;
 const RATE          = 20;
 
 const SEQ        = 'ACTG';
+const GAME_SEATS = 4;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_RE    = /^[\p{L}\p{N} _-]{3,16}$/u;
 
 const { createGame } = require('./game.js');
 
 // ---- hub factory ----
-function createHub({ rules, rng } = {}) {
+function createHub({ rules, rng, log } = {}) {
   if (typeof rng !== 'function') rng = () => Math.random();
+  if (typeof log !== 'function') log = err => console.error('[hub]', err);
 
   const conns      = new Map(); // cid  -> conn
   const rooms      = new Map(); // code -> room
@@ -44,17 +46,31 @@ function createHub({ rules, rng } = {}) {
     if (conn) conn.send(obj);
   }
 
-  // Build lobby list: public, waiting, not-full rooms
+  // Humans holding a seat for the next match (waiting: everyone; ended:
+  // match players who did not leave + newcomers).
+  const holdsNext = s => s.human && !s.left;
+  const nextHumans = room => room.seats.filter(holdsNext).length;
+  const joinable = room => room.status !== 'playing' && nextHumans(room) < GAME_SEATS;
+
+  // Run a timer callback; an exception is logged and kills only its room.
+  function guarded(room, fn) {
+    return (...args) => {
+      try { fn(...args); }
+      catch (err) { log(err); if (room) deleteRoom(room); }
+    };
+  }
+
+  // Build lobby list: public, not-full rooms that are waiting or ended
   function getLobbyList() {
     const list = [];
     for (const r of rooms.values()) {
-      if (r.public && r.status === 'waiting' && r.seats.length < 4) {
+      if (r.public && joinable(r)) {
         const hostSeat = r.seats[r.hostSeat];
         list.push({
           code: r.code,
           host: hostSeat ? hostSeat.name : '',
-          humans: r.seats.length,
-          max: 4
+          humans: nextHumans(r),
+          max: GAME_SEATS
         });
       }
     }
@@ -87,6 +103,7 @@ function createHub({ rules, rng } = {}) {
           human:     s.human,
           isBot:     s.isBot,
           connected: s.connected,
+          next:      holdsNext(s),
           you:       s === seat
         })),
         winner:   room.winner
@@ -126,7 +143,7 @@ function createHub({ rules, rng } = {}) {
       // Start grace-period: seat stays, connection marked as gone
       seat.connected = false;
       if (seat.graceTimer) clearTimeout(seat.graceTimer);
-      seat.graceTimer = setTimeout(() => {
+      seat.graceTimer = setTimeout(guarded(room, () => {
         // Grace expired — free the seat
         const r = rooms.get(room.code);
         if (!r) return;
@@ -147,7 +164,7 @@ function createHub({ rules, rng } = {}) {
         }
         sendRoom(r);
         broadcastLobby();
-      }, GRACE_MS);
+      }), GRACE_MS);
 
       // Notify other members that this seat is now disconnected
       sendRoom(room);
@@ -194,6 +211,13 @@ function createHub({ rules, rng } = {}) {
     }
 
     const token = typeof obj.token === 'string' && obj.token ? obj.token : null;
+
+    // Identity change: the seat held under the previous token is given up
+    // (otherwise it would linger with this cid and never be freed).
+    if (token !== conn.token) {
+      leaveCurrent(conn);
+      if (conn.token && tokenToConn.get(conn.token) === cid) tokenToConn.delete(conn.token);
+    }
 
     // Active connection takeover: same token already connected elsewhere
     if (token) {
@@ -311,12 +335,12 @@ function createHub({ rules, rng } = {}) {
       }
     }
 
-    if (room.status !== 'waiting') {
+    if (room.status === 'playing') {
       sendTo(cid, { t: 'error', code: 'running', msg: 'A meccs már elkezdődött.' });
       return;
     }
 
-    if (room.seats.length >= 4) {
+    if (!joinable(room)) {
       sendTo(cid, { t: 'error', code: 'full', msg: 'A szoba tele van.' });
       return;
     }
@@ -329,8 +353,17 @@ function createHub({ rules, rng } = {}) {
       name, human: true, isBot: false, connected: true,
       cid, token: conn.token, graceTimer: null
     };
-    room.seats.push(seat);
     conn.roomCode = code;
+    if (room.status === 'ended') {
+      // Newcomer after a match: appended after the 4 match seats (a new array,
+      // so the finished game's broadcast list stays the match players only).
+      room.seats = room.seats.concat(seat);
+      clearTimeout(room.abandonTimer);
+      room.abandonTimer = null;
+      fixHost(room);
+    } else {
+      room.seats.push(seat);
+    }
 
     sendRoom(room);
     broadcastLobby();
@@ -389,14 +422,14 @@ function createHub({ rules, rng } = {}) {
   function checkAbandon(room) {
     if (room.status === 'waiting' || room.abandonTimer) return;
     if (room.seats.some(s => s.human && s.connected)) return;
-    room.abandonTimer = setTimeout(() => deleteRoom(room), ABANDON_MS);
+    room.abandonTimer = setTimeout(guarded(room, () => deleteRoom(room)), ABANDON_MS);
   }
 
   // Disconnected human in a running game: bot takes over after GRACE_MS.
   function startGameGrace(room, seat) {
     if (seat.graceTimer) clearTimeout(seat.graceTimer);
     const game = room.game;
-    seat.graceTimer = setTimeout(() => {
+    seat.graceTimer = setTimeout(guarded(room, () => {
       seat.graceTimer = null;
       if (rooms.get(room.code) !== room || room.game !== game || room.status !== 'playing') return;
       const pid = room.seats.indexOf(seat);
@@ -404,7 +437,7 @@ function createHub({ rules, rng } = {}) {
       game.takeover(pid);
       sendRoom(room);
       game.flush();
-    }, GRACE_MS);
+    }), GRACE_MS);
   }
 
   // A seat's connection is back (hello reconnect or join with the same token).
@@ -438,6 +471,11 @@ function createHub({ rules, rng } = {}) {
     if (seat.graceTimer) { clearTimeout(seat.graceTimer); seat.graceTimer = null; }
     const c = seat.cid && conns.get(seat.cid);
     if (c && c.roomCode === room.code) c.roomCode = null;
+    if (room.seats.indexOf(seat) >= GAME_SEATS) {
+      // Newcomer in an ended room: not a match seat, so it simply goes away.
+      room.seats = room.seats.filter(s => s !== seat);
+      seat.left = true;
+    }
     seat.cid = null;
     seat.token = null;
     seat.connected = false;
@@ -455,8 +493,9 @@ function createHub({ rules, rng } = {}) {
     if (rooms.get(room.code) !== room || room.game !== game) return;
     room.status = 'ended';
     room.winner = winner;
-    room.endedTimer = setTimeout(() => deleteRoom(room), ENDED_TTL_MS);
+    room.endedTimer = setTimeout(guarded(room, () => deleteRoom(room)), ENDED_TTL_MS);
     sendRoom(room);
+    broadcastLobby();   // a public ended room is joinable again
   }
 
   function handleStart(cid) {
@@ -471,12 +510,12 @@ function createHub({ rules, rng } = {}) {
     if (room.status === 'playing') { sendInvalid(cid); return; }
 
     // Humans first (waiting order; from 'ended' drop those who left), then bots.
-    const humans = room.seats.filter(s => s.human && !s.left);
+    const humans = room.seats.filter(holdsNext);
     for (const s of room.seats) {
       if (!humans.includes(s) && s.graceTimer) { clearTimeout(s.graceTimer); s.graceTimer = null; }
     }
     const seats = humans.map(s => Object.assign(s, { isBot: false }));
-    for (let b = 1; seats.length < 4; b++) {
+    for (let b = 1; seats.length < GAME_SEATS; b++) {
       seats.push({ name: `Bot ${b}`, human: false, isBot: true, connected: false,
                    cid: null, token: null, graceTimer: null });
     }
@@ -491,7 +530,8 @@ function createHub({ rules, rng } = {}) {
     const game = createGame({
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
       broadcast: msg => { for (const s of seats) if (s.cid && s.connected) sendTo(s.cid, msg); },
-      onOver: winner => onGameOver(room, game, winner)
+      onOver: winner => onGameOver(room, game, winner),
+      onError: err => { log(err); deleteRoom(room); }
     });
     room.game = game;
     // Humans still in their waiting-room grace get the in-game grace instead.
@@ -518,7 +558,19 @@ function createHub({ rules, rng } = {}) {
     return cid;
   }
 
+  // An exception while handling one message is logged; if the sender's room
+  // has a game, its state may be half-applied, so that room is deleted.
   function message(cid, obj) {
+    try { dispatch(cid, obj); }
+    catch (err) {
+      log(err);
+      const conn = conns.get(cid);
+      const room = conn && conn.roomCode && rooms.get(conn.roomCode);
+      if (room && room.game) deleteRoom(room);
+    }
+  }
+
+  function dispatch(cid, obj) {
     const conn = conns.get(cid);
     if (!conn) return;
     if (typeof obj !== 'object' || !obj) return;

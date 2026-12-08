@@ -135,13 +135,17 @@ function startServer(port) {
         return;
       }
 
-      hub.message(cid, obj);
+      // The hub contains its own errors; this is the last line of defence so
+      // one bad message can never take down every room on the server.
+      try { hub.message(cid, obj); }
+      catch (err) { console.error('[ws] message failed:', err); }
     });
 
     ws.on('close', () => {
       clearInterval(pingInterval);
       pingTimers.delete(pingInterval);
-      hub.close(cid);
+      try { hub.close(cid); }
+      catch (err) { console.error('[ws] close failed:', err); }
     });
   });
 

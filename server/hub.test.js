@@ -695,11 +695,9 @@ test('game ends to waiting', (t) => {
   advance(t, TURN_MS * 3);
   assert.equal(statesOf(alice.msgs).length, n);
 
-  // not joinable / listed
+  // an ended public room is listed again (joinable: see `join ended room`)
   const z = stranger(hub, 'Carol');
-  assert.equal(lastOf(z.msgs, 'lobby').rooms.length, 0);
-  hub.message(z.cid, { t: 'join', code });
-  assert.equal(last(z.msgs).code, 'running');
+  assert.deepEqual(lastOf(z.msgs, 'lobby').rooms, [{ code, host: 'Alice', humans: 1, max: 4 }]);
 
   // host starts again
   hub.message(alice.cid, { t: 'start' });
@@ -753,4 +751,191 @@ test('abandon cleanup', (t) => {
   advance(t, ENDED_TTL_MS * 2, 1000);
   assert.equal(calls, c, 'no game work after deletion');
   assert.equal(obs.msgs.length, m);
+});
+
+// ======================= final review fixes =======================
+
+test('hello takeover leaves the room this connection was in', () => {
+  const hub = mkHub();
+  const a = mkSend(), b = mkSend();
+  const c1 = hub.open(a.fn), c2 = hub.open(b.fn);
+  hub.message(c1, { t: 'hello', token: 'tok1', name: 'Alice' });
+  hub.message(c1, { t: 'create', public: true });
+  const codeA = lastOf(a.msgs, 'room').code;
+  hub.message(c2, { t: 'hello', token: 'tok2', name: 'Bob' });
+  hub.message(c2, { t: 'create', public: true });
+  assert.equal(hub.roomCount(), 2);
+
+  // conn 2 adopts conn 1's token (and seat): room B must not linger
+  hub.message(c2, { t: 'hello', token: 'tok1', name: 'Alice' });
+  assert.equal(hub.roomCount(), 1, 'room B deleted, not left with a dead seat');
+  const obs = stranger(hub);
+  assert.deepEqual(lastOf(obs.msgs, 'lobby').rooms.map(r => r.code), [codeA]);
+  const room = lastOf(b.msgs, 'room');
+  assert.equal(room.code, codeA);
+  assert.deepEqual(room.seats.map(s => [s.name, s.you, s.connected]), [['Alice', true, true]]);
+
+  // repeating cannot fill MAX_ROOMS
+  for (let i = 0; i < 5; i++) {
+    const s = mkSend();
+    const c = hub.open(s.fn);
+    hub.message(c, { t: 'hello', token: 'x' + i, name: 'Xavier' });
+    hub.message(c, { t: 'create', public: true });
+    hub.message(c, { t: 'hello', token: 'tok1', name: 'Alice' });
+  }
+  assert.equal(hub.roomCount(), 1);
+});
+
+test('hello with a new token leaves the room even if the old token is not live', () => {
+  const hub = mkHub();
+  const b = mkSend();
+  const c2 = hub.open(b.fn);
+  hub.message(c2, { t: 'hello', token: 'tok2', name: 'Bob' });
+  hub.message(c2, { t: 'create', public: true });
+  hub.message(c2, { t: 'hello', token: 'tok9', name: 'Bob' });
+  assert.equal(hub.roomCount(), 0);
+  assert.equal(last(b.msgs).t, 'lobby');
+});
+
+test('re-hello with another token drops the stale token mapping', () => {
+  const hub = mkHub();
+  const a = mkSend(), b = mkSend();
+  const c1 = hub.open(a.fn);
+  hub.message(c1, { t: 'hello', token: 'tok-a', name: 'Alice' });
+  hub.message(c1, { t: 'hello', token: 'tok-b', name: 'Alice' });
+  const c2 = hub.open(b.fn);
+  hub.message(c2, { t: 'hello', token: 'tok-a', name: 'Anna' });
+  assert.ok(!a.msgs.some(m => m.code === 'replaced'), 'conn 1 no longer owns tok-a');
+  hub.message(c1, { t: 'create', public: true });
+  assert.equal(last(a.msgs).t, 'room', 'conn 1 still alive');
+});
+
+test('join ended room', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  assert.ok(playOut(t, ps[0].msgs));
+  const carol = stranger(hub, 'Carol');
+  assert.equal(lastOf(carol.msgs, 'lobby').rooms[0].humans, 2);
+  hub.message(carol.cid, { t: 'join', code });
+
+  const r = last(carol.msgs);
+  assert.equal(r.t, 'room');
+  assert.equal(r.status, 'ended');
+  assert.equal(r.seats.length, 5, '4 match seats + the newcomer');
+  assert.deepEqual(r.seats.map(s => s.you),  [false, false, false, false, true]);
+  assert.deepEqual(r.seats.map(s => s.next), [true, true, false, false, true]);
+  assert.equal(r.seats[4].name, 'Carol');
+  assert.ok(!carol.msgs.some(m => m.t === 'state'), 'newcomer gets no old game state');
+  assert.equal(lastOf(ps[0].msgs, 'room').seats.length, 5, 'members see the newcomer');
+  assert.equal(lastOf(stranger(hub, 'Obs').msgs, 'lobby').rooms[0].humans, 3);
+
+  // reconnect of a match player does not leak game state to the newcomer
+  hub.close(ps[1].cid);
+  const nb = mkSend();
+  const cb = hub.open(nb.fn);
+  hub.message(cb, { t: 'hello', token: 'tok1', name: 'Bob' });
+  assert.ok(lastOf(nb.msgs, 'state'), 'Bob gets the final state back');
+  assert.ok(!carol.msgs.some(m => m.t === 'state'));
+
+  // 4 humans hold seats → full, and no longer listed
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+  assert.equal(last(dave.msgs).t, 'room');
+  assert.equal(lastOf(stranger(hub, 'Obs2').msgs, 'lobby').rooms.length, 0);
+  const eve = stranger(hub, 'Eve');
+  hub.message(eve.cid, { t: 'join', code });
+  assert.equal(last(eve.msgs).code, 'full');
+
+  // a newcomer leaving an ended room frees the seat entirely
+  hub.message(dave.cid, { t: 'leave' });
+  assert.equal(lastOf(ps[0].msgs, 'room').seats.length, 5);
+  assert.equal(last(dave.msgs).t, 'lobby');
+});
+
+test('ended private room is joinable by code but not listed', (t) => {
+  const g = gameRoom(t, 1);
+  // recreate as private
+  g.hub.message(g.ps[0].cid, { t: 'create', public: false });
+  const code = lastOf(g.ps[0].msgs, 'room').code;
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  assert.ok(playOut(t, g.ps[0].msgs));
+  const z = stranger(g.hub, 'Carol');
+  assert.equal(lastOf(z.msgs, 'lobby').rooms.length, 0);
+  g.hub.message(z.cid, { t: 'join', code });
+  assert.equal(last(z.msgs).status, 'ended');
+});
+
+test('rematch includes newcomer', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  assert.ok(playOut(t, ps[0].msgs));
+  hub.message(ps[1].cid, { t: 'leave' });           // Bob leaves after the match
+  const carol = stranger(hub, 'Carol');
+  hub.message(carol.cid, { t: 'join', code });
+  assert.deepEqual(last(carol.msgs).seats.map(s => s.next), [true, false, false, false, true]);
+
+  hub.message(ps[0].cid, { t: 'start' });
+  const r = lastOf(carol.msgs, 'room');
+  assert.equal(r.status, 'playing');
+  assert.deepEqual(r.seats.map(s => s.name), ['Alice', 'Carol', 'Bot 1', 'Bot 2']);
+  assert.deepEqual(r.seats.map(s => s.you),  [false, true, false, false]);
+  const st = lastOf(carol.msgs, 'state');
+  assert.ok(st, 'newcomer receives the new game');
+  assert.deepEqual(st.state.players.map(p => p.name), ['Alice', 'Carol', 'Bot 1', 'Bot 2']);
+  assert.equal(lastOf(ps[0].msgs, 'room').hostSeat, 0);
+});
+
+test('newcomer becomes host when no match player is connected', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);
+  assert.ok(playOut(t, ps[0].msgs));
+  hub.close(ps[0].cid);
+  const carol = stranger(hub, 'Carol');
+  hub.message(carol.cid, { t: 'join', code });
+  assert.equal(last(carol.msgs).hostSeat, 4);
+  advance(t, ABANDON_MS + 1000, 1000);
+  assert.equal(hub.roomCount(), 1, 'a connected newcomer cancels the abandon timer');
+  hub.message(carol.cid, { t: 'start' });
+  const r = lastOf(carol.msgs, 'room');
+  assert.equal(r.status, 'playing');
+  assert.deepEqual(r.seats.map(s => s.name), ['Alice', 'Carol', 'Bot 1', 'Bot 2']);
+  assert.equal(r.hostSeat, 1);
+});
+
+function throwingRules(key) {
+  const r = Object.assign({}, rules);
+  r[key] = () => { throw new Error('boom ' + key); };
+  return r;
+}
+
+test('exception in a game timer is contained', (t) => {
+  const errs = [];
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = createHub({ rules: throwingRules('botAction'), rng: rules.makeRng(7), log: e => errs.push(e) });
+  const a = mkSend();
+  const c = hub.open(a.fn);
+  hub.message(c, { t: 'hello', token: 'tok0', name: 'Alice' });
+  hub.message(c, { t: 'create', public: true });
+  const other = stranger(hub, 'Bob');
+  hub.message(other.cid, { t: 'create', public: true });   // an unrelated room
+  hub.message(c, { t: 'start' });
+  hub.message(c, { t: 'end' });                               // → bot turn
+  assert.doesNotThrow(() => advance(t, BOT_STEP_MS * 3));
+  assert.equal(errs.length, 1);
+  assert.equal(hub.roomCount(), 1, 'only the broken room is deleted');
+  assert.equal(last(a.msgs).t, 'lobby', 'its member is back in the lobby');
+});
+
+test('exception in a message handler is contained', (t) => {
+  const errs = [];
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = createHub({ rules: throwingRules('reachable'), rng: rules.makeRng(7), log: e => errs.push(e) });
+  const a = mkSend();
+  const c = hub.open(a.fn);
+  hub.message(c, { t: 'hello', token: 'tok0', name: 'Alice' });
+  hub.message(c, { t: 'create', public: true });
+  hub.message(c, { t: 'start' });
+  assert.doesNotThrow(() => hub.message(c, { t: 'move', to: 'x' }));
+  assert.equal(errs.length, 1);
+  assert.equal(hub.roomCount(), 0);
+  assert.equal(last(a.msgs).t, 'lobby');
+  hub.message(c, { t: 'create', public: true });
+  assert.equal(last(a.msgs).t, 'room', 'connection still usable');
 });

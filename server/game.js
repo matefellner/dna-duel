@@ -9,7 +9,8 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // seats: the room's 4 seat objects (index = pid); game writes seat.isBot.
 // broadcast(msg): send to every connected seat. onOver(winner): game ended.
-function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver }) {
+// onError(err): a timer callback threw (default: rethrow).
+function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver, onError }) {
   let state    = null;
   let events   = [];
   let token    = 0;     // bumped on every turn change / driver change / dispose
@@ -49,24 +50,32 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     deadline = null;
   }
 
+  // Timer callbacks run outside any caller's try/catch: report, don't crash.
+  function guarded(fn) {
+    return () => {
+      try { fn(); }
+      catch (err) { if (onError) onError(err); else throw err; }
+    };
+  }
+
   function startHumanTimer() {
     const my = token;
     deadline  = Date.now() + turnMs;
-    turnTimer = setTimeout(() => {
+    turnTimer = setTimeout(guarded(() => {
       if (my !== token || disposed) return;
       turnTimer = null;
       events.push({ type: 'timeout', pid: state.turn });
       nextTurn();
-    }, turnMs);
+    }), turnMs);
   }
 
   function scheduleBotStep() {
     const my = token;
-    botTimer = setTimeout(() => {
+    botTimer = setTimeout(guarded(() => {
       if (my !== token || disposed) return;
       botTimer = null;
       botStep();
-    }, botStepMs);
+    }), botStepMs);
   }
 
   function beginTurn() {

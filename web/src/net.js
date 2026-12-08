@@ -2,6 +2,8 @@
 // Shared across the app via useSyncExternalStore
 
 const TOKEN_KEY = 'dnaMp.token';
+
+export const REPLACED_MSG = 'Ezt a játékot egy másik lapon nyitottad meg.';
 const NAME_KEY  = 'dnaMp.name';
 
 export function getToken() {
@@ -42,6 +44,8 @@ let ws          = null;
 let reconnTimer = null;
 let backoff     = 500;
 let replaced    = false; // true when server sent error{replaced}; stops reconnect
+let leftCode    = null;  // room we just left: its in-flight room/state messages are ignored
+let leftWs      = null;  // socket the leave went out on
 
 const listeners = new Set();
 
@@ -66,7 +70,20 @@ export function send(obj) {
 // redirect back into it before the server's `lobby` message arrives.
 export function leaveRoom() {
   send({ t: 'leave' });
+  leftCode = store.room ? store.room.code : null;
+  leftWs = ws;
   setState({ room: null, gameState: null });
+}
+
+// Deliberate join / create: lifts the "just left" filter.
+export function joinRoom(code) {
+  leftCode = null;
+  return send({ t: 'join', code });
+}
+
+export function createRoom(isPublic) {
+  leftCode = null;
+  return send({ t: 'create', public: isPublic });
 }
 
 export function clearError() {
@@ -80,14 +97,22 @@ function handleMessage(msg) {
       break;
     case 'lobby':
       // Only sent to connections outside a room: a kept room / game state would be stale.
+      leftCode = null;
       setState({ lobby: msg, room: null, gameState: null });
       break;
     case 'room':
+      if (leftCode && msg.code === leftCode) {
+        // Sent before our leave arrived. If the socket dropped in between, the
+        // leave may be lost and a reconnect restored the seat: leave again.
+        if (ws !== leftWs) { leftWs = ws; send({ t: 'leave' }); }
+        break;
+      }
       // Another room (or a fresh waiting room): drop the previous game's state.
       setState(store.room && store.room.code === msg.code && msg.status !== 'waiting'
         ? { room: msg } : { room: msg, gameState: null });
       break;
     case 'state':
+      if (leftCode) break;
       setState({ gameState: msg });
       break;
     case 'error':
