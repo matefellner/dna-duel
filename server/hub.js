@@ -563,7 +563,22 @@ function createHub({ rules, rng } = {}) {
     conns.delete(cid);
   }
 
-  return { open, message, close, roomCount: () => rooms.size };
+  // Tear down all timers — for clean server shutdown (e.g. in tests).
+  function dispose() {
+    for (const room of rooms.values()) {
+      clearTimeout(room.abandonTimer);
+      clearTimeout(room.endedTimer);
+      for (const s of room.seats) {
+        if (s.graceTimer) clearTimeout(s.graceTimer);
+      }
+      if (room.game) room.game.dispose();
+    }
+    rooms.clear();
+    conns.clear();
+    tokenToConn.clear();
+  }
+
+  return { open, message, close, dispose, roomCount: () => rooms.size };
 }
 
 module.exports = {

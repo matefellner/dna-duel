@@ -21,6 +21,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   function snapshot() {
     const copy = Object.assign({}, state);
     delete copy.map;
+    delete copy.log;
     return JSON.parse(JSON.stringify(copy));
   }
 
