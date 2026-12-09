@@ -251,7 +251,7 @@ export default function Game({ room, code, onLeave }) {
       if (!shown || fresh) {
         setEndHidden(false);
         if (fresh) { setLog([]); setDie(null); }
-        if (st.round === 1 && st.over === null) pushLog([{ tag: 'newmatch', data: {}, cls: 'sys' }]);
+        if (st.round === 1 && st.over === null && live.current.me >= 0) pushLog([{ tag: 'newmatch', data: {}, cls: 'sys' }]);
       }
       return fresh;
     }
@@ -506,7 +506,7 @@ export default function Game({ room, code, onLeave }) {
             </div>
           )}
           <div className="buttons">
-            <button type="button" disabled={!myTurnOpen} onClick={endTurn}>{t('lbl_end_turn')}</button>
+            {!spectator && <button type="button" disabled={!myTurnOpen} onClick={endTurn}>{t('lbl_end_turn')}</button>}
           </div>
           <div className="log-title">{t('lbl_log')}</div>
           <ul className="log">
