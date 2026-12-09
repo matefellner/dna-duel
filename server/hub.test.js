@@ -654,8 +654,8 @@ test('reconnect restores', (t) => {
 
 test('join running', (t) => {
   const { hub, ps, code } = startedGame(t, 2);
-  // With spectator-join feature a stranger can now join as a spectator (open room).
-  // The 'running' error only fires when all 4 slots are taken by humans.
+  // With spectator-join, a stranger joins as a spectator (open room).
+  // The 'full' error fires when all 4 slots are taken by humans; 'running' is unreachable.
   // Test the idempotent Bob-reconnect path which is the main intent of this test.
   const z = stranger(hub, 'Carol');
   hub.message(z.cid, { t: 'join', code });
@@ -1144,4 +1144,66 @@ test('active list open flag', (t) => {
   const obs2 = stranger(hub, 'Obs2');
   const lobby2 = lastOf(obs2.msgs, 'lobby');
   assert.equal(lobby2.active[0].open, false, 'full playing room has open=false');
+});
+
+// --- probe reproductions (I1–I3, M1) ---
+
+test('I1: spectator join cancels pending abandon timer', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);
+  hub.close(ps[0].cid);                    // last human gone → abandon timer starts
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+  assert.equal(lastOf(dave.msgs, 'room').status, 'playing', 'spectator joined');
+  advance(t, ABANDON_MS + 1000);
+  assert.equal(hub.roomCount(), 1, 'room survives after ABANDON_MS when spectator joined');
+});
+
+test('I2: disconnected spectator removed after grace, slot freed', (t) => {
+  const { hub, ps, code } = startedGame(t, 3);  // Alice + Bob + Carol + 1 bot
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });   // spectator
+  hub.close(dave.cid);                          // ghost disconnect
+
+  // Before grace expires: slot still held
+  const obs = stranger(hub, 'Obs');
+  const lobby1 = lastOf(obs.msgs, 'lobby');
+  assert.equal(lobby1.active[0].open, false, 'slot still held immediately after disconnect');
+
+  // After grace: spectator removed, slot freed
+  advance(t, GRACE_MS + 100);
+  const obs2 = stranger(hub, 'Obs2');
+  const lobby2 = lastOf(obs2.msgs, 'lobby');
+  assert.equal(lobby2.active[0].open, true, 'slot freed after spectator grace expires');
+
+  // A new joiner now succeeds
+  const eve = stranger(hub, 'Eve');
+  hub.message(eve.cid, { t: 'join', code });
+  assert.equal(lastOf(eve.msgs, 'room').status, 'playing', 'new spectator can join freed slot');
+});
+
+test('I3: active list humans/bots counts only match seats, not spectators', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);  // 1 human + 3 bots
+  // Add 3 spectators
+  for (const n of ['Xa1', 'Xb2', 'Xc3']) {
+    const s = stranger(hub, n);
+    hub.message(s.cid, { t: 'join', code });
+  }
+  const obs = stranger(hub, 'Obs');
+  const entry = lastOf(obs.msgs, 'lobby').active[0];
+  assert.equal(entry.humans, 1, 'humans = only connected human match seats');
+  assert.equal(entry.bots, 3, 'bots = GAME_SEATS - humans (match seats only)');
+});
+
+test('M1: hostSeat reindexed correctly when earlier spectator seat leaves', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);
+  const s1 = stranger(hub, 'Sone');
+  hub.message(s1.cid, { t: 'join', code });   // idx 4
+  hub.close(ps[0].cid);                        // match host disconnects → Sone becomes host (idx 4)
+  const s2 = stranger(hub, 'Stwo');
+  hub.message(s2.cid, { t: 'join', code });   // idx 5
+
+  // Sone explicitly leaves — Stwo (idx 5) should become host (now idx 4)
+  hub.message(s1.cid, { t: 'leave' });
+  const r = lastOf(s2.msgs, 'room');
+  assert.equal(r.seats[r.hostSeat].name, 'Stwo', 'hostSeat adjusted after earlier spectator leaves');
 });

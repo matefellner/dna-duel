@@ -83,7 +83,7 @@ function createHub({ rules, rng, log } = {}) {
     for (const r of rooms.values()) {
       if (r.public && r.status === 'playing') {
         const hostSeat = r.seats[r.hostSeat];
-        const humans = r.seats.filter(s => s.human && !s.left && s.connected).length;
+        const humans = r.seats.slice(0, GAME_SEATS).filter(s => s.human && !s.left && s.connected).length;
         list.push({
           code: r.code,
           host: hostSeat ? hostSeat.name : '',
@@ -370,6 +370,8 @@ function createHub({ rules, rng, log } = {}) {
       };
       conn.roomCode = code;
       room.seats = room.seats.concat(seat);
+      clearTimeout(room.abandonTimer);  // I1: spectator presence cancels the abandon timer
+      room.abandonTimer = null;
       fixHost(room);
       sendRoom(room);
       sendTo(cid, room.game.stateMsg([]));
@@ -462,6 +464,17 @@ function createHub({ rules, rng, log } = {}) {
     room.abandonTimer = setTimeout(guarded(room, () => deleteRoom(room)), ABANDON_MS);
   }
 
+  // Disconnected spectator (idx >= GAME_SEATS) or ended-room newcomer: remove after GRACE_MS.
+  // attachSeat already clears graceTimer on reconnect.
+  function startSpectatorGrace(room, seat) {
+    if (seat.graceTimer) clearTimeout(seat.graceTimer);
+    seat.graceTimer = setTimeout(guarded(room, () => {
+      seat.graceTimer = null;
+      if (rooms.get(room.code) !== room) return;
+      if (!seat.connected) leaveGameSeat(room, seat);
+    }), GRACE_MS);
+  }
+
   // Disconnected human in a running game: bot takes over after GRACE_MS.
   // Only for match seats (idx < GAME_SEATS); spectator seats must not be passed here.
   function startGameGrace(room, seat) {
@@ -500,10 +513,15 @@ function createHub({ rules, rng, log } = {}) {
     const seat = room.seats.find(s => s.cid === cid && s.connected);
     if (!seat) return;
     seat.connected = false;
+    const idx = room.seats.indexOf(seat);
     if (room.status === 'playing') {
-      const idx = room.seats.indexOf(seat);
-      if (idx < GAME_SEATS) startGameGrace(room, seat);
-      // spectator seats (idx >= GAME_SEATS): just mark disconnected, no takeover
+      if (idx < GAME_SEATS) {
+        startGameGrace(room, seat);        // match seat: bot takeover after grace
+      } else {
+        startSpectatorGrace(room, seat);   // spectator: remove after grace (I2)
+      }
+    } else if (room.status === 'ended' && idx >= GAME_SEATS) {
+      startSpectatorGrace(room, seat);     // ended-room newcomer: remove after grace (I2)
     }
     fixHost(room);
     checkAbandon(room);
@@ -519,7 +537,9 @@ function createHub({ rules, rng, log } = {}) {
     const idx = room.seats.indexOf(seat);
     if (idx >= GAME_SEATS) {
       // Spectator seat (newcomer in ended or playing room): not a match seat, just remove.
+      const hostObj = room.seats[room.hostSeat];  // M1: capture before filter
       room.seats = room.seats.filter(s => s !== seat);
+      room.hostSeat = Math.max(0, room.seats.indexOf(hostObj));  // M1: re-index after filter
       seat.cid = null;
       seat.token = null;
       seat.connected = false;

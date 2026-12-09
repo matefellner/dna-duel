@@ -10,6 +10,7 @@ import { useLang } from './i18n.js';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt (rules.js)
+const MAX_SEATS = 4;           // match seats per game (matches GAME_SEATS on the server)
 const MAX_QUEUE = 3;           // more queued states than this (background tab) → skip animations
 const AUTO_END_MS = 450;       // nothing left to spend → end the turn, as index.html does
 const LOG_MAX = 200;
@@ -123,9 +124,8 @@ export default function Game({ room, code, onLeave }) {
   const net = useSyncExternalStore(subscribe, getSnapshot);
   const [lang, , t] = useLang();
   const myIdx = room.seats.findIndex(s => s.you);
-  // A seat at index >= GAME_SEATS is a spectator: treat as -1 for all game logic
+  // A seat at index >= MAX_SEATS is a spectator: treat as -1 for all game logic
   // (no own figure, no actions, 3rd-person logs, no turn checks).
-  const MAX_SEATS = 4;
   const spectator = myIdx >= MAX_SEATS;
   const me = spectator ? -1 : myIdx;
   const map = useMemo(() => G.buildMap(room.seq), [room.seq]);
@@ -412,7 +412,6 @@ export default function Game({ room, code, onLeave }) {
   let status = '';
   if (s) {
     if (isOver) status = endTitle + '.';
-    else if (spectator) status = t('spectating');
     else if (s.turn === me) status = myTurnOpen ? t('status_your_turn') : t('status_your_turn_wait');
     else status = t('status_their_turn', { name: pname(s.turn) });
   }
@@ -441,6 +440,7 @@ export default function Game({ room, code, onLeave }) {
         <aside className="game-aside">
           <div className="status" role="status">{status}</div>
           {meDead && !isOver && <div className="meta">{t('dead_spectating')}</div>}
+          {spectator && !isOver && <div className="meta">{t('spectating')}</div>}
           {secs !== null && (
             <div className={'timer' + (timerMine ? ' mine' : '') + (secs <= 10 ? ' low' : '')}>
               {timerMine ? t('timer_mine') : t('timer_theirs', { name: pname(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>

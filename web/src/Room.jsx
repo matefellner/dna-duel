@@ -211,7 +211,13 @@ export default function Room({ code, navigate }) {
             </button>
           </div>
 
-          {ended && <p className="muted">{t('room_ended_hint')}</p>}
+          {ended && (() => {
+            const w = room.winner;
+            const winnerLine = w === null || w === undefined
+              ? t('end_bots_win')
+              : t('end_other_win', { name: room.seats[w]?.name || String(w + 1) });
+            return <p className="muted">{winnerLine} · {t('room_ended_hint')}</p>;
+          })()}
           {errMsg && <p className="field-error" role="alert">{errMsg}</p>}
 
           <ul className="seat-list" aria-label={t('col_players')}>
