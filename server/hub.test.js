@@ -654,10 +654,12 @@ test('reconnect restores', (t) => {
 
 test('join running', (t) => {
   const { hub, ps, code } = startedGame(t, 2);
+  // With spectator-join feature a stranger can now join as a spectator (open room).
+  // The 'running' error only fires when all 4 slots are taken by humans.
+  // Test the idempotent Bob-reconnect path which is the main intent of this test.
   const z = stranger(hub, 'Carol');
   hub.message(z.cid, { t: 'join', code });
-  assert.equal(last(z.msgs).t, 'error');
-  assert.equal(last(z.msgs).code, 'running');
+  assert.equal(lastOf(z.msgs, 'room').status, 'playing', 'Carol joins as spectator');
 
   // Bob drops and comes back: seat restored via hello, join is idempotent.
   hub.close(ps[1].cid);
@@ -665,10 +667,10 @@ test('join running', (t) => {
   const cid = hub.open(fn);
   hub.message(cid, { t: 'hello', token: 'tok1', name: 'Bob' });
   hub.message(cid, { t: 'join', code });
-  const room = last(msgs.filter(m => m.t !== 'state'));
+  const room = lastOf(msgs, 'room');
   assert.equal(room.t, 'room');
-  assert.equal(room.seats.length, 4);
-  assert.deepEqual(room.seats.map(s => s.you), [false, true, false, false]);
+  assert.equal(room.seats.length, 5, '4 match seats + Carol spectator');
+  assert.deepEqual(room.seats.slice(0, 4).map(s => s.you), [false, true, false, false]);
   assert.equal(room.seats[1].connected, true);
   assert.ok(lastOf(msgs, 'state'), 'reconnected player gets the game state');
 });
@@ -1031,4 +1033,115 @@ test('lobby lists active games', (t) => {
   assert.ok(over, 'game ended');
   const afterOver = lastOf(obs.msgs, 'lobby');
   assert.equal(afterOver.active.some(r => r.code === pubCode), false, 'ended not in active');
+});
+
+// ======================= Task: spectator join mid-match =======================
+
+test('join while playing – open room, spectator appended, receives state', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);   // Alice + Bob + 2 bots
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  const r = lastOf(dave.msgs, 'room');
+  assert.ok(r, 'spectator gets a room msg');
+  assert.equal(r.status, 'playing');
+  assert.equal(r.seats.length, 5, '4 match seats + spectator');
+  assert.equal(r.seats[4].name, 'Dave');
+  assert.ok(r.seats[4].you, 'Dave is at index 4');
+  assert.ok(dave.msgs.some(m => m.t === 'state'), 'spectator receives current game state');
+
+  // existing players see the newcomer
+  assert.equal(lastOf(ps[0].msgs, 'room').seats.length, 5, 'Alice sees 5 seats');
+});
+
+test('join while playing – full room (4 humans) is rejected', (t) => {
+  const { hub, ps, code } = startedGame(t, 4);   // 4 humans, no bot slots
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  const r = last(dave.msgs);
+  assert.equal(r.t, 'error');
+  assert.equal(r.code, 'full');
+});
+
+test('spectator intent rejected', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  hub.message(dave.cid, { t: 'move', to: 'some-node' });
+  assert.equal(last(dave.msgs).t, 'error');
+  assert.equal(last(dave.msgs).code, 'invalid');
+});
+
+test('spectator disconnect – no takeover, no crash, seat marked disconnected', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+  assert.equal(lastOf(ps[0].msgs, 'room').seats.length, 5);
+
+  hub.close(dave.cid);
+  assert.equal(hub.roomCount(), 1, 'room survives spectator disconnect');
+  // No crash; spectator seat marked disconnected but not taken over
+  const r = lastOf(ps[0].msgs, 'room');
+  assert.equal(r.seats.length, 5, 'spectator seat still tracked (just disconnected)');
+  assert.equal(r.seats[4].connected, false, 'seat is disconnected');
+});
+
+test('spectator explicit leave – seat removed immediately, no crash', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  hub.message(dave.cid, { t: 'leave' });
+  assert.equal(hub.roomCount(), 1, 'room survives spectator leave');
+  const r = lastOf(ps[0].msgs, 'room');
+  assert.equal(r.seats.length, 4, 'spectator seat removed');
+  assert.equal(last(dave.msgs).t, 'lobby', 'Dave gets sent to lobby');
+});
+
+test('spectator gets next match seat replacing a bot', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);   // Alice + Bob + 2 bots
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  assert.ok(playOut(t, ps[0].msgs), 'game ended');
+
+  hub.message(ps[0].cid, { t: 'start' });
+  const r = lastOf(dave.msgs, 'room');
+  assert.equal(r.status, 'playing');
+  const daveIdx = r.seats.findIndex(s => s.you);
+  assert.ok(daveIdx >= 0 && daveIdx < 4, 'Dave got a match seat (index < 4)');
+  assert.ok(lastOf(dave.msgs, 'state'), 'Dave gets new game state');
+});
+
+test('spectator receives game state broadcasts', (t) => {
+  // Use 1 human so bots hold 3 of 4 seats; advance past a human turn so bots run.
+  const { hub, ps, code } = startedGame(t, 1);
+  const dave = stranger(hub, 'Dave');
+  hub.message(dave.cid, { t: 'join', code });
+
+  const statesBefore = dave.msgs.filter(m => m.t === 'state').length;
+  // Advance past the first human turn (TURN_MS) so bots get to move.
+  advance(t, TURN_MS + BOT_STEP_MS * 5);
+  const statesAfter = dave.msgs.filter(m => m.t === 'state').length;
+  assert.ok(statesAfter > statesBefore, 'spectator receives subsequent game state broadcasts');
+});
+
+test('active list open flag', (t) => {
+  const { hub, ps, code } = startedGame(t, 2);   // 2 humans + 2 bot slots → open
+  const obs = stranger(hub, 'Obs');
+  const lobby = lastOf(obs.msgs, 'lobby');
+  assert.equal(lobby.active.length, 1);
+  assert.equal(lobby.active[0].open, true, 'room with bot slots has open=true');
+
+  // Fill the remaining 2 spectator slots
+  const c3 = stranger(hub, 'Carol');
+  hub.message(c3.cid, { t: 'join', code });
+  const c4 = stranger(hub, 'Dave');
+  hub.message(c4.cid, { t: 'join', code });
+
+  const obs2 = stranger(hub, 'Obs2');
+  const lobby2 = lastOf(obs2.msgs, 'lobby');
+  assert.equal(lobby2.active[0].open, false, 'full playing room has open=false');
 });

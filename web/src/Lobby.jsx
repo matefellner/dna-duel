@@ -207,6 +207,7 @@ export default function Lobby({ navigate }) {
                   <th>{t('col_host')}</th>
                   <th>{t('col_players')}</th>
                   <th>{t('col_round')}</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -216,6 +217,16 @@ export default function Lobby({ navigate }) {
                     <td>{r.host}</td>
                     <td>{t('active_players', { humans: r.humans, bots: r.bots })}</td>
                     <td>{r.round}</td>
+                    <td>
+                      {r.open && (
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => joinFromList(r.code)}
+                        >
+                          {t('btn_watch')}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

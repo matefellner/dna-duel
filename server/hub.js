@@ -89,7 +89,8 @@ function createHub({ rules, rng, log } = {}) {
           host: hostSeat ? hostSeat.name : '',
           humans,
           bots:   GAME_SEATS - humans,   // every match seat not held by a connected human (incl. taken-over seats)
-          round:  r.game ? r.game.getRound() : 0
+          round:  r.game ? r.game.getRound() : 0,
+          open:   nextHumans(r) < GAME_SEATS   // spectator slot available
         });
       }
     }
@@ -356,7 +357,23 @@ function createHub({ rules, rng, log } = {}) {
     }
 
     if (room.status === 'playing') {
-      sendTo(cid, { t: 'error', code: 'running', msg: 'A meccs már elkezdődött.' });
+      if (nextHumans(room) >= GAME_SEATS) {
+        sendTo(cid, { t: 'error', code: 'full', msg: 'A szoba tele van.' });
+        return;
+      }
+      // Join as spectator: append after the 4 match seats, like ended-room newcomers.
+      leaveCurrent(conn);
+      const name = suffixName(conn.name, room);
+      const seat = {
+        name, human: true, isBot: false, connected: true,
+        cid, token: conn.token, graceTimer: null
+      };
+      conn.roomCode = code;
+      room.seats = room.seats.concat(seat);
+      fixHost(room);
+      sendRoom(room);
+      sendTo(cid, room.game.stateMsg([]));
+      broadcastLobby();
       return;
     }
 
@@ -446,6 +463,7 @@ function createHub({ rules, rng, log } = {}) {
   }
 
   // Disconnected human in a running game: bot takes over after GRACE_MS.
+  // Only for match seats (idx < GAME_SEATS); spectator seats must not be passed here.
   function startGameGrace(room, seat) {
     if (seat.graceTimer) clearTimeout(seat.graceTimer);
     const game = room.game;
@@ -453,7 +471,7 @@ function createHub({ rules, rng, log } = {}) {
       seat.graceTimer = null;
       if (rooms.get(room.code) !== room || room.game !== game || room.status !== 'playing') return;
       const pid = room.seats.indexOf(seat);
-      if (pid < 0 || seat.connected) return;
+      if (pid < 0 || pid >= GAME_SEATS || seat.connected) return;
       game.takeover(pid);
       sendRoom(room);
       game.flush();
@@ -469,7 +487,8 @@ function createHub({ rules, rng, log } = {}) {
     if (room.status === 'waiting') { sendRoom(room); return; }
     clearTimeout(room.abandonTimer);
     room.abandonTimer = null;
-    if (room.status === 'playing') room.game.humanBack(room.seats.indexOf(seat));
+    const idx = room.seats.indexOf(seat);
+    if (room.status === 'playing' && idx < GAME_SEATS) room.game.humanBack(idx);
     fixHost(room);
     sendRoom(room);
     room.game.flush();
@@ -481,7 +500,11 @@ function createHub({ rules, rng, log } = {}) {
     const seat = room.seats.find(s => s.cid === cid && s.connected);
     if (!seat) return;
     seat.connected = false;
-    if (room.status === 'playing') startGameGrace(room, seat);
+    if (room.status === 'playing') {
+      const idx = room.seats.indexOf(seat);
+      if (idx < GAME_SEATS) startGameGrace(room, seat);
+      // spectator seats (idx >= GAME_SEATS): just mark disconnected, no takeover
+    }
     fixHost(room);
     checkAbandon(room);
     sendRoom(room);
@@ -493,10 +516,20 @@ function createHub({ rules, rng, log } = {}) {
     if (seat.graceTimer) { clearTimeout(seat.graceTimer); seat.graceTimer = null; }
     const c = seat.cid && conns.get(seat.cid);
     if (c && c.roomCode === room.code) c.roomCode = null;
-    if (room.seats.indexOf(seat) >= GAME_SEATS) {
-      // Newcomer in an ended room: not a match seat, so it simply goes away.
+    const idx = room.seats.indexOf(seat);
+    if (idx >= GAME_SEATS) {
+      // Spectator seat (newcomer in ended or playing room): not a match seat, just remove.
       room.seats = room.seats.filter(s => s !== seat);
+      seat.cid = null;
+      seat.token = null;
+      seat.connected = false;
       seat.left = true;
+      if (!room.seats.some(s => s.human && !s.left)) { deleteRoom(room); return; }
+      fixHost(room);
+      checkAbandon(room);
+      sendRoom(room);
+      broadcastLobby();
+      return;
     }
     seat.cid = null;
     seat.token = null;
@@ -551,7 +584,17 @@ function createHub({ rules, rng, log } = {}) {
     room.winner   = null;
     const game = createGame({
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
-      broadcast: msg => { for (const s of seats) if (s.cid && s.connected) sendTo(s.cid, msg); },
+      broadcast: msg => {
+        for (let i = 0; i < room.seats.length; i++) {
+          const s = room.seats[i];
+          // During playing: send to all seats (match + spectators).
+          // After match ends: only send to match seats (idx < GAME_SEATS) to avoid
+          // leaking the finished game's state to newcomers who joined afterwards.
+          if (s.cid && s.connected && (room.status === 'playing' || i < GAME_SEATS)) {
+            sendTo(s.cid, msg);
+          }
+        }
+      },
       onOver: winner => onGameOver(room, game, winner),
       onError: err => { log(err); deleteRoom(room); },
       onRound: () => { if (room.public) broadcastLobby(); }
@@ -570,7 +613,7 @@ function createHub({ rules, rng, log } = {}) {
     const room = conn.roomCode && rooms.get(conn.roomCode);
     const pid  = room && room.status === 'playing'
       ? room.seats.findIndex(s => s.cid === cid && s.connected) : -1;
-    if (pid < 0 || !room.game.intent(pid, obj)) sendInvalid(cid);
+    if (pid < 0 || pid >= GAME_SEATS || !room.game.intent(pid, obj)) sendInvalid(cid);
   }
 
   // ---- public API ----

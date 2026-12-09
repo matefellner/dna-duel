@@ -122,7 +122,12 @@ function dieCaption(die, ctx) {
 export default function Game({ room, code, onLeave }) {
   const net = useSyncExternalStore(subscribe, getSnapshot);
   const [lang, , t] = useLang();
-  const me = room.seats.findIndex(s => s.you);
+  const myIdx = room.seats.findIndex(s => s.you);
+  // A seat at index >= GAME_SEATS is a spectator: treat as -1 for all game logic
+  // (no own figure, no actions, 3rd-person logs, no turn checks).
+  const MAX_SEATS = 4;
+  const spectator = myIdx >= MAX_SEATS;
+  const me = spectator ? -1 : myIdx;
   const map = useMemo(() => G.buildMap(room.seq), [room.seq]);
 
   const [view, setView] = useState(null);        // { state, deadline } — what the board shows
@@ -407,6 +412,7 @@ export default function Game({ room, code, onLeave }) {
   let status = '';
   if (s) {
     if (isOver) status = endTitle + '.';
+    else if (spectator) status = t('spectating');
     else if (s.turn === me) status = myTurnOpen ? t('status_your_turn') : t('status_your_turn_wait');
     else status = t('status_their_turn', { name: pname(s.turn) });
   }

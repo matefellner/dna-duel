@@ -176,6 +176,8 @@ export default function Room({ code, navigate }) {
 
   const myIdx = room.seats.findIndex(s => s.you);
   const ended = room.status === 'ended';
+  // Show Game view when: playing (any seat), or ended as a match player (idx < MAX_SEATS).
+  // Spectators (myIdx >= MAX_SEATS) also see the Game view while playing.
   if (room.status === 'playing' || (ended && myIdx >= 0 && myIdx < MAX_SEATS)) {
     return <Game room={room} code={code} onLeave={leaveRoom} />;
   }
