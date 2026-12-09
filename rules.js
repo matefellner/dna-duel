@@ -274,14 +274,19 @@ function newGame(seq, rng, seats) {
     });
   }
 
-  // 4 heal + 3 weapon + 3 burst + 3 speed + 3 shield = 16 spots
-  var itemTypes = ['heal','heal','heal','heal',
-                   'weapon','weapon','weapon',
-                   'burst','burst','burst',
-                   'speed','speed','speed',
-                   'shield','shield','shield'];
-  shuffleArr(itemTypes, rng);
+  // 16 spots: 4 weapons, one on a random O of each phosphate no player starts on;
+  // the other 12 get 3 heal + 3 burst + 3 speed + 3 shield. Weapons never respawn.
   var items = {};
+  var startSet = {};
+  for (var si = 0; si < map.starts.length; si++) startSet[map.starts[si]] = true;
+  for (var wi = 0; wi < map.pIds.length; wi++) {
+    var pid0 = map.pIds[wi];
+    if (startSet[pid0]) continue;
+    var pf0 = pid0.slice(0, -1);   // 'L1.P' -> 'L1.'
+    items[pf0 + (rng() < 0.5 ? 'OP1' : 'OP2')] = { type: 'weapon', readyAt: 1 };
+  }
+  var itemTypes = shuffleArr(['heal','heal','heal','burst','burst','burst',
+                              'speed','speed','speed','shield','shield','shield'], rng);
 
   // Assign distinct profiles to bot seats (after all existing shuffles to preserve seeded outcomes)
   var profilePool = shuffleArr(PROFILES.slice(), rng);
@@ -289,8 +294,8 @@ function newGame(seq, rng, seats) {
   for (var pi = 0; pi < 4; pi++) {
     players[pi].profile = players[pi].isBot ? profilePool[poolIdx++] : null;
   }
-  for (var j = 0; j < map.itemIds.length; j++) {
-    items[map.itemIds[j]] = { type: itemTypes[j], readyAt: 1 };
+  for (var j = 0, k = 0; j < map.itemIds.length; j++) {
+    if (!items[map.itemIds[j]]) items[map.itemIds[j]] = { type: itemTypes[k++], readyAt: 1 };
   }
 
   return {
@@ -304,8 +309,20 @@ function newGame(seq, rng, seats) {
     lastRoll: 0,
     log: [],
     multi: multi,
-    over: null
+    over: null,
+    itemSeed: Math.floor(rng() * 4294967296)   // drives respawn types (state stays JSON-plain)
   };
+}
+
+// Respawned items are drawn from these (no weapon: only the 4 initial ones exist).
+var RESPAWN_TYPES = ['heal', 'burst', 'speed', 'shield'];
+
+// nextItemType(state) -> type; one mulberry32 step on state.itemSeed (deterministic per game).
+function nextItemType(state) {
+  var seed = (state.itemSeed || 0) >>> 0;
+  var x = makeRng(seed)();
+  state.itemSeed = (seed + 0x6D2B79F5) >>> 0;
+  return RESPAWN_TYPES[Math.floor(x * RESPAWN_TYPES.length)];
 }
 
 // itemAt(state, nodeId) -> type|null
@@ -567,6 +584,7 @@ function move(state, pid, toId) {
       }
       else if (itype === 'shield') player.shield = true;
       state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
+      state.items[nodeId].type = nextItemType(state);
     }
   }
 

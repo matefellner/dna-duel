@@ -513,7 +513,13 @@ test('move and shot events', (t) => {
         humanShot = lastOf(alice.msgs, 'state').events[0];
         assert.equal(humanShot.target, target);
       } else {
-        hub.message(alice.cid, { t: 'end' });
+        // Close in on the nearest enemy (standing still lets the bots win before she ever shoots).
+        const me = s.players[0].node;
+        const gap = id => Math.min(...s.players.filter(p => p.id !== 0 && p.alive)
+          .map(p => rules.shortestPath(s.map, id, p.node).length));
+        const dest = Object.keys(rules.reachable(s, 0)).reduce((b, id) => gap(id) < gap(b) ? id : b, me);
+        if (dest !== me) hub.message(alice.cid, { t: 'move', to: dest });
+        else hub.message(alice.cid, { t: 'end' });
       }
     } else {
       t.mock.timers.tick(BOT_STEP_MS);

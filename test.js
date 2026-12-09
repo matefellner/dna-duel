@@ -63,8 +63,8 @@ test('item spots', () => {
   const rng = G2.makeRng(1);
   const s = G2.newGame('ACTG', rng);
   const vals = Array.from(Object.values(s.items));
-  assert.strictEqual(vals.filter(v => v.type === 'heal').length, 4, '4 heal');
-  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 3, '3 weapon');
+  assert.strictEqual(vals.filter(v => v.type === 'heal').length, 3, '3 heal');
+  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 4, '4 weapon');
   assert.strictEqual(vals.filter(v => v.type === 'burst').length, 3, '3 burst');
   assert.strictEqual(vals.filter(v => v.type === 'speed').length, 3, '3 speed');
   assert.strictEqual(vals.filter(v => v.type === 'shield').length, 3, '3 shield');
@@ -92,8 +92,8 @@ test('new game', () => {
   assert.strictEqual(new Set(nodesArr).size, 4, 'all start nodes distinct');
   assert.ok(Array.from(s.players).every(p => p.hp === G.MAX_HP), 'all hp = MAX_HP');
   const vals = Array.from(Object.values(s.items));
-  assert.strictEqual(vals.filter(v => v.type === 'heal').length, 4, '4 heal items');
-  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 3, '3 weapon items');
+  assert.strictEqual(vals.filter(v => v.type === 'heal').length, 3, '3 heal items');
+  assert.strictEqual(vals.filter(v => v.type === 'weapon').length, 4, '4 weapon items');
   assert.strictEqual(vals.filter(v => v.type === 'burst').length, 3, '3 burst items');
   assert.strictEqual(vals.filter(v => v.type === 'speed').length, 3, '3 speed items');
   assert.strictEqual(vals.filter(v => v.type === 'shield').length, 3, '3 shield items');
@@ -279,7 +279,7 @@ test('respawn', () => {
   // Advance 4 full rounds (16 endTurns with 4 alive players, each wrap increments round)
   for (var i = 0; i < 16; i++) G2.endTurn(s);
   assert.strictEqual(s.round, 5, 'round = 5 after 4 full rounds');
-  assert.strictEqual(G2.itemAt(s, 'L0.OP2'), 'heal', 'item available after 4 rounds');
+  assert.ok(['heal', 'burst', 'speed', 'shield'].includes(G2.itemAt(s, 'L0.OP2')), 'a non-weapon item is available after 4 rounds');
   assert.strictEqual(G2.itemCountdown(s, 'L0.OP2'), 0, 'countdown 0 when ready');
 });
 
@@ -1432,4 +1432,52 @@ test('i18n keys match (web)', () => {
     assert.ok(en[k] !== '', `en.${k} is not empty`);
   });
   assertI18nParity(hu, en, 'web');
+});
+
+// --- weapon limit: 4 weapons, one per non-start phosphate, never respawned ---
+
+test('weapons: one on each non-start phosphate', () => {
+  const G2 = load();
+  for (let seed = 1; seed <= 50; seed++) {
+    const s = G2.newGame('ACTG', G2.makeRng(seed));
+    const starts = Array.from(s.map.starts);
+    const weaponIds = Object.keys(s.items).filter(id => s.items[id].type === 'weapon');
+    assert.strictEqual(weaponIds.length, 4, 'seed ' + seed + ': 4 weapons');
+    const phos = weaponIds.map(id => id.replace(/OP[12]$/, 'P')).sort();
+    const expected = Array.from(s.map.pIds).filter(p => !starts.includes(p)).sort();
+    assert.deepStrictEqual(phos, expected, 'seed ' + seed + ': one weapon per non-start phosphate');
+  }
+});
+
+test('respawn never brings a weapon back', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(7));
+  const seen = new Set();
+  for (let k = 0; k < 200; k++) {
+    s.turn = 0; s.round = 1; s.actions = 1; s.freeMoves = 0;
+    s.players[0].node = 'L0.P';
+    s.players[0].weapon = false; s.players[0].hp = 1; s.players[0].burst = 0; s.players[0].shield = false;
+    s.items['L0.OP1'] = { type: k === 0 ? 'weapon' : s.items['L0.OP1'].type, readyAt: 1 };
+    assert.strictEqual(G2.move(s, 0, 'L0.OP1'), true);
+    const t = s.items['L0.OP1'].type;
+    assert.ok(['heal', 'burst', 'speed', 'shield'].includes(t), 'respawned as ' + t);
+    seen.add(t);
+  }
+  assert.strictEqual(seen.size, 4, 'all four non-weapon types appear on respawn');
+});
+
+test('respawn type is deterministic per game seed', () => {
+  const G2 = load();
+  const run = () => {
+    const s = G2.newGame('ACTG', G2.makeRng(3));
+    const out = [];
+    for (let k = 0; k < 10; k++) {
+      s.turn = 0; s.round = 1; s.actions = 1; s.players[0].node = 'L0.P'; s.players[0].hp = 1;
+      s.items['L0.OP1'] = { type: 'heal', readyAt: 1 };
+      G2.move(s, 0, 'L0.OP1');
+      out.push(s.items['L0.OP1'].type);
+    }
+    return out.join(',');
+  };
+  assert.strictEqual(run(), run());
 });
