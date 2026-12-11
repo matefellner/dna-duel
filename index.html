@@ -31,6 +31,9 @@
   --reach: #e8368f; --reach-fill: rgba(232, 54, 143, .16);
   --heal: #e23b4e; --weapon: #2b2f3a; --burst: #f59e0b; --burst-dark: #7a4a00; --speed: #0891b2; --speed-ink: #ffffff;
   --shield: #aeb8c6; --shield-shine: #f1f4f8; --shield-edge: #36404f; --shield-ring: #64748b;
+  --mine: #2b2f3a; --mine-light: #e11d48; --mine-disc: #fde4e8;
+  --silver0: #f4f6f9; --silver1: #9aa5b4; --silver-edge: #5b6676;
+  --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #8a5a00; --epic-ink: #1f2430;
   --btn: #2b2f3a; --btn-text: #ffffff;
   --hit: #d63838; --miss: #6b6f7b;
   --overlay: rgba(20, 18, 14, .55);
@@ -53,6 +56,9 @@
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
   --heal: #ff5468; --weapon: #3a3f4d; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee; --speed-ink: #062a33;
   --shield: #b9c3d1; --shield-shine: #ffffff; --shield-edge: #05060c; --shield-ring: #b9c3d1;
+  --mine: #0b0d16; --mine-light: #ff4d6d; --mine-disc: #5a2330;
+  --silver0: #f4f6f9; --silver1: #8d98a8; --silver-edge: #d5dbe3;
+  --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #ffd84a; --epic-ink: #1f2430;
   --btn: #e7e9f2; --btn-text: #12152a;
   --hit: #ff6060; --miss: #9aa2b9;
   --overlay: rgba(4, 6, 14, .65);
@@ -309,6 +315,72 @@ aside {
 .shot-text.hit { fill: var(--hit); }
 .shot-text.miss { fill: var(--miss); }
 .shot-text.shield { fill: var(--shield-edge); stroke: var(--shield-shine); }
+
+/* --- panel: epic / mine chips, Jump / Mine buttons, 2d4 dice pair --- */
+.bchip-mine   { background: var(--mine-disc); color: var(--text); }
+.bchip-epic.silver { background: linear-gradient(135deg, var(--silver0), var(--silver1)); color: var(--epic-ink); border-color: var(--silver-edge); }
+.bchip-epic.gold   { background: linear-gradient(135deg, var(--gold0), var(--gold1)); color: var(--epic-ink); border-color: var(--gold-edge); }
+.bchip svg.big { width: 16px; height: 16px; }
+.buttons button.toggle[aria-pressed="true"] { outline: 2.5px solid var(--reach); outline-offset: 1px; background: var(--reach); color: #fff; }
+.buttons button[hidden], .buttons[hidden] { display: none; }
+.buttons kbd { font: inherit; font-size: 11px; opacity: .7; margin-left: 4px; }
+.dice-pair { display: flex; align-items: center; gap: 4px; flex: none; }
+.dice-pair[hidden] { display: none; }
+.dice-pair.pop .die { animation: pop .45s ease-out; }
+.die.small { width: 38px; height: 38px; font-size: 21px; border-radius: 9px; }
+.die[hidden] { display: none; }
+.dice-sum { font-size: 15px; font-weight: 800; color: var(--muted); }
+.dice-sum b { color: var(--text); font-size: 20px; }
+
+/* --- mines --- */
+.item-mine { fill: var(--mine-disc); stroke: var(--mine); stroke-width: 1.4; }
+.mine-spikes { stroke: var(--mine); stroke-linecap: round; fill: none; }
+.mine-body { fill: var(--mine); }
+.mine-light { fill: var(--mine-light); }
+.mine { pointer-events: none; }
+.mine-ring { fill: var(--panel); fill-opacity: .55; stroke-width: 2.4; }
+.mine-hidden { opacity: .55; }
+.mine-hidden .mine-ring { stroke-dasharray: 3 3; }
+.mine-blast { fill: none; stroke: var(--mine-light); stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes blast { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+/* --- epic items --- */
+.silver-stop0 { stop-color: var(--silver0); } .silver-stop1 { stop-color: var(--silver1); }
+.gold-stop0 { stop-color: var(--gold0); } .gold-stop1 { stop-color: var(--gold1); }
+.epic-disc.epic-silver { fill: url(#grad-silver); stroke: var(--silver-edge); }
+.epic-disc.epic-gold { fill: url(#grad-gold); stroke: var(--gold-edge); }
+.epic-inner { fill: none; stroke: #ffffff; opacity: .7; }
+.eg-line { fill: none; stroke: var(--epic-ink); stroke-linecap: round; stroke-linejoin: round; }
+.eg-line.eg-heal { stroke: var(--heal); }
+.eg-fill { fill: var(--epic-ink); }
+.epic-glow { fill: none; stroke-width: 4; opacity: .45; }
+.epic-glow.epic-silver { stroke: var(--silver1); }
+.epic-glow.epic-gold { stroke: var(--gold1); animation: pulse 1.6s ease-in-out infinite; }
+.epic-ghost { opacity: .62; }
+.epic-warn-track { stroke-dasharray: 3 4; }
+.epic-warn-arc.epic-silver { stroke: var(--silver-edge); }
+.epic-warn-arc.epic-gold { stroke: var(--gold1); }
+.bubble { stroke: var(--fig-outer); stroke-width: 1.4; fill: var(--atom-bg); }
+.bubble.warn.epic-silver, .bubble.own.epic-silver { fill: url(#grad-silver); }
+.bubble.warn.epic-gold, .bubble.own.epic-gold { fill: url(#grad-gold); }
+.bubble.vanish { fill: var(--panel); stroke: var(--muted); }
+.bubble-text { fill: var(--epic-ink); font-size: 10.5px; font-weight: 800; text-anchor: middle; dominant-baseline: central; stroke: none; paint-order: normal; }
+.bubble.vanish + .bubble-text { fill: var(--text); }
+.fig text.bubble-text { fill: var(--epic-ink); font-size: 10.5px; stroke: none; paint-order: normal; }
+.epic-pulse { fill: none; stroke-width: 4; pointer-events: none; animation: blast .5s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.epic-pulse.epic-silver { stroke: var(--silver-edge); }
+.epic-pulse.epic-gold { stroke: var(--gold1); }
+
+/* --- jump epic --- */
+.node.jump { cursor: pointer; }
+.node.jump .hitarea { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
+.node.jump:hover .hitarea { stroke-width: 3.5; fill: var(--reach-fill); }
+.jump-aim { stroke-dasharray: 3 7; }
+.jump-trail { stroke-width: 3; stroke-dasharray: 2 8; stroke-linecap: round; opacity: .7; pointer-events: none; }
+.tut-jump { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
+.tut-hop { fill: none; stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
+.tut-epics { margin-top: 8px; grid-template-columns: 34px auto 1fr; font-size: 13.5px; }
+.tut-epics b::first-letter { text-transform: uppercase; }
 </style>
 </head>
 <body class="busy">
@@ -340,6 +412,8 @@ aside {
         <linearGradient id="grad-G" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopG0"/><stop offset="100%" class="stopG1"/></linearGradient>
         <linearGradient id="grad-C" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopC0"/><stop offset="100%" class="stopC1"/></linearGradient>
         <linearGradient id="grad-shield" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="shield-stop0"/><stop offset="100%" class="shield-stop1"/></linearGradient>
+        <linearGradient id="grad-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="silver-stop0"/><stop offset="100%" class="silver-stop1"/></linearGradient>
+        <linearGradient id="grad-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="gold-stop0"/><stop offset="100%" class="gold-stop1"/></linearGradient>
         <filter id="fig-shadow" x="-50%" y="-50%" width="200%" height="200%">
           <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#000000" flood-opacity=".45"/>
         </filter>
@@ -348,6 +422,7 @@ aside {
       <g id="layer-bonds"></g>
       <g id="layer-nodes"></g>
       <g id="layer-items"></g>
+      <g id="layer-mines"></g>
       <g id="layer-path"></g>
       <g id="layer-figs"></g>
       <g id="layer-fx"></g>
@@ -357,6 +432,7 @@ aside {
     <div class="status" id="status"></div>
     <div class="row">
       <div class="die" id="die">–</div>
+      <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
       <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
     </div>
     <div class="row between">
@@ -364,6 +440,10 @@ aside {
       <div class="round"><span id="lbl-round">Kör:</span> <b id="round-n">1</b></div>
     </div>
     <ul class="players" id="players"></ul>
+    <div class="buttons" id="act-btns" hidden>
+      <button type="button" id="btn-jump" class="toggle" aria-pressed="false" hidden disabled></button>
+      <button type="button" id="btn-mine" hidden disabled></button>
+    </div>
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
       <button type="button" id="btn-new" class="secondary">Új játék</button>
@@ -409,6 +489,9 @@ aside {
   var STEP_MS = 150;
   var BOT_GAP_MS = 400;
   var SHOT_MS = 750;
+  var JUMP_MS = 420;     // jump epic hop
+  var PIP_N = 8;         // 2d4: at most 8 actions
+  var ME = 0;            // the only human seat
   var FIG_LABEL = ['', '1', '2', '3'];  // [0] set by rebuildDicts()
   var FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
   var FIG_R = 24;
@@ -530,7 +613,7 @@ aside {
       pip_free_title: 'ingyen lépés',
       tut0_title: 'A cél és a kör',
       tut0_text: 'Te (a rózsaszín <b>„Te"</b> figura) és <b>3 bot</b>, mindenki mindenki ellen. Az nyer, aki utolsóként áll.|A köröd elején dobsz két négyoldalú kockával (2–8): <b>a két szám összege = ennyi akciód</b> van.|<b>Lépés:</b> 1 akció kötésenként. <b>Lövés:</b> 2 akció. Szabadon keverheted, pl. lép 1, lő, lép 2.|A megmaradt akció elvész. A kört bármikor lezárhatod a <b>Kör vége</b> gombbal.',
-      tut0_lbl: 'dobás: 5|5 akció|lép 1|lő 2|lép 2',
+      tut0_lbl: 'dobás: 2+3 = 5|5 akció|lép 1|lő 2|lép 2',
       tut1_title: 'Lépés',
       tut1_text: 'Minden kötés <b>1 lépés</b>. Kattints egy kiemelt mezőre: a legrövidebb úton odamész.|Foglalt mezőn <b>átmehetsz</b>, de nem állhatsz meg rajta.|A két szál között csak a bázispárokon át lehet átjutni.',
       tut1_lbl: 'dobás: 4 → elérhető mezők kiemelve|foglalt:|csak át|túl messze',
@@ -540,13 +623,111 @@ aside {
       tut3_title: 'Bázisok',
       tut3_text: 'A két szál között 4 bázispár van; minden bázis <b>egyetlen mező</b>, egy szoba.|A bónusz <b>csak addig él, amíg a bázison állsz</b>.|Átkelés a másik szálra: cukor → bázis → párja → cukor (3 lépés).',
       tut4_title: 'Tárgyak az oxigéneken',
-      tut4_text: 'Mindenki egy <b>foszfáton (P)</b> kezd. Minden foszfát két szélső oxigénjén tárgy vár.|Rálépsz, és felveszed, ingyen. Ha nem veheted fel (pl. teli élettel), ott marad.|A felvett tárgy helyén <b>4 kör múlva</b> új tárgy jelenik meg (élet, burst, gyorsítás vagy pajzs; életből és pajzsból egyszerre legfeljebb 4 lehet a pályán); addig visszaszámláló mutatja, hány kör van hátra.|Fegyverből csak <b>4</b> van: egy-egy azon a foszfáton, amelyen senki sem kezd. Nem termelődik újra.',
+      tut4_text: 'Mindenki egy <b>foszfáton (P)</b> kezd. Minden foszfát két szélső oxigénjén tárgy vár.|Rálépsz, és felveszed, ingyen. Ha nem veheted fel (pl. teli élettel), ott marad.|A felvett tárgy helyén <b>4 kör múlva</b> új tárgy jelenik meg (élet, burst, gyorsítás, pajzs vagy akna; életből, pajzsból és aknából egyszerre legfeljebb 4 lehet a pályán); addig visszaszámláló mutatja, hány kör van hátra.|Fegyverből csak <b>4</b> van: egy-egy azon a foszfáton, amelyen senki sem kezd. Nem termelődik újra.',
       tut4_lbl: 'tárgy: lépj rá!|(+1 élet)|felvették:|még 3 kör|foszfát',
       tut5_title: 'Tárgytípusok',
       tut5_text: 'Felvétel rálépéssel, akció nélkül. A bónuszaidat a figurádon és oldalt a panelen is látod.',
       tut6_title: 'Jelvények, botok, győzelem',
       tut6_text: 'A bónuszok jelvényként látszanak a figurán: fegyver, burst-töltet, gyorsítás (hány aktív), pajzs.|A botok, ha tudnak, a <b>legjobb esélyű célra</b> lőnek; ha nem, lőállásba vagy a legközelebbi ellenfél felé lépnek, útba ejtve bázist vagy tárgyat.|Ha mindhárom bot kiesik, <b>nyertél</b>. Ha te esel ki, vége a játéknak.',
-      tut6_lbl: 'burst: 6 töltet|gyorsítás: 2 aktív|3 bot|utolsó álló nyer'
+      tut6_lbl: 'burst: 6 töltet|gyorsítás: 2 aktív|3 bot|utolsó álló nyer',
+      // epic items, mines, jump, 2d4 (same wording as web/src/i18n.json)
+      item_mine_name: 'akna',
+      item_mine_title: 'Akna',
+      item_mine_desc: '3 akna töltet (legfeljebb 3); Szóköz / Akna gomb: lerakás a meződre, 1 akció',
+      item_mine_no: 'már 3 aknád van',
+      bonus_mine_chip: 'akna ×{n}',
+      bonus_mine_title: 'Akna: {n} töltet — Szóköz / Akna gomb: lerakás a meződre (1 akció). Aki rálép, 1 sebzést kap és megáll.',
+      epic_tier_silver: 'ezüst',
+      epic_tier_gold: 'arany',
+      epic_cat_heal: 'gyógyítás',
+      epic_cat_weapon: 'fegyver',
+      epic_cat_burst: 'burst',
+      epic_cat_speed: 'gyorsítás',
+      epic_cat_shield: 'pajzs',
+      epic_cat_camo: 'álca',
+      epic_cat_jump: 'ugrás',
+      epic_cat_mine: 'rejtett akna',
+      epic_heal_silver: '+1 élet minden 2. saját köröd elején (legfeljebb 5)',
+      epic_heal_gold: '+1 élet minden saját köröd elején (legfeljebb 5)',
+      epic_weapon_silver: '+1 lőtáv',
+      epic_weapon_gold: '+2 lőtáv',
+      epic_burst_silver: 'minden saját köröd első lövése dupla sebzés',
+      epic_burst_gold: 'minden lövésed dupla sebzés',
+      epic_speed_silver: '+1 ingyen lépés minden saját körödben',
+      epic_speed_gold: '+2 ingyen lépés minden saját körödben',
+      epic_shield_silver: 'elnyeli az első 3 találatot, akció-levonás nélkül',
+      epic_shield_gold: 'minden találatot elnyel, akció-levonás nélkül',
+      epic_camo_silver: 'védő +1: nehezebb eltalálni',
+      epic_camo_gold: 'védő +2: nehezebb eltalálni',
+      epic_jump_silver: 'körönként 1 ugrás légvonalban, kis sugarú körön belül (200), 1 akció',
+      epic_jump_gold: 'körönként 1 ugrás légvonalban, nagy sugarú körön belül (320), 1 akció',
+      epic_mine_silver: '2 rejtett akna töltet nélkül; csak te látod őket',
+      epic_mine_gold: '4 rejtett akna töltet nélkül; csak te látod őket',
+      bonus_epic_chip: '{tier} {cat}',
+      bonus_epic_chip_own: '{tier} {cat} · {n} kör',
+      bonus_epic_uses: ' ({n} maradt)',
+      bonus_epic_title: 'Epikus tárgy ({tier} {cat}): {desc}.',
+      bonus_epic_title_own: 'Még {n} körig a tiéd.',
+      tip_epic_warn: 'Epikus tárgy érkezik ({tier} {cat})',
+      tip_epic_warn_in: '{n} kör múlva landol; aki akkor itt áll, megkapja',
+      tip_epic_warn_now: 'ebben a körben landol',
+      tip_epic_item: 'Epikus tárgy ({tier} {cat})',
+      tip_epic_vanish: 'Lépj rá vagy menj át rajta; {n} kör múlva eltűnik',
+      tip_mine: 'Akna ({name}) — rálépve 1 sebzés, ott megállsz; {n} kör múlva eltűnik',
+      tip_mine_own: 'A te aknád (rád nem hat); {n} kör múlva eltűnik',
+      tip_mine_own_hidden: 'A rejtett aknád: csak te látod; {n} kör múlva eltűnik',
+      tip_jump: 'Kattints az ugráshoz (1 akció), marad {left} akció',
+      tip_jump_out: 'Ugrás módban csak a szaggatott karikás mezőkre ugorhatsz',
+      shot_mine: 'AKNA −{dmg}',
+      shot_mine_shielded: 'AKNA · PAJZS',
+      shot_epic_shielded: 'EPIKUS PAJZS',
+      dice_pair: '{a}+{b}={sum}',
+      log_roll_dice: 'dobás {roll} → {n} akció',
+      status_jump_mode: 'Ugrás: kattints egy szaggatott karikás mezőre (J / Esc: vissza a lépéshez).',
+      btn_jump: 'Ugrás',
+      btn_jump_title: 'Ugrás mód be/ki (J): csak az ugrás-célpontok látszanak',
+      btn_mine: 'Akna ×{n}',
+      btn_mine_title: 'Akna lerakása a meződre (Szóköz), 1 akció',
+      key_space: 'Szóköz',
+      log_jump: '{name} ugrott → {node}',
+      log_jump_you: 'Ugrottál → {node}',
+      log_epic_warn: 'Epikus tárgy érkezik {n} kör múlva: {tier} {cat} — {node}',
+      log_epic_land: 'Landolt: {tier} {cat} — {node}',
+      log_epic_land_pid: 'Landolt: {tier} {cat} — {node}; {name} épp ott állt, megkapta',
+      log_epic_land_you: 'Landolt: {tier} {cat} — {node}; épp ott álltál, megkaptad',
+      log_epic_pick: '{name}: epikus {tier} {cat} felvéve',
+      log_epic_pick_you: 'Epikus tárgyat vettél fel: {tier} {cat}',
+      log_epic_heal: '{name}: +1 élet (epikus gyógyítás)',
+      log_epic_heal_you: '+1 élet (epikus gyógyítás)',
+      log_epic_expire: '{name}: lejárt az epikus tárgy ({tier} {cat})',
+      log_epic_expire_you: 'Lejárt az epikus tárgyad ({tier} {cat})',
+      log_epic_vanish: 'Eltűnt, senki nem vette fel: {tier} {cat} — {node}',
+      log_mine_set: '{name}: akna lerakva — {node}',
+      log_mine_set_you: 'Aknát raktál le — {node}',
+      log_mine_set_hidden: '{name}: rejtett akna lerakva — {node} (csak te látod)',
+      log_mine_set_hidden_you: 'Rejtett aknát raktál le — {node} (csak te látod)',
+      log_mine_gone: '{name} aknája eltűnt — {node}',
+      log_mine_gone_you: 'Az aknád eltűnt — {node}',
+      log_mine_gone_hidden: '{name} rejtett aknája eltűnt — {node}',
+      log_mine_gone_hidden_you: 'A rejtett aknád eltűnt — {node}',
+      log_mine_hit: '{name} aknára lépett ({owner} aknája, {node}) — {outcome}',
+      log_mine_hit_you: 'Aknára léptél ({owner} aknája, {node}) — {outcome}',
+      log_mine_hit_hidden: '{name} rejtett aknára lépett ({owner} aknája, {node}) — {outcome}',
+      log_mine_hit_hidden_you: 'Rejtett aknára léptél ({owner} aknája, {node}) — {outcome}',
+      log_mine_hit_own: '{name} a te aknádra lépett ({node}) — {outcome}',
+      log_mine_hit_own_hidden: '{name} a rejtett aknádra lépett ({node}) — {outcome}',
+      log_mine_dmg: '−{dmg}',
+      log_mine_shielded: 'a pajzs elnyelte (pajzs elveszett)',
+      log_mine_epic_shielded: 'az epikus pajzs elnyelte',
+      log_shot_epic_shielded_outcome: 'TALÁLT, de az epikus pajzs elnyelte',
+      log_epic_burst_suffix: ' [epikus ×2]',
+      tut7_title: 'Epikus tárgyak',
+      tut7_text: '<b>15 körönként</b> egy epikus tárgy érkezik (15., 30., 45. kör…). <b>6 körrel előtte</b> mindenki látja a helyét: visszaszámláló gyűrű, a szint kerete és a kategória ikonja.|Két szint: <b>ezüst</b> (70%) és <b>arany</b> (30%), 8 kategória. Aki a landoláskor ott áll, azonnal megkapja; különben ott marad, amíg valaki rá nem lép vagy át nem megy rajta.|A fel nem vett tárgy <b>10 kör</b> múlva eltűnik a pályáról.|Felvétel után <b>8 körig</b> tart; egyszerre egy lehet nálad, az új lecseréli a régit. A hátralévő köreidet <b>csak te látod</b> (a jelvényen és a panelen), a többiek csak a jelvényt.',
+      tut7_lbl: 'érkezik: még 4 kör|a pályán: 7 körig|nálad: még 5 kör|másnál: szám nélkül',
+      tut7_rows: 'ezüst: +1 élet minden 2. saját körben · arany: minden saját körben (max 5)|ezüst: +1 lőtáv · arany: +2 lőtáv|ezüst: a kör első lövése dupla sebzés · arany: minden lövés dupla|ezüst: +1 ingyen lépés körönként · arany: +2|ezüst: elnyeli az első 3 találatot · arany: mindet (nincs −1 akció)|ezüst: védő +1 · arany: védő +2 — nehezebb eltalálni|körönként 1 ugrás légvonalban, kötésektől függetlenül, 1 akció · ezüst: kis sugár · arany: nagy sugár|ezüst: 2 · arany: 4 rejtett akna, töltet nélkül; csak te látod őket',
+      tut8_title: 'Ugrás, akna',
+      tut8_text: '<b>Ugrás</b> (ugrás epikus tárggyal): körönként egyszer, 1 akcióért légvonalban ugorhatsz egy szabad mezőre a sugáron belül. A célpontokat szaggatott karika jelöli; ha egy mező gyalog is elérhető, az <b>Ugrás</b> gombbal (J) válts ugrás módba. Csak a célmező tárgyát veszed fel.|<b>Akna</b>: az akna tárgy 3 töltetet ad. <b>Szóköz</b> vagy az <b>Akna</b> gomb: lerakod a meződre (1 akció), aztán továbbmehetsz. Egyszerre legfeljebb 3 aknád lehet a pályán; 5 kör múlva eltűnik.|Aki más aknájára lép (vagy ugrik), <b>1 sebzést</b> kap (a pajzs elnyeli) és ott megáll. A saját aknád rád nem hat. A normál akna mindenkinek látszik, a gazdája színes karikájával; a <b>rejtett aknát</b> (epikus) csak a gazdája látja.',
+      tut8_lbl: 'ugrás: légvonalban|más aknája|rejtett aknád|akna tárgy|Szóköz = akna'
     },
     en: {
       page_title: 'DNA Duel',
@@ -652,7 +833,7 @@ aside {
       pip_free_title: 'free move',
       tut0_title: 'Goal and Turn',
       tut0_text: 'You (the pink <b>“You”</b> token) versus <b>3 bots</b>, everyone vs everyone. Last one standing wins.|At the start of your turn you roll two four-sided dice (2–8): <b>their sum = your actions</b>.|<b>Move:</b> 1 action per bond. <b>Shoot:</b> 2 actions. Mix freely, e.g. move 1, shoot, move 2.|Leftover actions are lost. End your turn anytime with the <b>End Turn</b> button.',
-      tut0_lbl: 'roll: 5|5 actions|move 1|shoot 2|move 2',
+      tut0_lbl: 'roll: 2+3 = 5|5 actions|move 1|shoot 2|move 2',
       tut1_title: 'Moving',
       tut1_text: 'Each bond is <b>1 step</b>. Click a highlighted node to move via the shortest path.|You can pass through <b>occupied nodes</b> but cannot stop on them.|You can only cross between strands through base pairs.',
       tut1_lbl: 'roll: 4 → reachable nodes highlighted|occupied:|pass only|too far',
@@ -662,13 +843,111 @@ aside {
       tut3_title: 'Bases',
       tut3_text: 'There are 4 base pairs between the strands; each base is <b>one node</b>, a room.|The bonus is active <b>only while you stand on the base</b>.|Cross to the other strand: sugar → base → its pair → sugar (3 steps).',
       tut4_title: 'Items on oxygens',
-      tut4_text: 'Everyone starts on a <b>phosphate (P)</b>. Each phosphate has an item on its two outer oxygens.|Step on it to pick it up for free. If you cannot take it (e.g. full HP), it stays.|<b>4 turns</b> after an item is taken, a new one appears in its slot (heal, burst, speed or shield; at most 4 heals and 4 shields on the board at once); a countdown shows how many turns remain.|There are only <b>4 weapons</b>, one on each phosphate nobody starts on. They never respawn.',
+      tut4_text: 'Everyone starts on a <b>phosphate (P)</b>. Each phosphate has an item on its two outer oxygens.|Step on it to pick it up for free. If you cannot take it (e.g. full HP), it stays.|<b>4 turns</b> after an item is taken, a new one appears in its slot (heal, burst, speed, shield or mine; at most 4 heals, 4 shields and 4 mines on the board at once); a countdown shows how many turns remain.|There are only <b>4 weapons</b>, one on each phosphate nobody starts on. They never respawn.',
       tut4_lbl: 'item: step on it!|(+1 HP)|taken:|3 turns left|phosphate',
       tut5_title: 'Item types',
       tut5_text: 'Pick up by stepping on it, no action required. Bonuses are shown on your token and in the side panel.',
       tut6_title: 'Badges, bots, victory',
       tut6_text: 'Bonuses appear as badges on your token: weapon, burst charges, speed (how many active), shield.|Bots shoot the highest-odds target when possible; otherwise move toward a firing position or the nearest enemy, picking up items along the way.|If all three bots are eliminated, <b>you win</b>. If you are eliminated, the game is over.',
-      tut6_lbl: 'burst: 6 charges|speed: 2 active|3 bots|last standing wins'
+      tut6_lbl: 'burst: 6 charges|speed: 2 active|3 bots|last standing wins',
+      // epic items, mines, jump, 2d4 (same wording as web/src/i18n.json)
+      item_mine_name: 'mine',
+      item_mine_title: 'Mine',
+      item_mine_desc: '3 mine charges (max 3); Space / Mine button: drop one on your node, 1 action',
+      item_mine_no: 'you already have 3 mines',
+      bonus_mine_chip: 'mine ×{n}',
+      bonus_mine_title: 'Mines: {n} charge(s) — Space / Mine button drops one on your node (1 action). Whoever steps on it takes 1 damage and stops.',
+      epic_tier_silver: 'silver',
+      epic_tier_gold: 'gold',
+      epic_cat_heal: 'healing',
+      epic_cat_weapon: 'weapon',
+      epic_cat_burst: 'burst',
+      epic_cat_speed: 'speed',
+      epic_cat_shield: 'shield',
+      epic_cat_camo: 'camo',
+      epic_cat_jump: 'jump',
+      epic_cat_mine: 'hidden mines',
+      epic_heal_silver: '+1 HP at the start of every 2nd own turn (max 5)',
+      epic_heal_gold: '+1 HP at the start of every own turn (max 5)',
+      epic_weapon_silver: '+1 range',
+      epic_weapon_gold: '+2 range',
+      epic_burst_silver: 'the first shot of each own turn deals double damage',
+      epic_burst_gold: 'every shot deals double damage',
+      epic_speed_silver: '+1 free move each own turn',
+      epic_speed_gold: '+2 free moves each own turn',
+      epic_shield_silver: 'absorbs the first 3 hits, no action penalty',
+      epic_shield_gold: 'absorbs every hit, no action penalty',
+      epic_camo_silver: 'defence +1: harder to hit',
+      epic_camo_gold: 'defence +2: harder to hit',
+      epic_jump_silver: '1 straight-line jump per own turn within a small radius (200), 1 action',
+      epic_jump_gold: '1 straight-line jump per own turn within a large radius (320), 1 action',
+      epic_mine_silver: '2 hidden mines without charges; only you can see them',
+      epic_mine_gold: '4 hidden mines without charges; only you can see them',
+      bonus_epic_chip: '{tier} {cat}',
+      bonus_epic_chip_own: '{tier} {cat} · {n} rd',
+      bonus_epic_uses: ' ({n} left)',
+      bonus_epic_title: 'Epic item ({tier} {cat}): {desc}.',
+      bonus_epic_title_own: 'Yours for {n} more round(s).',
+      tip_epic_warn: 'Epic item incoming ({tier} {cat})',
+      tip_epic_warn_in: 'lands in {n} round(s); whoever stands here then gets it',
+      tip_epic_warn_now: 'lands this round',
+      tip_epic_item: 'Epic item ({tier} {cat})',
+      tip_epic_vanish: 'Step on or through it; vanishes in {n} round(s)',
+      tip_mine: 'Mine ({name}) — stepping in deals 1 damage and stops you; gone in {n} round(s)',
+      tip_mine_own: 'Your mine (harmless to you); gone in {n} round(s)',
+      tip_mine_own_hidden: 'Your hidden mine: only you see it; gone in {n} round(s)',
+      tip_jump: 'Click to jump here (1 action), {left} action(s) left',
+      tip_jump_out: 'In jump mode you can only jump to the dashed-ring nodes',
+      shot_mine: 'MINE −{dmg}',
+      shot_mine_shielded: 'MINE · SHIELD',
+      shot_epic_shielded: 'EPIC SHIELD',
+      dice_pair: '{a}+{b}={sum}',
+      log_roll_dice: 'roll {roll} → {n} action(s)',
+      status_jump_mode: 'Jump: click a dashed-ring node (J / Esc: back to walking).',
+      btn_jump: 'Jump',
+      btn_jump_title: 'Toggle jump mode (J): only the jump targets are shown',
+      btn_mine: 'Mine ×{n}',
+      btn_mine_title: 'Drop a mine on your node (Space), 1 action',
+      key_space: 'Space',
+      log_jump: '{name} jumped → {node}',
+      log_jump_you: 'You jumped → {node}',
+      log_epic_warn: 'Epic item in {n} round(s): {tier} {cat} — {node}',
+      log_epic_land: 'Landed: {tier} {cat} — {node}',
+      log_epic_land_pid: 'Landed: {tier} {cat} — {node}; {name} was standing there and got it',
+      log_epic_land_you: 'Landed: {tier} {cat} — {node}; you were standing there and got it',
+      log_epic_pick: '{name} picked up an epic: {tier} {cat}',
+      log_epic_pick_you: 'You picked up an epic: {tier} {cat}',
+      log_epic_heal: '{name}: +1 HP (epic healing)',
+      log_epic_heal_you: '+1 HP for you (epic healing)',
+      log_epic_expire: '{name}: epic item ended ({tier} {cat})',
+      log_epic_expire_you: 'Your epic item ended ({tier} {cat})',
+      log_epic_vanish: 'Vanished unclaimed: {tier} {cat} — {node}',
+      log_mine_set: '{name} laid a mine — {node}',
+      log_mine_set_you: 'You laid a mine — {node}',
+      log_mine_set_hidden: '{name} laid a hidden mine — {node} (only you see it)',
+      log_mine_set_hidden_you: 'You laid a hidden mine — {node} (only you see it)',
+      log_mine_gone: '{name}\'s mine expired — {node}',
+      log_mine_gone_you: 'Your mine expired — {node}',
+      log_mine_gone_hidden: '{name}\'s hidden mine expired — {node}',
+      log_mine_gone_hidden_you: 'Your hidden mine expired — {node}',
+      log_mine_hit: '{name} stepped on a mine ({owner}\'s, {node}) — {outcome}',
+      log_mine_hit_you: 'You stepped on a mine ({owner}\'s, {node}) — {outcome}',
+      log_mine_hit_hidden: '{name} stepped on a hidden mine ({owner}\'s, {node}) — {outcome}',
+      log_mine_hit_hidden_you: 'You stepped on a hidden mine ({owner}\'s, {node}) — {outcome}',
+      log_mine_hit_own: '{name} stepped on your mine ({node}) — {outcome}',
+      log_mine_hit_own_hidden: '{name} stepped on your hidden mine ({node}) — {outcome}',
+      log_mine_dmg: '−{dmg}',
+      log_mine_shielded: 'the shield absorbed it (shield lost)',
+      log_mine_epic_shielded: 'the epic shield absorbed it',
+      log_shot_epic_shielded_outcome: 'HIT, but the epic shield absorbed it',
+      log_epic_burst_suffix: ' [epic ×2]',
+      tut7_title: 'Epic items',
+      tut7_text: 'An epic item arrives <b>every 15 rounds</b> (round 15, 30, 45…). <b>6 rounds earlier</b> everyone sees where: a countdown ring, the tier frame and the category icon.|Two tiers: <b>silver</b> (70%) and <b>gold</b> (30%), 8 categories. Whoever stands on the node when it lands gets it at once; otherwise it lies there until someone steps on or through it.|An unclaimed epic <b>vanishes after 10 rounds</b>.|Once picked up it lasts <b>8 rounds</b>; you hold one at a time, a new one replaces the old. <b>Only you see</b> your rounds left (on the badge and in the panel); others see just the badge.',
+      tut7_lbl: 'incoming: 4 rounds|on the board: 7 rounds|yours: 5 rounds left|someone else: no number',
+      tut7_rows: 'silver: +1 HP every 2nd own turn · gold: every own turn (max 5)|silver: +1 range · gold: +2 range|silver: first shot of each turn deals double · gold: every shot double|silver: +1 free move per turn · gold: +2|silver: absorbs the first 3 hits · gold: all of them (no −1 action)|silver: defence +1 · gold: defence +2 — harder to hit|1 straight-line jump per turn, ignoring bonds, 1 action · silver: small radius · gold: large radius|silver: 2 · gold: 4 hidden mines, no charges needed; only you see them',
+      tut8_title: 'Jump, mines',
+      tut8_text: '<b>Jump</b> (with a jump epic): once per turn, for 1 action, jump in a straight line to any free node within the radius. Targets have a dashed ring; if a node is also walkable, switch to jump mode with the <b>Jump</b> button (J). Only the landing node\'s item is picked up.|<b>Mines</b>: the mine item gives 3 charges. <b>Space</b> or the <b>Mine</b> button drops one on your node (1 action); then you may move on. At most 3 of your mines on the board at once; each one goes away after 5 rounds.|Whoever steps (or jumps) onto someone else\'s mine takes <b>1 damage</b> (a shield absorbs it) and stops there. Your own mines never hurt you. Normal mines are visible to all, ringed in the owner\'s colour; a <b>hidden mine</b> (epic) is seen only by its owner.',
+      tut8_lbl: 'jump: straight line|someone\'s mine|your hidden mine|mine item|Space = mine'
     }
   };
   /*I18N-END*/
@@ -693,7 +972,8 @@ aside {
       weapon: { name: t('item_weapon_name'), title: t('item_weapon_title'), desc: t('item_weapon_desc'), color: 'var(--weapon)',      no: t('item_weapon_no') },
       burst:  { name: t('item_burst_name'),  title: t('item_burst_title'),  desc: t('item_burst_desc'),  color: 'var(--burst)',       no: t('item_burst_no') },
       speed:  { name: t('item_speed_name'),  title: t('item_speed_title'),  desc: t('item_speed_desc'),  color: 'var(--speed)',       no: t('item_speed_no') },
-      shield: { name: t('item_shield_name'), title: t('item_shield_title'), desc: t('item_shield_desc'), color: 'var(--shield-ring)', no: t('item_shield_no') }
+      shield: { name: t('item_shield_name'), title: t('item_shield_title'), desc: t('item_shield_desc'), color: 'var(--shield-ring)', no: t('item_shield_no') },
+      mine:   { name: t('item_mine_name'),   title: t('item_mine_title'),   desc: t('item_mine_desc'),   color: 'var(--mine)',        no: t('item_mine_no') }
     };
   }
   rebuildDicts();
@@ -702,7 +982,7 @@ aside {
   var $ = function (id) { return document.getElementById(id); };
   var L = {
     sugar: $('layer-sugar'), bonds: $('layer-bonds'), nodes: $('layer-nodes'),
-    items: $('layer-items'), path: $('layer-path'), figs: $('layer-figs'), fx: $('layer-fx')
+    items: $('layer-items'), mines: $('layer-mines'), path: $('layer-path'), figs: $('layer-figs'), fx: $('layer-fx')
   };
   var tip = $('tip');
 
@@ -743,7 +1023,84 @@ aside {
     if (type === 'burst') return b + '<path d="' + boltPath(0, 0, 1.15) + '" fill="var(--burst-dark)"/></svg>';
     if (type === 'speed') return b + '<path d="' + chevronPath(0, 0, 1.25) + '" fill="none" stroke="var(--speed-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     if (type === 'shield') return b + '<path d="' + shieldPath(0, 0, 0.9) + '" fill="var(--shield-shine)" stroke="var(--shield-edge)" stroke-width="2" stroke-linejoin="round"/></svg>';
+    if (type === 'mine') return drawnIcon(function (g) { drawItem(g, 'mine', 0, 0); });
     return '';
+  }
+  // Panel icon drawn with the board's SVG helpers (mine item, tier-framed epic), as markup.
+  function drawnIcon(draw, cls) {
+    var svg = el('svg', { viewBox: '-16 -16 32 32', 'aria-hidden': 'true' });
+    if (cls) svg.setAttribute('class', cls);
+    draw(svg);
+    return svg.outerHTML;
+  }
+
+  // Mine spikes: 8 short rays around a body of radius ~7.
+  function spikesPath(x, y, k) {
+    var d = '';
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4, c = Math.cos(a), sn = Math.sin(a);
+      d += 'M' + (x + c * 6 * k).toFixed(2) + ' ' + (y + sn * 6 * k).toFixed(2) + 'L' + (x + c * 11 * k).toFixed(2) + ' ' + (y + sn * 11 * k).toFixed(2);
+    }
+    return d;
+  }
+  // Mine glyph (item, placed mine, epic icon): spiky dark body with a red light in the middle.
+  function drawMine(g, x, y, k) {
+    el('path', { d: spikesPath(x, y, k), 'class': 'mine-spikes', 'stroke-width': (2.6 * k).toFixed(2) }, g);
+    el('circle', { cx: x, cy: y, r: 7 * k, 'class': 'mine-body' }, g);
+    el('circle', { cx: x, cy: y, r: 2.4 * k, 'class': 'mine-light' }, g);
+  }
+
+  // ---------------------------------------------------------------- epic items (drawing)
+  // Category glyph in dark ink on the tier disc (k = scale, ~8 px half-size at k = 1).
+  function drawEpicGlyph(g, cat, x, y, k) {
+    function P(dx, dy) { return (x + dx * k).toFixed(2) + ' ' + (y + dy * k).toFixed(2); }
+    if (cat === 'heal') el('path', { d: crossPath(x, y, 0.75 * k), 'class': 'eg-line eg-heal', 'stroke-width': (3.6 * k).toFixed(2) }, g);
+    else if (cat === 'weapon') {
+      el('circle', { cx: x, cy: y, r: 4.2 * k, 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+      el('path', { d: crossPath(x, y, 0.85 * k), 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+    } else if (cat === 'burst') el('path', { d: boltPath(x, y, 0.85 * k), 'class': 'eg-fill' }, g);
+    else if (cat === 'speed') el('path', { d: chevronPath(x, y, 0.95 * k), 'class': 'eg-line', 'stroke-width': (2.6 * k).toFixed(2) }, g);
+    else if (cat === 'shield') el('path', { d: shieldPath(x, y, 0.72 * k), 'class': 'eg-fill' }, g);
+    else if (cat === 'camo') {   // eye
+      el('path', { d: 'M' + P(-9, 0) + 'Q' + P(0, -8) + ' ' + P(9, 0) + 'Q' + P(0, 8) + ' ' + P(-9, 0) + 'Z', 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+      el('circle', { cx: x, cy: y, r: 2.8 * k, 'class': 'eg-fill' }, g);
+    } else if (cat === 'jump') {   // hop arc with an arrow head
+      el('path', { d: 'M' + P(-8, 6) + 'Q' + P(0, -14) + ' ' + P(8, 6) + 'M' + P(3.5, 4.5) + 'L' + P(8, 6) + 'L' + P(9, 1), 'class': 'eg-line', 'stroke-width': (2.2 * k).toFixed(2) }, g);
+    } else if (cat === 'mine') drawMine(g, x, y, 0.72 * k);
+  }
+  // Tier-framed epic token (k = 1: radius 15). Silver / gold disc + category glyph.
+  function drawEpic(g, cat, tier, x, y, k) {
+    k = k || 1;
+    el('circle', { cx: x, cy: y, r: 15 * k, 'class': 'epic-disc epic-' + tier, 'stroke-width': (2.6 * k).toFixed(2) }, g);
+    el('circle', { cx: x, cy: y, r: 11.5 * k, 'class': 'epic-inner', 'stroke-width': (1.2 * k).toFixed(2) }, g);
+    drawEpicGlyph(g, cat, x, y, k);
+  }
+  // Small number bubble (epic warning / vanish countdown, own epic rounds left).
+  function drawBubble(g, x, y, txt, cls) {
+    el('circle', { cx: x, cy: y, r: 8, 'class': 'bubble ' + (cls || '') }, g);
+    el('text', { x: x, y: y + 0.5, 'class': 'bubble-text' }, g, txt);
+  }
+  // Pending epic: ghosted token, a tier-coloured ring that empties toward landing, rounds-left bubble.
+  function drawEpicWarn(g, cat, tier, x, y, left) {
+    var R = 21, C = 2 * Math.PI * R;
+    var frac = Math.max(0, Math.min(1, left / EPIC_WARN));
+    el('circle', { cx: x, cy: y, r: R, 'class': 'cd-track epic-warn-track' }, g);
+    el('circle', { cx: x, cy: y, r: R, 'class': 'cd-arc epic-warn-arc epic-' + tier,
+      'stroke-dasharray': (C * frac).toFixed(2) + ' ' + C.toFixed(2), transform: 'rotate(-90 ' + x + ' ' + y + ')' }, g);
+    var ghost = el('g', { 'class': 'epic-ghost' }, g);
+    drawEpic(ghost, cat, tier, x, y, 0.85);
+    drawBubble(g, x + 17, y - 17, left > 0 ? String(left) : '!', 'warn epic-' + tier);
+  }
+  // Landed epic: full token + rounds until it vanishes.
+  function drawEpicItem(g, cat, tier, x, y, left) {
+    el('circle', { cx: x, cy: y, r: 19, 'class': 'epic-glow epic-' + tier }, g);
+    drawEpic(g, cat, tier, x, y, 1);
+    if (left !== undefined) drawBubble(g, x + 17, y - 17, String(left), 'vanish');
+  }
+  // Held-epic badge on a figure: small tier disc + glyph; the holder also gets the rounds-left bubble.
+  function drawEpicBadge(g, cat, tier, x, y, left) {
+    drawEpic(g, cat, tier, x, y, 0.72);
+    if (left !== null && left !== undefined) drawBubble(g, x + 12, y + 8, String(left), 'own epic-' + tier);
   }
 
   // SVG drawing primitives shared by the board and the rules tutorial (so both look identical).
@@ -796,6 +1153,10 @@ aside {
       // steel heater shield (no disc behind it, so the silhouette reads differently from the round items)
       el('path', { d: shieldPath(x, y, 1.15), 'class': 'item-shield' }, g);
       el('path', { d: 'M' + x + ' ' + (y - 10) + 'V' + (y + 9.5) + 'M' + (x - 8.5) + ' ' + (y - 2.5) + 'H' + (x + 8.5), 'class': 'item-shield-mark' }, g);
+    } else if (type === 'mine') {
+      // a pale disc behind the spiky mine, so it reads as a pickup rather than a placed mine
+      el('circle', { cx: x, cy: y, r: 12, 'class': 'item-mine' }, g);
+      drawMine(g, x, y, 0.95);
     }
   }
   // Respawn countdown ring; scale = RESPAWN_ROUNDS (rules.js).
@@ -835,7 +1196,10 @@ aside {
     log: [],         // [{type, params, cls}] event objects, rebuilt via tlog() on render
     nodeEls: {},
     figEls: [],
-    lastDie: null    // last die event as data (showDie / renderDie)
+    lastDie: null,   // last die event as data (showDie / renderDie)
+    jumpMode: false, // "Jump" toggle (J): only jump targets are shown, every click jumps
+    epicEls: {},     // node -> drawn landed-epic group (removed when a move / jump picks it up)
+    absorbed: {}     // pid -> an epic shield absorbed the hit the next mineHit line reports
   };
 
   // ---------------------------------------------------------------- names / text
@@ -880,7 +1244,29 @@ aside {
         title: t('bonus_speed_title', { n: sp.length, min: minLeft }) });
     }
     if (p.shield) out.push({ type: 'shield', short: '', text: t('bonus_shield_chip'), chip: t('bonus_shield_chip'), title: t('bonus_shield_title') });
+    if (p.mines > 0) out.push({ type: 'mine', short: String(p.mines), panelOnly: true, text: t('bonus_mine_chip', { n: p.mines }),
+      chip: t('bonus_mine_chip', { n: p.mines }), title: t('bonus_mine_title', { n: p.mines }) });
+    var e = epicInfo(p);
+    if (e) out.push(e);
     return out;
+  }
+
+  // The player's active epic as a bonus entry, or null. Only the holder (the human, ME) gets the
+  // rounds-left number (and the shield / hidden-mine uses left); bots' epics show tier + category.
+  function epicInfo(p) {
+    var s = ui.state;
+    var ep = epicOf(s, p.id);
+    if (!ep) return null;
+    var own = p.id === ME;
+    var tier = t('epic_tier_' + ep.tier), cat = t('epic_cat_' + ep.cat);
+    var left = own ? Math.max(0, ep.until - s.round) : null;
+    var uses = own && ep.left !== null && ep.left !== undefined ? t('bonus_epic_uses', { n: ep.left }) : '';
+    var chip = own ? t('bonus_epic_chip_own', { tier: tier, cat: cat, n: left }) + uses : t('bonus_epic_chip', { tier: tier, cat: cat });
+    return {
+      type: 'epic', cat: ep.cat, tier: ep.tier, left: left, short: '', text: chip, chip: chip,
+      title: t('bonus_epic_title', { tier: tier, cat: cat, desc: t('epic_' + ep.cat + '_' + ep.tier) }) +
+        (own ? ' ' + t('bonus_epic_title_own', { n: left }) + uses : '')
+    };
   }
 
   // ---------------------------------------------------------------- event log (stored as data, rebuilt via tlog() on render)
@@ -888,16 +1274,13 @@ aside {
     switch (ev.type) {
       case 'newgame': return t('log_newgame');
       case 'roll': {
-        var rt;
-        if (!ev.hasShield) rt = t('log_roll_plain', { n: ev.roll });
-        else if (ev.shieldReduced) rt = t('log_roll_shield_reduced', { roll: ev.roll, n: ev.actions });
-        else rt = t('log_roll_shield_min', { roll: ev.roll, n: ev.actions });
+        var rt = rollText(ev);
         return ev.pid === 0 ? t('log_turn_you', { rollTxt: rt }) : t('log_turn_bot', { name: pname(ev.pid), rollTxt: rt });
       }
       case 'shot': {
         var who = pname(ev.from) + ' → ' + pname(ev.to);
-        var burst = ev.burst ? t('log_burst_suffix') : '';
-        var outcome = ev.shielded ? t('log_shot_shielded_outcome')
+        var burst = ev.epicBurst ? t('log_epic_burst_suffix') : ev.burst ? t('log_burst_suffix') : '';
+        var outcome = ev.shielded ? t(ev.epicShield ? 'log_shot_epic_shielded_outcome' : 'log_shot_shielded_outcome')
           : ev.hit ? t('log_shot_hit_outcome', { dmg: ev.dmg, burst: burst })
           : t('log_shot_miss_outcome');
         return t('log_shot', { who: who, roll: ev.roll, outcome: outcome });
@@ -906,8 +1289,39 @@ aside {
       case 'pickup': return t('log_pickup', { name: pname(ev.pid), item: t('item_' + ev.item + '_name') });
       case 'elim': return ev.pid === 0 ? t('log_elim_you') : t('log_elim_bot', { name: pname(ev.pid) });
       case 'gameover': return ev.result === 'win' ? t('log_gameover_win') : t('log_gameover_lose');
+      // epic / mine lines: a separate "_you" key when the human is the subject (as log_elim_you)
+      case 'jump': return t(you('log_jump', ev.pid), { name: pname(ev.pid), node: describeNode(ev.to) });
+      case 'epicWarn': return t('log_epic_warn', tierCat(ev, { node: describeNode(ev.node), n: ev.n }));
+      case 'epicLand':
+        if (ev.pid === null || ev.pid === undefined) return t('log_epic_land', tierCat(ev, { node: describeNode(ev.node) }));
+        return t(ev.pid === ME ? 'log_epic_land_you' : 'log_epic_land_pid', tierCat(ev, { node: describeNode(ev.node), name: pname(ev.pid) }));
+      case 'epicPick': return t(you('log_epic_pick', ev.pid), tierCat(ev, { name: pname(ev.pid) }));
+      case 'epicHeal': return t(you('log_epic_heal', ev.pid), { name: pname(ev.pid) });
+      case 'epicExpire': return t(you('log_epic_expire', ev.pid), tierCat(ev, { name: pname(ev.pid) }));
+      case 'epicVanish': return t('log_epic_vanish', tierCat(ev, { node: describeNode(ev.node) }));
+      case 'mineSet': return t(you(ev.hidden ? 'log_mine_set_hidden' : 'log_mine_set', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
+      case 'mineGone': return t(you(ev.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', ev.owner), { name: pname(ev.owner), node: describeNode(ev.node) });
+      case 'mineHit': {
+        var mo = !ev.shielded ? t('log_mine_dmg', { dmg: ev.damage })
+          : ev.epicShield ? t('log_mine_epic_shielded') : t('log_mine_shielded');
+        var mk = ev.hidden ? 'log_mine_hit_hidden' : 'log_mine_hit';
+        mk = ev.pid === ME ? mk + '_you' : ev.owner === ME ? (ev.hidden ? 'log_mine_hit_own_hidden' : 'log_mine_hit_own') : mk;
+        return t(mk, { name: pname(ev.pid), owner: pname(ev.owner), node: describeNode(ev.node), outcome: mo });
+      }
       default: return ev.text || String(ev.type);
     }
+  }
+  function you(key, pid) { return pid === ME ? key + '_you' : key; }
+  function tierCat(ev, extra) {
+    var o = { tier: t('epic_tier_' + ev.tier), cat: t('epic_cat_' + ev.cat) };
+    for (var k in extra) if (extra.hasOwnProperty(k)) o[k] = extra[k];
+    return o;
+  }
+  // Roll text of a turn: the 2d4 pair "3+4=7" when known, then the shield penalty if any.
+  function rollText(ev) {
+    var r = ev.dice ? t('dice_pair', { a: ev.dice[0], b: ev.dice[1], sum: ev.roll }) : ev.roll;
+    if (!ev.hasShield) return ev.dice ? t('log_roll_dice', { roll: r, n: ev.actions }) : t('log_roll_plain', { n: ev.actions });
+    return ev.actions < ev.roll ? t('log_roll_shield_reduced', { roll: r, n: ev.actions }) : t('log_roll_shield_min', { roll: r, n: ev.actions });
   }
 
   function pushEvent(ev) { ui.log.push(ev); }
@@ -916,14 +1330,16 @@ aside {
     var lg = ui.state.log;
     while (ui.logSeen < lg.length) {
       var s = lg[ui.logSeen++];
-      var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)( BURST)?( SHIELD)?/.exec(s);
+      var m = /^P(\d+) shot P(\d+) roll=(\d+) (?:HIT dmg=(\d+)|MISS)( BURST)?( EPIC-BURST)?( (EPIC-)?SHIELD)?/.exec(s);
       if (m) {
         var hit = m[4] !== undefined;
-        var shielded = m[6] !== undefined;
+        var shielded = m[7] !== undefined;
         pushEvent({ type: 'shot', from: +m[1], to: +m[2], roll: +m[3], hit: hit, shielded: shielded,
-          dmg: hit ? +m[4] : 0, burst: !!m[5], cls: hit && !shielded ? 'hit' : '' });
+          dmg: hit ? +m[4] : 0, burst: !!m[5], epicBurst: !!m[6], epicShield: !!m[8], cls: hit && !shielded ? 'hit' : '' });
         continue;
       }
+      // jumps and mines are logged from the engine fx (handleFx), which also knows hidden mines
+      if (/^P\d+ (jumped |mined |hit P\d+'s mine )/.test(s)) continue;
       m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
       if (m) { pushEvent({ type: 'move', pid: +m[1], to: m[2], cost: +m[3], cls: '' }); continue; }
       pushEvent({ type: 'raw', text: s, cls: 'sys' });
@@ -1035,6 +1451,7 @@ aside {
       renderBadges(p);
     });
     renderItems();
+    renderMines();
     renderReach();
   }
 
@@ -1042,17 +1459,20 @@ aside {
   // speed bottom-right, shield bottom-left. Burst/speed are pills with a count extending outward.
   // On a base room the figure stands under the room's bonus text, so the upper pair moves to the sides.
   var BADGE_POS = {   // offsets from the figure centre (body radius 24)
-    node: { weapon: [-22.5, -22.5], burst: [22.5, -22.5], speed: [22.5, 22.5], shield: [-22.5, 22.5] },
-    base: { weapon: [-34, -2],      burst: [34, -2],      speed: [24, 24],     shield: [-24, 24] }
+    node: { weapon: [-22.5, -22.5], burst: [22.5, -22.5], speed: [22.5, 22.5], shield: [-22.5, 22.5], epic: [0, 31] },
+    base: { weapon: [-34, -2],      burst: [34, -2],      speed: [24, 24],     shield: [-24, 24],     epic: [0, 31] }
   };
+  // A held epic sits bottom-centre (tier-framed disc); mine charges are shown in the panel only.
   function renderBadges(p) {
     var g = ui.figEls[p.id].querySelector('.badges');
     clear(g);
     var pos = BADGE_POS[ui.state.map.nodes[p.node].kind === 'base' ? 'base' : 'node'];
     bonusList(p).forEach(function (b) {
+      if (b.panelOnly) return;
       var bg = el('g', { 'class': 'badge badge-' + b.type }, g);
       el('title', {}, bg, b.title);
-      drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
+      if (b.type === 'epic') drawEpicBadge(bg, b.cat, b.tier, pos.epic[0], pos.epic[1], b.left);
+      else drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
     });
   }
 
@@ -1071,13 +1491,92 @@ aside {
       }
       drawItem(g, type, n.x, n.y);
     });
+    // epics: pending ones as a warning (countdown to landRound), landed ones as tokens (rounds to vanish)
+    ui.epicEls = {};
+    (s.epics || []).forEach(function (e) {
+      var n = s.map.nodes[e.node];
+      if (!n) return;
+      if (!e.landed) {
+        drawEpicWarn(el('g', { 'pointer-events': 'none', 'class': 'epic' }, L.items), e.cat, e.tier, n.x, n.y, e.landRound - s.round);
+        return;
+      }
+      var left = e.landRound + EPIC_BOARD_ROUNDS - s.round;
+      if (left <= 0) return;
+      var g = el('g', { 'pointer-events': 'none', 'class': 'epic' }, L.items);
+      drawEpicItem(g, e.cat, e.tier, n.x, n.y, left);
+      ui.epicEls[e.node] = g;
+    });
   }
 
+  // Mines the human may see: every normal mine, own hidden (epic) ones; bots' hidden mines never
+  // (all of them once the game is over).
+  function visibleMines() {
+    var s = ui.state;
+    return (s.mines || []).filter(function (m) { return s.round < m.until && (!m.hidden || m.owner === ME || s.over !== null); });
+  }
+  // Placed mine: owner-coloured ring; own hidden ones are drawn ghosted and dashed.
+  // Next to an item or epic on the same node it shrinks into the lower-right corner.
+  function drawPlacedMine(m) {
+    var s = ui.state, n = s.map.nodes[m.node];
+    if (!n) return;
+    var crowded = itemAt(s, m.node) !== null || (s.epics || []).some(function (e) { return e.node === m.node; });
+    var x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    var g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
+    el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
+    drawMine(g, x, y, k);
+  }
+  function renderMines() {
+    clear(L.mines);
+    visibleMines().forEach(drawPlacedMine);
+  }
+
+  // Jump epic: { nodeId: true } of legal jump targets while the human may act (empty otherwise).
+  function jumpSet() {
+    var out = {};
+    if (humanCanAct()) jumpTargets(ui.state, ME).forEach(function (id) { out[id] = true; });
+    return out;
+  }
+  // Walkable nodes; none in jump mode (then every highlighted node is a jump target).
+  function walkable() { return humanCanAct() && !ui.jumpMode ? reachable(ui.state, ME) : {}; }
+
   function renderReach() {
-    var r = humanCanAct() ? reachable(ui.state, 0) : {};
+    var r = walkable();
+    var j = jumpSet();
     Object.keys(ui.nodeEls).forEach(function (id) {
-      ui.nodeEls[id].classList.toggle('reach', r[id] !== undefined);
+      var walk = r[id] !== undefined;
+      ui.nodeEls[id].classList.toggle('reach', walk);
+      ui.nodeEls[id].classList.toggle('jump', !walk && !!j[id]);
     });
+  }
+
+  function escAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+
+  // Jump toggle (shown while the human holds a jump epic, enabled with targets left) and Mine button
+  // (shown with normal charges or hidden-mine epic uses left, enabled when rules.canPlaceMine holds).
+  function renderActionButtons() {
+    var s = ui.state, p = s.players[ME];
+    var ep = p.alive ? epicOf(s, ME) : null;
+    var hasJump = !!(ep && ep.cat === 'jump');
+    var targets = hasJump ? jumpTargets(s, ME) : [];
+    if (ui.jumpMode && !targets.length) ui.jumpMode = false;   // jumped, turn over or epic gone
+    var bj = $('btn-jump');
+    bj.hidden = !hasJump;
+    bj.disabled = !humanCanAct() || !targets.length;
+    bj.setAttribute('aria-pressed', ui.jumpMode ? 'true' : 'false');
+    bj.title = t('btn_jump_title');
+    bj.innerHTML = '';
+    bj.appendChild(document.createTextNode(t('btn_jump')));
+    var kj = document.createElement('kbd'); kj.textContent = 'J'; bj.appendChild(kj);
+    var epicMines = ep && ep.cat === 'mine' && ep.left > 0 ? ep.left : 0;
+    var n = p.alive ? (p.mines || 0) + epicMines : 0;
+    var bm = $('btn-mine');
+    bm.hidden = n <= 0;
+    bm.disabled = !humanCanAct() || !canPlaceMine(s, ME);
+    bm.title = t('btn_mine_title');
+    bm.innerHTML = '';
+    bm.appendChild(document.createTextNode(t('btn_mine', { n: n })));
+    var km = document.createElement('kbd'); km.textContent = t('key_space'); bm.appendChild(km);
+    $('act-btns').hidden = bj.hidden && bm.hidden;   // own row, so End turn / New game keep their width
   }
 
   function renderPanel() {
@@ -1085,13 +1584,13 @@ aside {
     var st;
     if (s.over === 'win') st = t('ov_win_title');
     else if (s.over === 'lose') st = t('ov_lose_title');
-    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : t('status_your_turn');
+    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : t('status_your_turn');
     else st = pname(s.turn) + '…';
     $('status').textContent = st;
 
     $('actions-n').textContent = s.actions;
     var pips = $('pips'); pips.innerHTML = '';
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < Math.max(PIP_N, s.actions); i++) {
       var dot = document.createElement('i');
       if (i < s.actions) dot.className = 'on';
       pips.appendChild(dot);
@@ -1119,7 +1618,8 @@ aside {
       if (!p.alive) extras.push(t('player_dead'));
       // chips (icon + short value; full text in the title) share the second line with the base effect
       var chips = bonusList(p).map(function (x) {
-        return '<span class="bchip bchip-' + x.type + '" title="' + x.title + '">' + iconSvg(x.type) + x.chip + '</span>';
+        var icon = x.type === 'epic' ? drawnIcon(function (g) { drawEpic(g, x.cat, x.tier, 0, 0, 1); }, 'big') : iconSvg(x.type);
+        return '<span class="bchip bchip-' + x.type + (x.tier ? ' ' + x.tier : '') + '" title="' + escAttr(x.title) + '">' + icon + x.chip + '</span>';
       }).join('');
       var meta = extras.length ? '<span class="meta">' + extras.join(' · ') + '</span>' : '';
       mid.innerHTML = '<div>' + pname(p.id) + '</div><div class="bonuses">' + (chips + meta || '<span class="meta">&nbsp;</span>') + '</div>';
@@ -1133,6 +1633,7 @@ aside {
     });
 
     $('btn-end').disabled = !humanCanAct();
+    renderActionButtons();
     document.body.classList.toggle('busy', ui.busy);
 
     var log = $('log'); log.innerHTML = '';
@@ -1148,10 +1649,21 @@ aside {
 
   // info = { kind: 'roll', pid, roll, actions, hasShield } | { kind: 'shot', sid, tid, res }; kept as data
   // in ui.lastDie so a language switch can re-render the caption (renderDie).
+  // A turn roll with a known 2d4 pair (info.dice) shows two small dice + "= sum"; shots keep the d6.
   function showDie(value, info) {
-    var d = $('die');
-    d.textContent = value;
-    d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    var d = $('die'), pair = $('dice-pair');
+    var dice = info && info.kind === 'roll' && info.dice ? info.dice : null;
+    d.hidden = !!dice;
+    pair.hidden = !dice;
+    if (dice) {
+      $('die-a').textContent = dice[0];
+      $('die-b').textContent = dice[1];
+      $('die-sum').textContent = value;
+      pair.classList.remove('pop'); void pair.offsetWidth; pair.classList.add('pop');
+    } else {
+      d.textContent = value;
+      d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    }
     ui.lastDie = info;
     renderDie();
   }
@@ -1159,14 +1671,12 @@ aside {
     if (!d) return t('die_initial');
     if (d.kind === 'shot') {
       var res = d.res;
-      var burstSfx = res.burst ? t('die_shot_burst') : '';
-      var shotOutcome = res.shielded ? t('die_shot_shielded') : res.hit ? t('die_shot_hit', { dmg: res.damage, burst: burstSfx }) : t('die_shot_miss');
+      var burstSfx = res.burst || res.epicBurst ? t('die_shot_burst') : '';
+      var shotOutcome = res.shielded ? (res.epicShield ? t('log_shot_epic_shielded_outcome') : t('die_shot_shielded')) : res.hit ? t('die_shot_hit', { dmg: res.damage, burst: burstSfx }) : t('die_shot_miss');
       return t('die_shot_cap', { from: pname(d.sid), to: pname(d.tid) }) + '<br>' + shotOutcome;
     }
-    var rollTxt = !d.hasShield ? t('log_roll_plain', { n: d.actions })
-      : d.actions < d.roll ? t('log_roll_shield_reduced', { roll: d.roll, n: d.actions })
-      : t('log_roll_shield_min', { roll: d.roll, n: d.actions });
-    return t('die_roll_cap', { name: pname(d.pid) }) + '<br>' + (d.hasShield ? rollTxt : t('die_roll_actions', { n: d.actions }));
+    var rollTxt = rollText(d);
+    return t('die_roll_cap', { name: pname(d.pid) }) + '<br>' + (d.hasShield || d.dice ? rollTxt : t('die_roll_actions', { n: d.actions }));
   }
   function renderDie() { $('die-cap').innerHTML = dieCaption(ui.lastDie); }
 
@@ -1196,6 +1706,25 @@ aside {
         lines.push(t('tip_item_slot', { name: ITEMS[spot.type].name, n: itemCountdown(s, id) }));
       }
     }
+    (s.epics || []).forEach(function (e) {
+      if (e.node !== id) return;
+      var tc = tierCat(e, {});
+      var desc = t('epic_' + e.cat + '_' + e.tier);
+      if (!e.landed) {
+        var n = e.landRound - s.round;
+        lines.push('<b>' + t('tip_epic_warn', tc) + ':</b> ' + desc);
+        lines.push(n > 0 ? t('tip_epic_warn_in', { n: n }) : t('tip_epic_warn_now'));
+      } else {
+        lines.push('<b>' + t('tip_epic_item', tc) + ':</b> ' + desc);
+        lines.push(t('tip_epic_vanish', { n: Math.max(0, e.landRound + EPIC_BOARD_ROUNDS - s.round) }));
+      }
+    });
+    visibleMines().forEach(function (m) {
+      if (m.node !== id) return;
+      var n = m.until - s.round;
+      if (m.owner === ME) lines.push('<span class="warn">' + t(m.hidden ? 'tip_mine_own_hidden' : 'tip_mine_own', { n: n }) + '</span>');
+      else lines.push('<b>' + t('tip_mine', { name: pname(m.owner), n: n }) + '</b>');
+    });
     return lines;
   }
 
@@ -1205,14 +1734,20 @@ aside {
     clear(L.path);
     var lines = nodeInfo(id);
     if (humanCanAct()) {
-      var r = reachable(s, 0);
-      if (r[id] !== undefined) {
+      var r = walkable();
+      if (r[id] === undefined && jumpSet()[id]) {
+        var ja = figPos(s.players[ME].node), jb = nodePos(id);
+        el('line', { x1: ja.x, y1: ja.y, x2: jb.x, y2: jb.y, 'class': 'aim jump-aim' }, L.path);
+        lines.push(t('tip_jump', { left: s.actions - 1 }));
+      } else if (r[id] !== undefined) {
         var path = shortestPath(s.map, s.players[0].node, id);
         var pts = path.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         var freeUse = Math.min(r[id], s.freeMoves || 0);
         var freeStr = freeUse ? t('tip_move_free', { n: freeUse }) : '';
         lines.push(t('tip_move', { cost: r[id], free: freeStr, left: s.actions - (r[id] - freeUse) }));
+      } else if (ui.jumpMode) {
+        if (id !== s.players[ME].node) lines.push('<span class="warn">' + t('tip_jump_out') + '</span>');
       } else if (id !== s.players[0].node) {
         var d = distances(s.map, s.players[0].node)[id];
         lines.push('<span class="warn">' + (occupied(s, id) ? t('tip_occupied') : t('tip_unreachable', { n: d })) + '</span>');
@@ -1223,8 +1758,8 @@ aside {
 
   function onNodeClick(id) {
     if (tut.open || !humanCanAct()) return;
-    if (reachable(ui.state, 0)[id] === undefined) return;
-    humanMove(id);
+    if (walkable()[id] !== undefined) { humanMove(id); return; }
+    if (jumpSet()[id]) humanJump(id);
   }
 
   function onFigHover(pid, e) {
@@ -1285,18 +1820,158 @@ aside {
     var before = {};
     s.map.itemIds.forEach(function (nid) { before[nid] = itemAt(s, nid); });
     if (!move(s, pid, to)) return false;
+    var stop = path.indexOf(p.node);   // a mine stops the walk early (rules.js walks the same path)
+    if (stop >= 0) path = path.slice(0, stop + 1);
     syncLog();
     s.map.itemIds.forEach(function (nid) {
       if (before[nid] !== null && itemAt(s, nid) === null) pushEvent({ type: 'pickup', pid: pid, item: before[nid], cls: 'sys' });
     });
+    var anims = handleFx(drainFx(s));
     renderPanel();
     clearHover();
     for (var i = 1; i < path.length; i++) {
       await tween(pid, figPos(path[i - 1]), figPos(path[i]), STEP_MS);
       if (gen !== ui.gen) return false;
+      takeEpicEl(path[i]);   // visiting takes an epic
     }
+    await playAnims(anims, gen);
+    if (gen !== ui.gen) return false;
     render();
     return true;
+  }
+
+  // The drawn landed epic on nodeId disappears once the engine no longer has it there.
+  function takeEpicEl(nodeId) {
+    var g = ui.epicEls[nodeId];
+    if (g && !epicAt(ui.state, nodeId)) { if (g.parentNode) g.parentNode.removeChild(g); delete ui.epicEls[nodeId]; }
+  }
+
+  // Straight-line hop (jump epic): the figure rises in an arc and lands on the target.
+  function hop(pid, from, to, ms) {
+    var capturedGen = ui.gen;
+    var figEl = ui.figEls[pid];
+    var h = 46 + Math.hypot(to.x - from.x, to.y - from.y) * 0.15;
+    return new Promise(function (resolve) {
+      var t0 = null;
+      function frame(ts) {
+        if (ui.gen !== capturedGen) { resolve(); return; }
+        if (t0 === null) t0 = ts;
+        var k = Math.min(1, (ts - t0) / ms);
+        var x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k - h * 4 * k * (1 - k);
+        figEl.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + (1 + 0.25 * 4 * k * (1 - k)).toFixed(3) + ')');
+        if (k < 1) requestAnimationFrame(frame); else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // Applies an engine jump (jump epic), then animates the hop with a dotted trail.
+  async function doJump(pid, to, gen) {
+    var s = ui.state, p = s.players[pid], from = p.node;
+    var item = itemAt(s, to);
+    if (!jump(s, pid, to)) return false;
+    syncLog();
+    pushEvent({ type: 'jump', pid: pid, to: to, cls: '' });
+    var anims = handleFx(drainFx(s));
+    if (item !== null && itemAt(s, to) === null) pushEvent({ type: 'pickup', pid: pid, item: item, cls: 'sys' });
+    renderPanel();
+    clearHover();
+    var a = figPos(from), b = figPos(to);
+    var trail = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'jump-trail', stroke: figColor(pid) }, L.fx);
+    await hop(pid, a, b, JUMP_MS);
+    if (trail.parentNode) trail.parentNode.removeChild(trail);
+    if (gen !== ui.gen) return false;
+    setFig(pid, b);
+    takeEpicEl(to);
+    await playAnims(anims, gen);
+    if (gen !== ui.gen) return false;
+    render();
+    return true;
+  }
+
+  // Applies an engine mine placement (1 action); the next render draws it from the state.
+  async function doMine(pid, gen) {
+    var s = ui.state;
+    if (!placeMine(s, pid)) return false;
+    syncLog();
+    handleFx(drainFx(s));
+    render();
+    await sleep(200);
+    return gen === ui.gen;
+  }
+
+  // Engine fx -> log events (as the human sees them) + board animations to play (mineHit, epicLand).
+  // Bots' hidden mines stay hidden: their mineSet / mineGone are skipped; a mineHit always shows,
+  // which is how a hidden mine gets revealed. epicAbsorb is folded into the next mineHit line
+  // (a shot reports it through shoot()'s epicShield).
+  function handleFx(fx) {
+    var s = ui.state, anims = [];
+    fx.forEach(function (ev) {
+      var foreignHidden = !!ev.hidden && (ev.type === 'mineSet' ? ev.pid : ev.owner) !== ME;
+      var hasPid = ev.pid !== null && ev.pid !== undefined;
+      switch (ev.type) {
+        case 'epicWarn':
+          pushEvent({ type: 'epicWarn', node: ev.node, cat: ev.cat, tier: ev.tier, n: ev.landRound - s.round, cls: 'sys' }); break;
+        case 'epicLand':
+          pushEvent({ type: 'epicLand', node: ev.node, cat: ev.cat, tier: ev.tier, pid: hasPid ? ev.pid : null, cls: hasPid ? 'big' : 'sys' });
+          anims.push(ev); break;
+        case 'epicPick': pushEvent({ type: 'epicPick', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'big' }); break;
+        case 'epicHeal': pushEvent({ type: 'epicHeal', pid: ev.pid, cls: 'sys' }); break;
+        case 'epicAbsorb': ui.absorbed[ev.pid] = true; break;
+        case 'epicExpire': if (!ev.died) pushEvent({ type: 'epicExpire', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
+        case 'epicVanish': pushEvent({ type: 'epicVanish', node: ev.node, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
+        case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden, cls: 'sys' }); break;
+        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden, cls: 'sys' }); break;
+        case 'mineHit': {
+          var dead = !s.players[ev.pid].alive;
+          pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
+            hidden: !!ev.hidden, epicShield: !!ui.absorbed[ev.pid], cls: ev.shielded ? '' : 'hit' });
+          delete ui.absorbed[ev.pid];
+          if (dead) pushEvent({ type: 'elim', pid: ev.pid, cls: 'big' });
+          anims.push({ type: 'mineHit', pid: ev.pid, node: ev.node, damage: ev.damage, shielded: !!ev.shielded, kills: dead });
+          break;
+        }
+      }
+    });
+    return anims;
+  }
+
+  async function playAnims(anims, gen) {
+    for (var i = 0; i < anims.length; i++) {
+      if (gen !== ui.gen) return;
+      if (anims[i].type === 'mineHit') await playMineHit(anims[i], gen);
+      else if (anims[i].type === 'epicLand') await playEpicLand(anims[i], gen);
+    }
+  }
+  // Mine goes off: blast ring + text at the node, the victim flashes.
+  async function playMineHit(ev, gen) {
+    if (!ui.state.map.nodes[ev.node]) return;
+    Array.prototype.forEach.call(L.mines.querySelectorAll('[data-node]'), function (m) {
+      if (m.getAttribute('data-node') === ev.node) m.parentNode.removeChild(m);
+    });
+    var p = figPos(ev.node);
+    var ring = el('circle', { cx: p.x, cy: p.y, r: 30, 'class': 'mine-blast' }, L.fx);
+    var txt = el('text', { x: p.x, y: p.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? t('shot_mine_shielded') : t('shot_mine', { dmg: ev.damage }));
+    var fg = ui.figEls[ev.pid];
+    if (fg && !ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(SHOT_MS);
+    if (ring.parentNode) ring.parentNode.removeChild(ring);
+    if (txt.parentNode) txt.parentNode.removeChild(txt);
+    if (gen !== ui.gen) return;
+    if (fg) fg.classList.remove('flash');
+    if (ev.kills && fg) fg.style.display = 'none';
+  }
+  // An epic lands: a pulse at the node.
+  async function playEpicLand(ev, gen) {
+    var n = ui.state.map.nodes[ev.node];
+    if (!n) return;
+    var ring = el('circle', { cx: n.x, cy: n.y, r: 26, 'class': 'epic-pulse epic-' + ev.tier }, L.fx);
+    var g = el('g', { 'pointer-events': 'none' }, L.fx);
+    drawEpic(g, ev.cat, ev.tier, n.x, n.y, 1);
+    await sleep(500);
+    if (ring.parentNode) ring.parentNode.removeChild(ring);
+    if (g.parentNode) g.parentNode.removeChild(g);
   }
 
   // Applies an engine shot, then draws the line + roll text and holds it.
@@ -1306,12 +1981,15 @@ aside {
     var res = shoot(s, sid, tid, ui.rng);
     if (!res) return null;
     syncLog();
-    showDie(res.roll, { kind: 'shot', sid: sid, tid: tid, res: { burst: res.burst, shielded: res.shielded, hit: res.hit, damage: res.damage } });
+    handleFx(drainFx(s));   // epicAbsorb (reported via res.epicShield) / silver shield used up
+    ui.absorbed = {};
+    showDie(res.roll, { kind: 'shot', sid: sid, tid: tid, res: { burst: res.burst, shielded: res.shielded, hit: res.hit, damage: res.damage,
+      epicBurst: !!res.epicBurst, epicShield: !!res.epicShield } });
     renderPanel();
     clearHover();
     var line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(sid) }, L.fx);
-    var shotBurst = res.burst ? t('shot_burst') : '';
-    var shotLabel = res.shielded ? t('shot_shielded') : res.hit ? t('shot_hit', { dmg: res.damage, burst: shotBurst }) : t('shot_miss');
+    var shotBurst = res.burst || res.epicBurst ? t('shot_burst') : '';
+    var shotLabel = res.shielded ? t(res.epicShield ? 'shot_epic_shielded' : 'shot_shielded') : res.hit ? t('shot_hit', { dmg: res.damage, burst: shotBurst }) : t('shot_miss');
     var txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (res.shielded ? 'shield' : res.hit ? 'hit' : 'miss') }, L.fx,
       res.roll + ' \xb7 ' + shotLabel);
     if (res.hit && !res.shielded) {
@@ -1333,13 +2011,16 @@ aside {
     var s = ui.state;
     if (s.over !== null) { render(); showOverlay(); return; }
     var pid = s.turn;
+    ui.jumpMode = false;
     var n = rollActions(s, ui.rng);
     var roll = s.lastRoll;
+    var dice = s.lastDice && s.lastDice.length === 2 && s.lastDice[0] + s.lastDice[1] === roll ? s.lastDice.slice() : null;
     // Shield cost: rules.js already applied it; the UI only explains the difference.
     var hasShield = !!s.players[pid].shield;
     var shieldReduced = hasShield && n < roll;
-    pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, cls: 'sys' });
-    showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield });
+    pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, dice: dice, cls: 'sys' });
+    showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, dice: dice });
+    handleFx(drainFx(s));   // epicHeal (the heal epic ticks at the turn start)
     if (s.players[pid].isBot) {
       ui.busy = true;
       render();
@@ -1353,28 +2034,38 @@ aside {
   function finishTurn() {
     if (ui.state.over !== null) return;
     endTurn(ui.state);
+    // epics warned / landed / expired / vanished and mines gone at the turn change;
+    // the landing pulse plays alongside the next turn
+    playAnims(handleFx(drainFx(ui.state)), ui.gen);
     startTurn();
   }
 
-  async function humanMove(id) {
+  async function humanAct(run) {
     var gen = ui.gen;
     ui.busy = true; clearHover(); render();
-    await doMove(0, id, gen);
+    await run(gen);
     if (gen !== ui.gen) return;
     afterHumanAction(gen);
   }
-
-  async function humanShoot(tid) {
-    var gen = ui.gen;
-    ui.busy = true; clearHover(); render();
-    await doShot(0, tid, gen);
-    if (gen !== ui.gen) return;
-    afterHumanAction(gen);
+  function humanMove(id) { humanAct(function (gen) { return doMove(ME, id, gen); }); }
+  function humanShoot(tid) { humanAct(function (gen) { return doShot(ME, tid, gen); }); }
+  function humanJump(id) { ui.jumpMode = false; humanAct(function (gen) { return doJump(ME, id, gen); }); }
+  // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides).
+  function humanMine() {
+    if (tut.open || !humanCanAct() || !canPlaceMine(ui.state, ME)) return;
+    humanAct(function (gen) { return doMine(ME, gen); });
+  }
+  // J / "Jump" button: jump mode shows only the jump targets, so any click jumps.
+  function toggleJump() {
+    if (tut.open) return;
+    ui.jumpMode = !ui.jumpMode && humanCanAct() && jumpTargets(ui.state, ME).length > 0;
+    clearHover();
+    render();
   }
 
   async function afterHumanAction(gen) {
     if (ui.state.over !== null) { ui.busy = true; render(); showOverlay(); return; }
-    if (ui.state.actions === 0 && (ui.state.freeMoves || 0) === 0) {
+    if (!ui.state.players[ME].alive || (ui.state.actions === 0 && (ui.state.freeMoves || 0) === 0)) {
       // nothing left to spend: hand over automatically
       ui.busy = true; render();
       await sleep(450);
@@ -1386,6 +2077,7 @@ aside {
     render();
   }
 
+  // Applies botAction's choices (move / shoot / jump / mine) until it ends the turn.
   async function runBot(pid, gen) {
     var s = ui.state;
     for (var guard = 0; guard < 40; guard++) {
@@ -1393,20 +2085,16 @@ aside {
       if (gen !== ui.gen) return;
       var act = botAction(s, pid);
       if (act.type === 'end') break;
-      if (act.type === 'move') {
-        if (!(await doMove(pid, act.to, gen))) {
-          if (gen !== ui.gen) return;
-          console.warn('botAction illegal move', pid, act); break;
-        }
-      } else if (act.type === 'shoot') {
-        if (!(await doShot(pid, act.target, gen))) {
-          if (gen !== ui.gen) return;
-          console.warn('botAction illegal shot', pid, act); break;
-        }
-        if (s.over !== null) { render(); showOverlay(); return; }  // lose: stop right after the lethal shot
-      } else {
-        console.warn('botAction unknown', act); break;
-      }
+      var ok;
+      if (act.type === 'move') ok = await doMove(pid, act.to, gen);
+      else if (act.type === 'shoot') ok = await doShot(pid, act.target, gen);
+      else if (act.type === 'jump') ok = await doJump(pid, act.to, gen);
+      else if (act.type === 'mine') ok = await doMine(pid, gen);
+      else { console.warn('botAction unknown', act); break; }
+      if (gen !== ui.gen) return;
+      if (!ok) { console.warn('botAction illegal ' + act.type, pid, act); break; }
+      if (s.over !== null) { render(); showOverlay(); return; }  // stop right after the deciding shot / mine
+      if (!s.players[pid].alive) break;                           // the bot walked into a mine and died
     }
     await sleep(BOT_GAP_MS / 2);
     if (gen !== ui.gen) return;
@@ -1436,6 +2124,9 @@ aside {
     ui.logSeen = 0;
     ui.log = [];
     ui.busy = true;
+    ui.jumpMode = false;
+    ui.absorbed = {};
+    ui.epicEls = {};
     pushEvent({ type: 'newgame', cls: 'sys' });
     buildBoard();
     startTurn();
@@ -1499,7 +2190,8 @@ aside {
         pic: function () {
           var lbl = t('tut0_lbl').split('|'); // 'dobás: 5|5 akció|lép 1|lő 2|lép 2'
           var s = tSvg(470, 150);
-          tDie(s, 75, 68, 92, 5);
+          tDie(s, 42, 68, 58, 2);   // 2d4: two dice, the sum is the number of actions
+          tDie(s, 108, 68, 58, 3);
           tText(s, 75, 133, lbl[0], 'mid muted');
           tArrow(s, 140, 188, 68);
           tText(s, 330, 22, lbl[1], 'mid');
@@ -1613,7 +2305,7 @@ aside {
         title: t('tut5_title'),
         text: t('tut5_text').split('|'),
         pic: function () {
-          var types = ['heal', 'weapon', 'burst', 'speed', 'shield'];
+          var types = ['heal', 'weapon', 'burst', 'speed', 'shield', 'mine'];
           var d = document.createElement('div');
           d.className = 'tut-items';
           types.forEach(function (type) {
@@ -1645,6 +2337,72 @@ aside {
           [1, 2, 3].forEach(function (pid, i) { tFig(s, pid, 425 + i * 58, 70); });
           tText(s, 483, 24, lbl[2], 'mid muted');
           tText(s, 483, 124, lbl[3], 'mid big');
+          return s;
+        }
+      },
+      {
+        title: t('tut7_title'),
+        text: t('tut7_text').split('|'),
+        pic: function () {
+          var lbls = t('tut7_lbl').split('|');
+          var wrap = document.createElement('div');
+          // timeline: warning (countdown) -> landed (vanish countdown) -> held (badge, own rounds left)
+          var s = tSvg(580, 132);
+          drawAtom(s, 72, 52, 'O');
+          drawEpicWarn(s, 'burst', 'gold', 72, 52, 4);
+          tArrow(s, 112, 158, 52);
+          drawAtom(s, 202, 52, 'O');
+          drawEpicItem(s, 'shield', 'silver', 202, 52, 7);
+          tArrow(s, 245, 291, 52);
+          var f = tFig(s, 0, 355, 44, 1.1);
+          drawEpicBadge(el('g', { 'class': 'badges' }, f), 'shield', 'silver', 0, 31, 5);
+          var f2 = tFig(s, 1, 500, 44, 1.1);
+          drawEpicBadge(el('g', { 'class': 'badges' }, f2), 'jump', 'gold', 0, 31, null);
+          tText(s, 72, 118, lbls[0], 'mid muted');
+          tText(s, 202, 118, lbls[1], 'mid muted');
+          tText(s, 355, 118, lbls[2], 'mid muted');
+          tText(s, 500, 118, lbls[3], 'mid muted');
+          wrap.appendChild(s);
+          // the 8 categories: silver / gold effect
+          var rows = t('tut7_rows').split('|');
+          var d = document.createElement('div');
+          d.className = 'tut-items tut-epics';
+          EPIC_CATS.forEach(function (cat, idx) {
+            var svg = el('svg', { viewBox: '-17 -17 34 34', 'aria-hidden': 'true', focusable: 'false' });
+            drawEpic(svg, cat, idx % 2 ? 'gold' : 'silver', 0, 0, 1);
+            var name = document.createElement('b'); name.textContent = t('epic_cat_' + cat);
+            var desc = document.createElement('span'); desc.innerHTML = rows[idx];
+            d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
+          });
+          wrap.appendChild(d);
+          return wrap;
+        }
+      },
+      {
+        title: t('tut8_title'),
+        text: t('tut8_text').split('|'),
+        pic: function () {
+          var lbls = t('tut8_lbl').split('|');
+          var s = tSvg(580, 170);
+          // jump: straight line over the bonds to a dashed-ring target
+          var a = [70, 110], b = [230, 60];
+          tBond(s, a, [130, 140]); tBond(s, [130, 140], [190, 120]); tBond(s, [190, 120], b);
+          drawAtom(s, 130, 140, ''); drawAtom(s, 190, 120, 'O'); drawAtom(s, b[0], b[1], 'O');
+          el('circle', { cx: b[0], cy: b[1], r: 17, 'class': 'tut-jump' }, s);
+          el('path', { d: 'M' + a[0] + ' ' + a[1] + 'Q150 10 ' + b[0] + ' ' + b[1], 'class': 'tut-hop' }, s);
+          tFig(s, 0, a[0], a[1]);
+          tText(s, 150, 160, lbls[0], 'mid muted');
+          // mines: someone else's (owner colour ring) and your own hidden one, then the mine item
+          [[370, figColor(2), false], [460, figColor(0), true]].forEach(function (m) {
+            var g = el('g', { 'class': 'mine' + (m[2] ? ' mine-hidden' : '') }, s);
+            el('circle', { cx: m[0], cy: 70, r: 13, 'class': 'mine-ring', stroke: m[1] }, g);
+            drawMine(g, m[0], 70, 1);
+          });
+          drawItem(s, 'mine', 540, 70);
+          tText(s, 370, 108, lbls[1], 'mid muted');
+          tText(s, 460, 108, lbls[2], 'mid muted');
+          tText(s, 540, 108, lbls[3], 'mid muted');
+          tText(s, 455, 150, lbls[4], 'mid big');
           return s;
         }
       }
@@ -1796,6 +2554,23 @@ aside {
     clearHover();
     finishTurn();
   });
+  $('btn-jump').addEventListener('click', toggleJump);
+  $('btn-mine').addEventListener('click', humanMine);
+  // Keys: Space = mine, J = jump toggle, Esc = leave jump mode. Space never activates a focused
+  // button here (it would end the turn by accident); Enter still does.
+  function skipKey(e) {
+    var tg = e.target;
+    return tut.open || e.ctrlKey || e.metaKey || e.altKey ||
+      !!(tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable));
+  }
+  function isSpace(e) { return e.code === 'Space' || e.key === ' '; }
+  document.addEventListener('keydown', function (e) {
+    if (skipKey(e)) return;
+    if (isSpace(e)) { e.preventDefault(); if (!e.repeat) humanMine(); }
+    else if ((e.key === 'j' || e.key === 'J') && !e.repeat) toggleJump();
+    else if (e.key === 'Escape' && ui.jumpMode) { ui.jumpMode = false; clearHover(); render(); }
+  });
+  document.addEventListener('keyup', function (e) { if (isSpace(e) && !skipKey(e)) e.preventDefault(); });
   $('btn-new').addEventListener('click', newGameUI);
   $('ov-new').addEventListener('click', newGameUI);
 
