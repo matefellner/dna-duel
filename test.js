@@ -2706,3 +2706,480 @@ test('bot: values the sword, strikes in reach (prefers a kill), strikes in place
   assert.ok(G2.botExpDmg(Object.assign({ sword: 1 }, sh), 2, 0, 0) > G2.botExpDmg(sh, 2, 0, 0));
   assert.ok(G2.botExpDmg(sh, 0, 0, 0) > 0, 'point-blank shots count');
 });
+
+// --- co-op (zombie survival) ---
+// coopState: 4 human seats, no items / epics / mines, P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P, round 5, P0 to act.
+function coopState(G2) {
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'coop' });
+  s.items = {}; s.epics = []; s.mines = []; s.fx = []; s.drops = [];
+  ['L0.P', 'R0.P', 'L2.P', 'R2.P'].forEach((n, i) => { s.players[i].node = n; });
+  s.players.forEach(p => { p.weapon = false; p.burst = 0; p.shield = false; p.speed = []; p.hp = G2.MAX_HP; });
+  s.round = 5; s.turn = 0; s.actions = 6; s.freeMoves = 0; s.shots = 0;
+  return s;
+}
+function addZ(s, node, hp) {
+  const id = s.nextZombie++;
+  s.zombies.push({ id: id, node: node, hp: hp || 6 });
+  return 'z' + id;
+}
+// a zombieSeed whose next draw rolls k (1..4) zombie steps
+function stepSeed(G2, k) {
+  for (let x = 1; ; x++) if (Math.floor(G2.makeRng(x)() * 4) + 1 === k) return x;
+}
+// run one zombie's action with k steps
+function zAct(G2, s, tid, k) {
+  s.zombieSeed = stepSeed(G2, k);
+  G2.zombieAct(s, G2.zombieOf(s, tid));
+  return plain(G2.drainFx(s));
+}
+
+test('coop: newGame fields; versus has none and no zombies', () => {
+  const G2 = load();
+  const c = G2.newGame('ACTG', G2.makeRng(7), null, { mode: 'coop' });
+  assert.strictEqual(c.mode, 'coop');
+  assert.deepStrictEqual(plain([c.zombies, c.drops, c.zphase, c.nextZombie]), [[], [], null, 1]);
+  assert.deepStrictEqual(plain(c.stats), { kills: { 0: 0, 1: 0, 2: 0, 3: 0 }, zombiesKilled: 0, roundsSurvived: 0, deaths: {} });
+  assert.strictEqual(typeof c.zombieSeed, 'number');
+  const v = G2.newGame('ACTG', G2.makeRng(7));
+  assert.strictEqual(v.mode, 'versus');
+  for (const k of ['zombies', 'drops', 'zphase', 'stats', 'zombieSeed']) assert.ok(!(k in v), 'versus has no ' + k);
+  // same seed: same starts, items, profiles, item / epic streams
+  assert.deepStrictEqual(plain(c.players.map(p => [p.node, p.profile])), plain(v.players.map(p => [p.node, p.profile])));
+  assert.deepStrictEqual(plain(c.items), plain(v.items));
+  assert.deepStrictEqual([c.itemSeed, c.epicSeed], [v.itemSeed, v.epicSeed]);
+  // a versus game never gets zombies, its round wraps without a phase
+  const rng = G2.makeRng(3);
+  for (let t = 0; t < 40; t++) { G2.rollActions(v, rng); G2.endTurn(v); }
+  assert.strictEqual(v.round, 11);
+  assert.ok(!('zombies' in v) && !('zphase' in v));
+  assert.strictEqual(G2.canShoot(v, v.turn, 'z1'), false);
+});
+
+test('coop: spawn schedule and cap', () => {
+  const G2 = load();
+  const want = { 1: 0, 2: 0, 3: 4, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2, 9: 3, 10: 3, 11: 3, 12: 4, 15: 5 };
+  for (const r in want) assert.strictEqual(G2.zombieSpawnCount(+r), want[r], 'round ' + r);
+  // play from round 1: none in rounds 1-2, four at the start of round 3, then one
+  const s = G2.newGame('ACTG', G2.makeRng(11), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'coop' });
+  const rng = G2.makeRng(4);
+  const counts = {};
+  while (s.round <= 4) {
+    counts[s.round] = s.zombies.length;
+    G2.rollActions(s, rng); G2.endTurn(s);
+  }
+  counts[s.round] = s.zombies.length;
+  assert.deepStrictEqual(counts, { 1: 0, 2: 0, 3: 4, 4: 5, 5: 6 });
+  assert.deepStrictEqual(plain(s.zombies.map(z => z.id)), [1, 2, 3, 4, 5, 6], 'ids in spawn order');
+  // cap 16
+  const c = coopState(G2);
+  for (let i = 0; i < 15; i++) addZ(c, 'L1.OP3' + i);
+  c.round = 6; G2.spawnZombies(c);
+  assert.strictEqual(c.zombies.length, 16);
+  G2.spawnZombies(c);
+  assert.strictEqual(c.zombies.length, 16, 'full board: no spawn');
+});
+
+test('coop: spawn nodes are empty, no item slot, >= 3 steps from every living player, seeded', () => {
+  const G2 = load();
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'coop' });
+    s.players[seed % 4].alive = false;   // a dead player does not count
+    s.round = 3;
+    addZ(s, 'L1.C2');
+    G2.spawnZombies(s);
+    const fx = plain(G2.drainFx(s)).filter(f => f.type === 'zombieSpawn');
+    assert.strictEqual(fx.length, 4);
+    const nodes = fx.map(f => f.node);
+    assert.strictEqual(new Set(nodes.concat('L1.C2')).size, 5, 'distinct, not on a zombie');
+    for (const n of nodes) {
+      assert.ok(!(n in s.items), n + ' is no item slot');
+      for (const p of s.players) {
+        if (!p.alive) continue;
+        assert.notStrictEqual(p.node, n);
+        assert.ok(G2.distances(s.map, p.node)[n] >= 3, n + ' far enough');
+      }
+    }
+    // same seed, same nodes
+    const t = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'coop' });
+    t.players[seed % 4].alive = false; t.round = 3; addZ(t, 'L1.C2');
+    G2.spawnZombies(t);
+    assert.deepStrictEqual(plain(t.zombies), plain(s.zombies));
+  }
+  // no node qualifies: the spawns are skipped
+  const s = coopState(G2);
+  for (const id in s.map.nodes) s.items[id] = { type: 'heal', readyAt: 99 };
+  s.round = 3; G2.spawnZombies(s);
+  assert.strictEqual(s.zombies.length, 0);
+});
+
+test('coop: zombie heads for the nearest living player (ties: lowest seat), walks its steps', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  const z = addZ(s, 'L0.C5');   // 2 steps from P0 (L0.P)
+  let fx = zAct(G2, s, z, 1);
+  assert.deepStrictEqual(fx, [{ type: 'zombieMove', id: 1, path: ['L0.C5', 'L0.O5'], steps: 1, target: 0 }]);
+  assert.strictEqual(G2.zombieOf(s, z).node, 'L0.O5');
+  assert.strictEqual(s.players[0].hp, 5);
+  // tie at distance 1: seat 0 before seat 1 (either way round)
+  for (const [a, b] of [['L0.O5', 'L0.C4'], ['L0.C4', 'L0.O5']]) {
+    const t = coopState(G2);
+    t.players[0].node = a; t.players[1].node = b;
+    const tz = addZ(t, 'L0.C5');
+    assert.strictEqual(zAct(G2, t, tz, 1)[0].target, 0);
+  }
+  // a dead player is no target
+  const d = coopState(G2);
+  d.players[0].alive = false;
+  const dz = addZ(d, 'L0.C5');
+  const f2 = zAct(G2, d, dz, 1)[0];
+  assert.notStrictEqual(f2.target, 0);
+  assert.deepStrictEqual(plain(f2.path), plain(G2.shortestPath(d.map, 'L0.C5', d.players[f2.target].node)).slice(0, 2));
+});
+
+test('coop: steps left after reaching the player are 1-damage attacks; the zombie stays on that node', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  const z = addZ(s, 'L0.C5');
+  const fx = zAct(G2, s, z, 4);   // 2 steps walked, 2 attacks
+  assert.deepStrictEqual(fx.map(f => f.type), ['zombieMove', 'zombieHit', 'zombieHit']);
+  assert.deepStrictEqual(plain(fx[0].path), ['L0.C5', 'L0.O5', 'L0.P']);
+  assert.deepStrictEqual(fx[1], { type: 'zombieHit', id: 1, pid: 0, damage: 1, shielded: false, killed: false });
+  assert.strictEqual(s.players[0].hp, 3);
+  assert.strictEqual(G2.zombieOf(s, z).node, 'L0.P', 'shares the player node');
+  // exact reach: no attack
+  const e = coopState(G2);
+  const ez = addZ(e, 'L0.C5');
+  assert.deepStrictEqual(zAct(G2, e, ez, 2).map(f => f.type), ['zombieMove']);
+  assert.strictEqual(e.players[0].hp, 5);
+  // starts on the player: every step is an attack
+  const o = coopState(G2);
+  const oz = addZ(o, 'L0.P');
+  const of = zAct(G2, o, oz, 3);
+  assert.deepStrictEqual(plain(of[0].path), ['L0.P']);
+  assert.strictEqual(of.filter(f => f.type === 'zombieHit').length, 3);
+  assert.strictEqual(o.players[0].hp, 2);
+  // the player walked away: walk again, then attack with the rest
+  const w = coopState(G2);
+  const wz = addZ(w, 'L0.P');
+  w.players[0].node = 'L0.C5';
+  const wf = zAct(G2, w, wz, 3);
+  assert.deepStrictEqual(plain(wf[0].path), ['L0.P', 'L0.O5', 'L0.C5']);
+  assert.strictEqual(w.players[0].hp, 4);
+  // attacks stop when the victim dies
+  const k = coopState(G2);
+  k.players[0].hp = 2;
+  const kz = addZ(k, 'L0.P');
+  const kf = zAct(G2, k, kz, 4);
+  assert.deepStrictEqual(kf.filter(f => f.type === 'zombieHit').map(f => f.killed), [false, true]);
+  assert.strictEqual(k.players[0].alive, false);
+  assert.strictEqual(k.stats.deaths[0], 5);
+  // zombies ignore items on the way
+  const it = coopState(G2);
+  it.items['L0.O5'] = { type: 'heal', readyAt: 1 };
+  const iz = addZ(it, 'L0.C5');
+  zAct(G2, it, iz, 1);
+  assert.strictEqual(G2.itemAt(it, 'L0.O5'), 'heal');
+});
+
+test('coop: shields absorb zombie attacks one at a time', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[0].shield = true;
+  const z = addZ(s, 'L0.P');
+  const fx = zAct(G2, s, z, 4);
+  assert.deepStrictEqual(fx.filter(f => f.type === 'zombieHit').map(f => [f.damage, f.shielded]), [[0, true], [1, false], [1, false], [1, false]]);
+  assert.deepStrictEqual([s.players[0].hp, s.players[0].shield], [2, false]);
+  // silver shield epic: 3 absorbs, then the normal shield, then damage
+  const e = coopState(G2);
+  e.players[0].shield = true;
+  G2.giveEpic(e, 0, { cat: 'shield', tier: 'silver' });
+  const ez = addZ(e, 'L0.P');
+  const ef = zAct(G2, e, ez, 4);
+  assert.deepStrictEqual(ef.map(f => f.type), ['zombieMove', 'epicAbsorb', 'zombieHit', 'epicAbsorb', 'zombieHit',
+    'epicAbsorb', 'epicExpire', 'zombieHit', 'zombieHit']);
+  assert.deepStrictEqual([e.players[0].hp, e.players[0].shield, e.players[0].epic], [5, false, null]);
+});
+
+test('coop: zombies set off player mines (1 damage, stop); mines never hurt players', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.mines.push({ owner: 2, node: 'L0.O5', until: 99, hidden: true });
+  const z = addZ(s, 'L0.C5');
+  const fx = zAct(G2, s, z, 4);
+  assert.deepStrictEqual(fx, [
+    { type: 'zombieMove', id: 1, path: ['L0.C5', 'L0.O5'], steps: 4, target: 0 },
+    { type: 'zombieMine', id: 1, owner: 2, node: 'L0.O5', damage: 1, hidden: true }]);
+  assert.deepStrictEqual([G2.zombieOf(s, z).node, G2.zombieOf(s, z).hp, s.mines.length, s.players[0].hp], ['L0.O5', 5, 0, 5]);
+  // a mine on the player's own node also stops it: no attacks
+  const o = coopState(G2);
+  o.mines.push({ owner: 0, node: 'L0.P', until: 99, hidden: false });
+  const oz = addZ(o, 'L0.C5');
+  assert.deepStrictEqual(zAct(G2, o, oz, 4).map(f => f.type), ['zombieMove', 'zombieMine']);
+  assert.strictEqual(o.players[0].hp, 5);
+  // a mine kill counts for its owner, the zombie drops an item
+  const k = coopState(G2);
+  k.mines.push({ owner: 3, node: 'L0.O5', until: 99, hidden: false });
+  const kz = addZ(k, 'L0.C5', 1);
+  const kf = zAct(G2, k, kz, 2);
+  assert.deepStrictEqual(kf.map(f => f.type), ['zombieMove', 'zombieMine', 'zombieDie']);
+  assert.strictEqual(kf[2].by, 3);
+  assert.deepStrictEqual([k.zombies.length, k.stats.kills[3], k.stats.zombiesKilled], [0, 1, 1]);
+  // a player walks over another player's mine: nothing happens
+  const p = coopState(G2);
+  p.mines.push({ owner: 1, node: 'L0.O5', until: 99, hidden: false });
+  assert.ok(G2.move(p, 0, 'L0.C5'));
+  assert.deepStrictEqual([p.players[0].node, p.players[0].hp, p.mines.length, p.actions], ['L0.C5', 5, 1, 4]);
+});
+
+test('coop: friendly fire is off (shots, sword, hit chance)', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[1].node = 'L0.C5';   // 2 steps from P0
+  assert.strictEqual(G2.canShoot(s, 0, 1), false);
+  assert.strictEqual(G2.shoot(s, 0, 1, () => 0.99), null);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
+  assert.strictEqual(s.actions, 6);
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), {});
+  assert.strictEqual(G2.reachable(s, 0)['L0.C5'], undefined, 'players never share a node');
+  assert.strictEqual(G2.canSwordStrike(s, 0, 1), false);
+  assert.strictEqual(G2.swordStrike(s, 0, 1), null);
+});
+
+test('coop: shots at zombies (no defence bonus, burst, G base, kill, drop)', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[0].node = 'L0.C1';
+  const z = addZ(s, 'L0.B');   // an A base: no def for zombies
+  assert.strictEqual(G2.hitChance(s, 0, z), 5 / 6);
+  assert.ok(G2.canShoot(s, 0, z));
+  assert.strictEqual(G2.canShoot(s, 0, 'z99'), false);
+  let r = G2.shoot(s, 0, z, () => 0.2);   // roll 2 > dist 1
+  assert.deepStrictEqual(plain(r), { roll: 2, hit: true, damage: 1, burst: false, shielded: false, epicBurst: false, epicShield: false, killed: false });
+  assert.strictEqual(G2.zombieOf(s, z).hp, 5);
+  s.players[0].burst = 3;
+  r = G2.shoot(s, 0, z, () => 0.2);
+  assert.deepStrictEqual([r.damage, r.burst, s.players[0].burst, G2.zombieOf(s, z).hp], [2, true, 2, 3]);
+  s.actions = 6;
+  r = G2.shoot(s, 0, z, () => 0.0);   // roll 1: miss
+  assert.deepStrictEqual([r.hit, G2.zombieOf(s, z).hp], [false, 3]);
+  // the kill: zombieDie with a drop on its node, kill credited
+  G2.zombieOf(s, z).hp = 2;
+  G2.drainFx(s);
+  r = G2.shoot(s, 0, z, () => 0.99);
+  assert.strictEqual(r.killed, true);
+  const fx = plain(G2.drainFx(s));
+  assert.deepStrictEqual(fx.map(f => f.type), ['zombieDie']);
+  assert.deepStrictEqual([fx[0].id, fx[0].node, fx[0].by], [1, 'L0.B', 0]);
+  assert.ok(Array.from(G2.DROP_TYPES).includes(fx[0].drop));
+  assert.deepStrictEqual(plain(s.drops), [{ node: 'L0.B', type: fx[0].drop }]);
+  assert.deepStrictEqual([s.zombies.length, s.stats.kills[0], s.stats.zombiesKilled], [0, 1, 1]);
+  assert.strictEqual(G2.canShoot(s, 0, z), false, 'a dead zombie is no target');
+  // G base doubles the base damage
+  const g = coopState(G2);
+  g.players[0].node = 'L3.B';   // G
+  const gz = addZ(g, 'L3.C1');
+  assert.strictEqual(G2.shoot(g, 0, gz, () => 0.99).damage, 2);
+});
+
+test('coop: sword strikes onto a zombie node and in place; a plain move onto a zombie node', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[0].node = 'L0.C1';
+  const z = addZ(s, 'L0.C3');   // 2 steps
+  // no sword: walking onto the zombie's node is a plain move
+  const p = plain(s);
+  assert.strictEqual(G2.reachable(p, 0)['L0.C3'], 2);
+  assert.ok(G2.move(p, 0, 'L0.C3'));
+  assert.deepStrictEqual([p.zombies[0].hp, p.players[0].node], [6, 'L0.C3']);
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), { 'L0.C3': 2 });
+  assert.strictEqual(G2.strikeVictim(s, 0, 'L0.C3'), z);
+  assert.deepStrictEqual(plain(G2.walkedPath(s, 0, 'L0.C3')), ['L0.C1', 'L0.C2', 'L0.C3']);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'swordHit', pid: 0, target: z, damage: 2, shielded: false }]);
+  assert.deepStrictEqual([G2.zombieOf(s, z).hp, s.players[0].node, s.actions, s.struck], [4, 'L0.C3', 4, true]);
+  assert.strictEqual(G2.swordStrike(s, 0, z), null, 'one strike per turn');
+  s.struck = false;
+  assert.ok(G2.canSwordStrike(s, 0, z));
+  G2.zombieOf(s, z).hp = 2;
+  assert.ok(G2.swordStrike(s, 0, z));
+  assert.deepStrictEqual(plain(G2.drainFx(s)).map(f => f.type), ['swordHit', 'zombieDie']);
+  assert.strictEqual(s.actions, 3);
+  // a strike move that kills: the drop on that node is taken at once (if usable)
+  const k = coopState(G2);
+  k.players[0].node = 'L0.C1'; k.players[0].hp = 3;
+  G2.giveEpic(k, 0, { cat: 'sword', tier: 'gold' });
+  addZ(k, 'L0.C3', 2);
+  // find a zombieSeed whose drop draw is 'heal'
+  for (let x = 1; ; x++) if (G2.DROP_TYPES[Math.floor(G2.makeRng(x)() * 6)] === 'heal') { k.zombieSeed = x; break; }
+  assert.ok(G2.move(k, 0, 'L0.C3'));
+  assert.deepStrictEqual(plain(G2.drainFx(k)).map(f => f.type), ['swordHit', 'zombieDie', 'dropPick']);
+  assert.deepStrictEqual([k.players[0].hp, k.drops.length], [4, 0]);
+});
+
+test('coop: drops are picked up like slot items, usable ones only, never respawn', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[0].weapon = true;
+  s.drops = [{ node: 'L0.C5', type: 'weapon' }, { node: 'L0.C5', type: 'burst' }, { node: 'L0.O5', type: 'shield' }];
+  assert.deepStrictEqual(plain(G2.dropsAt(s, 'L0.C5')), ['weapon', 'burst']);
+  assert.ok(G2.move(s, 0, 'L0.C5'));   // passes L0.O5
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [
+    { type: 'dropPick', pid: 0, node: 'L0.O5', item: 'shield' },
+    { type: 'dropPick', pid: 0, node: 'L0.C5', item: 'burst' }]);
+  assert.deepStrictEqual([s.players[0].shield, s.players[0].burst], [true, 3]);
+  assert.deepStrictEqual(plain(s.drops), [{ node: 'L0.C5', type: 'weapon' }], 'the unusable weapon stays');
+  // speed drop: a free move at once
+  s.drops.push({ node: 'L0.C4', type: 'speed' });
+  assert.ok(G2.move(s, 0, 'L0.C4'));
+  assert.deepStrictEqual([s.freeMoves, s.players[0].speed.length], [1, 1]);
+  // a picked-up drop is gone for good
+  for (let r = 0; r < 8; r++) { s.round++; }
+  assert.deepStrictEqual(plain(G2.dropsAt(s, 'L0.O5')), []);
+  // a weapon drop does not count as a slot weapon (the board keeps its slot weapons)
+  const w = coopState(G2);
+  w.drops = [{ node: 'L0.O5', type: 'weapon' }];
+  assert.ok(G2.move(w, 0, 'L0.O5'));
+  assert.strictEqual(w.players[0].weapon, true);
+});
+
+test('coop: zombie phase after the last living player, stepwise API, round start spawns', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.players[3].alive = false;   // seat 2 is the last living one
+  s.round = 2;
+  const a = addZ(s, 'L1.C2'), b = addZ(s, 'R1.C2');
+  G2.endTurn(s, { zombieSteps: true });
+  assert.deepStrictEqual([s.turn, s.zphase], [1, null], 'no phase between players');
+  G2.endTurn(s, { zombieSteps: true });
+  assert.strictEqual(s.turn, 2);
+  G2.drainFx(s);
+  G2.endTurn(s, { zombieSteps: true });
+  assert.deepStrictEqual(plain(s.zphase), { queue: [1, 2] });
+  assert.deepStrictEqual([s.turn, s.round, s.actions, G2.inZombiePhase(s)], [2, 2, 0, true]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'zombiePhase', round: 2, queue: [1, 2] }]);
+  assert.deepStrictEqual(plain(G2.botAction(s, 2)), { type: 'end' });
+  // one zombie per call, then one call that starts the next round
+  assert.ok(G2.zombieStep(s));
+  assert.deepStrictEqual(plain(G2.drainFx(s)).map(f => f.type + (f.id || '')), ['zombieMove1']);
+  // JSON round trip mid-phase: both copies end the same
+  const copy = plain(s);
+  assert.ok(G2.zombieStep(s));
+  assert.ok(G2.zombieStep(copy));
+  assert.ok(G2.inZombiePhase(s));
+  assert.ok(G2.zombieStep(s));
+  assert.ok(G2.zombieStep(copy));
+  assert.deepStrictEqual(plain(copy), plain(s));
+  assert.strictEqual(G2.zombieStep(s), false);
+  assert.deepStrictEqual([s.round, s.turn, s.zphase, s.stats.roundsSurvived], [3, 0, null, 2]);
+  const fx = plain(G2.drainFx(s));
+  assert.deepStrictEqual(fx.filter(f => f.type === 'zombieMove').map(f => f.id), [2]);
+  assert.strictEqual(fx.filter(f => f.type === 'zombieSpawn').length, 4, 'round 3 wave');
+  // without opts endTurn runs the whole phase
+  const t = coopState(G2);
+  t.turn = 3; addZ(t, 'L1.C2');
+  G2.endTurn(t);
+  assert.deepStrictEqual([t.round, t.turn, t.zphase], [6, 0, null]);
+  assert.strictEqual(t.zombies.length, 3, 'one old + 2 spawned in round 6');
+  // a zombie killed earlier in the phase is skipped
+  const u = coopState(G2);
+  u.turn = 3; addZ(u, 'L1.C2'); addZ(u, 'R1.C2');
+  G2.endTurn(u, { zombieSteps: true });
+  u.zombies.shift();
+  assert.ok(G2.zombieStep(u));
+  assert.deepStrictEqual(plain(G2.drainFx(u)).filter(f => f.type === 'zombieMove').map(f => f.id), [2]);
+});
+
+test('coop: game over when every player is dead, with stats', () => {
+  const G2 = load();
+  const s = coopState(G2);
+  s.round = 9;
+  s.players[1].alive = false; s.players[2].alive = false; s.stats.deaths = { 1: 7, 2: 8 };
+  s.players[0].hp = 1; s.players[3].hp = 1;
+  s.stats.kills[0] = 3; s.stats.zombiesKilled = 3; s.stats.roundsSurvived = 8;
+  addZ(s, 'L0.P'); addZ(s, 'R2.P');
+  s.turn = 3;
+  G2.endTurn(s, { zombieSteps: true });
+  // each zombie starts on its player's node: its first step already kills (hp 1)
+  assert.ok(G2.zombieStep(s));
+  assert.strictEqual(s.over, null, 'one player is still alive');
+  assert.ok(G2.zombieStep(s));
+  assert.deepStrictEqual([s.over, s.winner, s.zphase], ['end', null, null]);
+  assert.deepStrictEqual(plain(s.stats), { kills: { 0: 3, 1: 0, 2: 0, 3: 0 }, zombiesKilled: 3, roundsSurvived: 8, deaths: { 0: 9, 1: 7, 2: 8, 3: 9 } });
+  assert.strictEqual(G2.zombieStep(s), false);
+  const r0 = s.round;
+  G2.endTurn(s);
+  assert.strictEqual(s.round, r0, 'over: endTurn is a no-op');
+});
+
+function coopGame(G2, seed, rounds) {
+  const rng = G2.makeRng(seed);
+  const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'coop' });
+  s.players.forEach((p, i) => { p.profile = G2.PROFILES[i]; });
+  const acts = [];
+  while (s.over === null && s.round <= rounds) {
+    G2.rollActions(s, rng);
+    for (const a of playBotTurn(G2, s, rng)) acts.push(a);
+    G2.endTurn(s);
+  }
+  return { s, acts };
+}
+
+test('coop: deterministic per seed; a JSON round trip mid-game plays on the same', () => {
+  const G2 = load();
+  const a = coopGame(G2, 21, 12), b = coopGame(G2, 21, 12);
+  assert.deepStrictEqual(plain(a.s), plain(b.s));
+  assert.ok(a.s.zombies.length + a.s.stats.zombiesKilled > 4);
+  // round trip: continue the original and a JSON copy with equal rngs
+  const s = coopGame(G2, 22, 6).s, c = plain(s);
+  for (const st of [s, c]) {
+    const rng = G2.makeRng(99);
+    while (st.over === null && st.round <= 10) { G2.rollActions(st, rng); playBotTurn(G2, st, rng); G2.endTurn(st); }
+  }
+  assert.deepStrictEqual(plain(c), plain(s));
+});
+
+test('coop bots: shoot zombies, never allies; value drops; keep out of zombie reach', () => {
+  const G2 = load();
+  // fuzz: 8 short games, every shot / strike targets a zombie
+  for (let seed = 30; seed < 38; seed++) {
+    const { acts } = coopGame(G2, seed, 14);
+    for (const a of acts) if (a.type === 'shoot' || a.type === 'strike') assert.ok(G2.isZombieId(a.target), 'target ' + a.target);
+    assert.ok(acts.some(a => a.type === 'shoot'), 'bots do shoot');
+  }
+  // a zombie in range: shoot it
+  const s = coopState(G2);
+  s.players[0].isBot = true; s.players[0].profile = 'sniper';
+  s.players[0].node = 'L0.C1';
+  addZ(s, 'L0.C3');
+  assert.strictEqual(G2.botAction(s, 0).type, 'shoot');
+  assert.strictEqual(G2.botAction(s, 0).target, 'z1');
+  // a drop in reach, no zombie: go and take it
+  const d = coopState(G2);
+  d.players[0].profile = 'hunter';
+  d.drops = [{ node: 'L0.C4', type: 'weapon' }];
+  d.actions = 3;
+  assert.deepStrictEqual(plain(G2.botAction(d, 0)), { type: 'move', to: 'L0.C4' });
+  // a wounded ally within cheap reach: end the turn near it (no ally term when it is unhurt)
+  for (const [hp, near] of [[1, true], [5, false]]) {
+    const a = coopState(G2);
+    a.players[0].profile = 'hunter';
+    a.players[1].node = 'L0.C1'; a.players[1].hp = hp;
+    a.actions = 2;
+    const act = plain(G2.botAction(a, 0));
+    const end = act.type === 'move' ? act.to : 'L0.P';
+    assert.strictEqual(G2.distances(a.map, 'L0.C1')[end] <= 3, near, 'hp ' + hp + ': ' + JSON.stringify(act));
+  }
+  // expected zombie damage: 1d4 - distance, absorbs subtracted
+  assert.deepStrictEqual([G2.botZombieDmg(0, 0), G2.botZombieDmg(1, 0), G2.botZombieDmg(3, 0), G2.botZombieDmg(4, 0), G2.botZombieDmg(1, 1)], [2.5, 1.5, 0.25, 0, 0.75]);
+  // a cautious bot next to a zombie with no shot to make (1 action) ends its turn (nearly) out of reach
+  const c = coopState(G2);
+  c.players[0].profile = 'cautious';
+  c.players[0].node = 'L0.C5';
+  addZ(c, 'L0.C4', 6);
+  c.actions = 1; c.freeMoves = 4;
+  playBotTurn(G2, c, G2.makeRng(1));
+  // (it may trade a 1-in-4 chance of one hit for a good base: distance 3 = 0.25 expected damage)
+  assert.ok(G2.distances(c.map, 'L0.C4')[c.players[0].node] >= 3, 'ended at ' + c.players[0].node);
+});

@@ -251,7 +251,11 @@ function shuffleArr(arr, rng) {
 //           itemSeed, epicSeed, epics, shots, fx }
 // Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, epic, alive, profile }
 // items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
-function newGame(seq, rng, seats) {
+// opts.mode: 'versus' (default) | 'coop' (zombie survival, see the co-op section). Every state has
+// state.mode; a co-op state also has zombies, nextZombie, zombieSeed, zphase, drops, stats.
+// The mode never changes the rng draws, so a seed gives the same starts / items in both modes.
+function newGame(seq, rng, seats, opts) {
+  var mode = opts && opts.mode === 'coop' ? 'coop' : 'versus';
   var map = buildMap(seq);
   var multi = !!(seats && seats.length);
 
@@ -306,7 +310,8 @@ function newGame(seq, rng, seats) {
   // epic stream derived from itemSeed: no extra rng draw, so seeded games keep their dice
   var epicSeed = Math.floor(makeRng((itemSeed ^ 0x5BD1E995) >>> 0)() * 4294967296);
 
-  return {
+  var state = {
+    mode: mode,
     map: map,
     players: players,
     items: items,
@@ -328,6 +333,17 @@ function newGame(seq, rng, seats) {
     struck: false,        // sword epic strike already used in the current turn
     fx: []
   };
+  if (mode === 'coop') {
+    state.zombies = [];       // [{ id, node, hp }], oldest (lowest id) first
+    state.nextZombie = 1;
+    // zombie stream (spawn nodes, 1d4 steps, drops), derived like epicSeed: no extra rng draw
+    state.zombieSeed = Math.floor(makeRng((itemSeed ^ 0x2545F491) >>> 0)() * 4294967296);
+    state.zphase = null;      // { queue: [zombie id] } while the zombie phase is running
+    state.drops = [];         // zombie drops [{ node, type }], never respawn
+    state.stats = { kills: {}, zombiesKilled: 0, roundsSurvived: 0, deaths: {} };
+    for (var ki = 0; ki < 4; ki++) state.stats.kills[ki] = 0;
+  }
+  return state;
 }
 
 // Respawned items are drawn from these (no weapon: only the 4 initial ones exist).
@@ -607,17 +623,18 @@ function range(state, pid) {
 // Range and atk bonus are computed from fromNode; def bonus from target's actual node.
 // Returns 0 if either player is dead or target is out of range from fromNode.
 // 6 always hits; otherwise r + atk > dist + def.
+// tid may be a zombie id ('z' + id, co-op): no defence bonus at all. In co-op a player tid gives 0.
 function hitChanceFrom(state, sid, fromNode, tid) {
   var shooter = state.players[sid];
-  var target  = state.players[tid];
-  if (!shooter.alive || !target.alive) return 0;
+  var tnode = targetNode(state, tid);
+  if (!shooter.alive || tnode === null) return 0;
   var fromNodeObj = state.map.nodes[fromNode];
   var isT  = fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'T';
   var rangeV = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0) + epicBonus(epicOf(state, sid), 'weapon');
-  var dist = distances(state.map, fromNode)[target.node];
+  var dist = distances(state.map, fromNode)[tnode];
   if (dist === undefined || dist > rangeV) return 0;
   var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C') ? 1 : 0;
-  var def = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
+  var def = isZombieId(tid) ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
   var hits = 0;
   for (var r = 1; r <= 6; r++) {
     if (r === 6 || r + atk > dist + def) hits++;
@@ -634,18 +651,28 @@ function hitChance(state, sid, tid) {
   return hitChanceFrom(state, sid, shooter.node, tid);
 }
 
+// targetNode(state, tid) -> node of a live target or null. tid: a player id (versus only: in co-op
+// players are never targets, friendly fire is off) or a zombie id 'z' + id (co-op).
+function targetNode(state, tid) {
+  if (isZombieId(tid)) { var z = zombieOf(state, tid); return z ? z.node : null; }
+  if (state.mode === 'coop') return null;
+  var t = state.players[tid];
+  return t && t.alive ? t.node : null;
+}
+
 // canShoot(state, sid, tid) -> boolean
 // True iff: game not over, shooter's turn, actions >= 2, both alive,
-//           sid !== tid, target within range.
+//           sid !== tid, target within range. tid may be a zombie id ('z7'); in co-op only zombies.
 function canShoot(state, sid, tid) {
   if (state.over !== null) return false;
   if (state.turn !== sid) return false;
   if (state.actions < 2) return false;
   if (sid === tid) return false;
   var shooter = state.players[sid];
-  var target  = state.players[tid];
-  if (!shooter.alive || !target.alive) return false;
-  var dist = distances(state.map, shooter.node)[target.node];
+  if (!shooter.alive) return false;
+  var tnode = targetNode(state, tid);
+  if (tnode === null) return false;
+  var dist = distances(state.map, shooter.node)[tnode];
   return dist !== undefined && dist <= range(state, sid);
 }
 
@@ -679,7 +706,15 @@ function hitPlayer(state, tid, dmg) {
 }
 
 // checkOver(state) — sets state.over (and state.winner in multiplayer) if the game has ended.
+// Co-op: over ('end', winner null) once every player is dead.
 function checkOver(state) {
+  if (state.mode === 'coop') {
+    for (var ci = 0; ci < state.players.length; ci++) if (state.players[ci].alive) return;
+    state.over = 'end';
+    state.winner = null;
+    state.zphase = null;
+    return;
+  }
   if (state.multi) {
     // Multiplayer: alive ≤ 1 or no alive human → 'end'; winner = single alive id or null
     var aliveCount = 0;
@@ -733,7 +768,7 @@ function mineAt(state, nodeId) {
 // and not under another standing figure (that one stays armed; the mover passes over it).
 function mineTrap(state, pid, nodeId) {
   var m = mineAt(state, nodeId);
-  if (!m || m.owner === pid) return null;
+  if (!m || m.owner === pid || state.mode === 'coop') return null;   // co-op: mines never hurt players
   for (var k = 0; k < state.players.length; k++) {
     if (k !== pid && state.players[k].alive && state.players[k].node === nodeId) return null;
   }
@@ -857,12 +892,24 @@ function strikeBfs(state, pid) {
 
 // strikeTargets(state, pid) -> {[nodeId]: cost} — nodes a strike move can end on: exactly one other live
 // figure there, not pid's own node, path cost (strikeBfs) <= actions + freeMoves. {} unless canStrikeNow.
+// Co-op: the nodes of zombies (no player there), cost = shortest path (zombies never block a path).
 function strikeTargets(state, pid) {
   var out = {};
   if (!canStrikeNow(state, pid)) return out;
   var budget = state.actions + (state.freeMoves || 0);
   var me = state.players[pid].node;
   var dist = null;
+  if (state.mode === 'coop') {
+    var zs = state.zombies || [];
+    for (var zi = 0; zi < zs.length; zi++) {
+      var zn = zs[zi].node;
+      if (zn === me || out[zn] !== undefined || occupied(state, zn)) continue;
+      if (!dist) dist = distances(state.map, me);
+      var zc = dist[zn];
+      if (zc !== undefined && zc > 0 && zc <= budget) out[zn] = zc;
+    }
+    return out;
+  }
   for (var i = 0; i < state.players.length; i++) {
     var q = state.players[i];
     if (i === pid || !q.alive || q.node === me || out[q.node] !== undefined) continue;
@@ -878,7 +925,7 @@ function strikeTargets(state, pid) {
 // the strike path for a strike target, else shortestPath.
 function movePath(state, pid, toId) {
   var from = state.players[pid].node;
-  if (strikeTargets(state, pid)[toId] === undefined) return shortestPath(state.map, from, toId);
+  if (state.mode === 'coop' || strikeTargets(state, pid)[toId] === undefined) return shortestPath(state.map, from, toId);
   var prev = strikeBfs(state, pid).prev, path = [];
   for (var x = toId; x !== null; x = prev[x]) path.unshift(x);
   return path;
@@ -890,17 +937,37 @@ function movePath(state, pid, toId) {
 function walkedPath(state, pid, toId) {
   var path = movePath(state, pid, toId);
   if (!path) return path;
-  var strike = figuresAt(state, toId, pid).length > 0;
+  var strike = strikeVictim(state, pid, toId) !== null;
   for (var t = 1; t < path.length; t++) {
     if (mineTrap(state, pid, path[t]) || (strike && t < path.length - 1 && epicAt(state, path[t]))) return path.slice(0, t + 1);
   }
   return path;
 }
 
+// strikeVictim(state, pid, toId) -> the target a move of pid ending on toId strikes, or null (no strike):
+// versus: the other figure there (move() only ends on one through strikeTargets); co-op: the oldest zombie
+// there when toId is in strikeTargets (a move onto a zombie's node without a strike left is a plain move).
+function strikeVictim(state, pid, toId) {
+  if (state.mode === 'coop') {
+    if (strikeTargets(state, pid)[toId] === undefined) return null;
+    var zs = zombiesAt(state, toId);
+    return zs.length ? 'z' + zs[0].id : null;
+  }
+  var f = figuresAt(state, toId, pid);
+  return f.length ? f[0] : null;
+}
+
 // strikeHit(state, pid, tid) — the strike itself: SWORD_DMG through hitPlayer (shields absorb), uses the
-// turn's strike, fx 'swordHit', log, end condition.
+// turn's strike, fx 'swordHit', log, end condition. A zombie tid: SWORD_DMG to it (fx swordHit, then
+// zombieDie if it dies).
 function strikeHit(state, pid, tid) {
   state.struck = true;
+  if (isZombieId(tid)) {
+    pushFx(state, { type: 'swordHit', pid: pid, target: tid, damage: SWORD_DMG, shielded: false });
+    state.log.push('P' + pid + ' struck ' + tid + ' dmg=' + SWORD_DMG);
+    hitZombie(state, zombieOf(state, tid), SWORD_DMG, pid);
+    return { damage: SWORD_DMG, shielded: false, epicShield: false };
+  }
   var hr = hitPlayer(state, tid, SWORD_DMG);
   pushFx(state, { type: 'swordHit', pid: pid, target: tid, damage: hr.damage, shielded: hr.shielded });
   state.log.push('P' + pid + ' struck P' + tid + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
@@ -912,6 +979,8 @@ function strikeHit(state, pid, tid) {
 // not pay), tid is another live figure on pid's node.
 function canSwordStrike(state, pid, tid) {
   if (!canStrikeNow(state, pid) || state.actions < 1) return false;
+  if (isZombieId(tid)) { var z = zombieOf(state, tid); return !!z && z.node === state.players[pid].node; }
+  if (state.mode === 'coop') return false;   // friendly fire off
   var t = state.players[tid];
   return tid !== pid && !!t && t.alive && t.node === state.players[pid].node;
 }
@@ -954,23 +1023,28 @@ function swordCheck(state, pid) {
 // first shot) and then no normal burst charge is spent (epicBurst:true; burst = charge spent);
 // a shield epic absorbs before the normal shield (epicShield:true, fx 'epicAbsorb'); silver's
 // 3rd absorb ends it (fx 'epicExpire'). Damage is never more than double.
+// A zombie tid ('z7', co-op): def 0, no shields; a kill (fx 'zombieDie') adds killed:true to the result.
 function shoot(state, sid, tid, rng) {
   if (!canShoot(state, sid, tid)) return null;
   var shooter = state.players[sid];
-  var target  = state.players[tid];
+  var zt = isZombieId(tid) ? zombieOf(state, tid) : null;
   var roll    = Math.floor(rng() * 6) + 1;
   var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
-  var def  = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
-  var dist = distances(state.map, shooter.node)[target.node];
+  var def  = zt ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
+  var dist = distances(state.map, shooter.node)[targetNode(state, tid)];
   var hit  = (roll === 6 || roll + atk > dist + def);
   var damage = 0;
   var se = epicOf(state, sid);
   var epicBurst = !!(se && se.cat === 'burst' && (se.tier === 'gold' || !(state.shots > 0)));
   var burstActive = !epicBurst && shooter.burst > 0;
-  var shielded = false, epicShield = false;
+  var shielded = false, epicShield = false, killed = false;
   state.actions -= 2;
   state.shots = (state.shots || 0) + 1;
-  if (hit) {
+  if (hit && zt) {
+    var G0 = baseAt(state, sid) === 'G' ? 1 : 0;
+    damage = (1 + G0) * (burstActive || epicBurst ? 2 : 1);
+    killed = hitZombie(state, zt, damage, sid).killed;
+  } else if (hit) {
     // shields absorb (damage 0, burst charge still spent by the shooter)
     var G = baseAt(state, sid) === 'G' ? 1 : 0;
     var hr = hitPlayer(state, tid, (1 + G) * (burstActive || epicBurst ? 2 : 1));
@@ -979,19 +1053,48 @@ function shoot(state, sid, tid, rng) {
     epicShield = hr.epicShield;
   }
   if (burstActive) shooter.burst--;
-  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
+  state.log.push('P' + sid + ' shot ' + (zt ? tid : 'P' + tid) + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
     (epicBurst ? ' EPIC-BURST' : '') + (shielded ? (epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
   checkOver(state);
-  return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded,
-           epicBurst: epicBurst, epicShield: epicShield };
+  var res = { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded,
+              epicBurst: epicBurst, epicShield: epicShield };
+  if (zt) res.killed = killed;
+  return res;
 }
 
 // endTurn(state) — no-op if over; else advance to next alive player, reset actions/freeMoves.
 // Increments state.round when the next player's id <= current (wrap around).
 // Epics (no rng: drawn from state.epicSeed): expired ones drop; entering round 9, 24, … schedules
 // the next epic (fx 'epicWarn'); a pending epic whose moment has come lands (fx 'epicLand').
-function endTurn(state) {
+// Co-op: when the last living player of the round ends, the zombie phase starts first (startZombiePhase);
+// by default it runs to the end right here (every zombie acts, then the next round starts: spawns, epics).
+// opts.zombieSteps = true leaves it pending (state.zphase) for the caller to drive with zombieStep(state)
+// one zombie at a time (server / UI pacing); endTurn while a phase is pending runs the rest of it.
+function endTurn(state, opts) {
   if (state.over !== null) return;
+  var stepwise = !!(opts && opts.zombieSteps);
+  if (state.zphase) { if (!stepwise) zombiePhase(state); return; }
+  if (state.mode === 'coop' && wrapsRound(state)) {
+    startZombiePhase(state);
+    if (!stepwise) zombiePhase(state);
+    return;
+  }
+  advanceTurn(state);
+}
+
+// wrapsRound(state) -> boolean — the next living player's seat is <= the current one (the round ends).
+function wrapsRound(state) {
+  var n = state.players.length;
+  for (var i = 1; i <= n; i++) {
+    var next = (state.turn + i) % n;
+    if (state.players[next].alive) return next <= state.turn;
+  }
+  return false;
+}
+
+// advanceTurn(state) — the turn passes to the next living player (the pre-co-op endTurn); a new round
+// in co-op also spawns zombies (spawnZombies) and updates stats.roundsSurvived.
+function advanceTurn(state) {
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
@@ -1007,6 +1110,10 @@ function endTurn(state) {
       expireEpics(state);
       vanishEpics(state);
       expireMines(state);
+      if (advanced && state.mode === 'coop') {
+        state.stats.roundsSurvived = state.round - 1;
+        spawnZombies(state);
+      }
       if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
       landEpics(state);
       return;
@@ -1017,21 +1124,22 @@ function endTurn(state) {
 // pickupAt(state, pid, nodeId) — pid visits nodeId: takes a ready item it can use (heal only if
 // hp < MAX_HP, weapon only if none, …; the rest stay) and any epic lying there (always taken,
 // replaces the held one; a speed epic's free moves apply at once).
+// Co-op: then every zombie drop lying there that pid can use (fx 'dropPick' { pid, node, item }).
 function pickupAt(state, pid, nodeId) {
-  var player = state.players[pid];
   var itype = itemAt(state, nodeId);
   if (itype !== null && canTake(state, pid, itype)) {
-    if (itype === 'heal')        player.hp += 1;
-    else if (itype === 'weapon') player.weapon = true;
-    else if (itype === 'burst')  player.burst = Math.min(9, player.burst + 3);
-    else if (itype === 'speed')  {
-      player.speed.push(5);
-      state.freeMoves = (state.freeMoves || 0) + 1;
-    }
-    else if (itype === 'shield') player.shield = true;
-    else if (itype === 'mine')   player.mines = MINE_CHARGES;
+    applyItem(state, pid, itype);
     state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
     state.items[nodeId].type = nextItemType(state, nodeId);
+  }
+  var drops = state.drops;
+  if (drops) {
+    for (var di = 0; di < drops.length; di++) {
+      if (drops[di].node !== nodeId || !canTake(state, pid, drops[di].type)) continue;
+      var dt = drops.splice(di--, 1)[0].type;
+      applyItem(state, pid, dt);
+      pushFx(state, { type: 'dropPick', pid: pid, node: nodeId, item: dt });
+    }
   }
   var ep = epicAt(state, nodeId);
   if (ep) {
@@ -1040,6 +1148,20 @@ function pickupAt(state, pid, nodeId) {
     state.freeMoves = (state.freeMoves || 0) + epicBonus(ep, 'speed');
     pushFx(state, { type: 'epicPick', pid: pid, node: nodeId, cat: ep.cat, tier: ep.tier });
   }
+}
+
+// applyItem(state, pid, type) — the effect of taking a normal item (slot or drop).
+function applyItem(state, pid, itype) {
+  var player = state.players[pid];
+  if (itype === 'heal')        player.hp += 1;
+  else if (itype === 'weapon') player.weapon = true;
+  else if (itype === 'burst')  player.burst = Math.min(9, player.burst + 3);
+  else if (itype === 'speed')  {
+    player.speed.push(5);
+    state.freeMoves = (state.freeMoves || 0) + 1;
+  }
+  else if (itype === 'shield') player.shield = true;
+  else if (itype === 'mine')   player.mines = MINE_CHARGES;
 }
 
 // jumpTargets(state, pid) -> [nodeId] — legal jump targets: pid's turn, game not over, holds an
@@ -1101,8 +1223,8 @@ function move(state, pid, toId) {
   if (r[toId] === undefined) return false;
 
   var player = state.players[pid];
-  // ending on another figure's node is a sword strike (path around the other figures)
-  var victims = figuresAt(state, toId, pid);
+  // ending on another figure's node (co-op: a zombie's node) is a sword strike (versus: path around the others)
+  var victim = strikeVictim(state, pid, toId);
   // a mine (or, for a strike move, an epic) on the way ends the move there: only the steps walked are paid
   var path = walkedPath(state, pid, toId);
   var end = path[path.length - 1];
@@ -1115,7 +1237,7 @@ function move(state, pid, toId) {
   state.actions -= (cost - fromFree);
 
   // Apply item pickups on every node visited after the start
-  var strike = !trapped && end === toId && victims.length > 0;
+  var strike = !trapped && end === toId && victim !== null;
   for (var i = 1; i < path.length - (trapped || strike ? 1 : 0); i++) pickupAt(state, pid, path[i]);
 
   player.node = end;
@@ -1125,13 +1247,203 @@ function move(state, pid, toId) {
     if (player.alive) pickupAt(state, pid, player.node);
   } else if (strike) {
     // the strike, then (game still on) the target node's pickup; if that replaced the sword, the holder steps off
-    strikeHit(state, pid, victims[0]);
+    strikeHit(state, pid, victim);
     if (state.over === null) {
       pickupAt(state, pid, player.node);
       swordCheck(state, pid);
     }
   }
   return true;
+}
+
+// --- co-op (zombie survival) ---
+// state.mode 'coop': up to 4 players against zombies; over when every player is dead (checkOver).
+// Friendly fire is off: players are no shot / strike targets, mines never hurt players (only zombies).
+// Zombies: state.zombies [{ id, node, hp }] (oldest first); target id 'z' + id in canShoot / shoot /
+// hitChance / swordStrike / strikeVictim. Fixed ZOMBIE_HP, no shields, no defence bonus, no pickups.
+// Zombie phase: after the last living player's turn of a round (endTurn), each zombie in id order rolls
+// 1d4 steps and walks the shortest path toward the nearest living player (BFS distance, ties: lowest
+// seat); the steps left once it stands on that player's node are attacks (1 damage each; the shield epic,
+// then the normal shield absorb one each), and it stays on that node. Entering a node with a live mine
+// sets the mine off (MINE_DMG to the zombie) and the zombie stops (its other steps are lost).
+// Spawns at the start of a round (zombieSpawnCount), on random nodes with no player, zombie or item slot,
+// >= ZOMBIE_SPAWN_D steps from every living player; at most ZOMBIE_CAP on the board.
+// A dead zombie drops one random normal item on its node (state.drops, picked up by pickupAt, never respawns).
+// All zombie randomness comes from state.zombieSeed (seedDraw), so games stay deterministic per seed.
+// fx: zombieSpawn { id, node } · zombiePhase { round, queue } · zombieMove { id, path, steps, target }
+//     (once per acting zombie; path [node] = no walk) · zombieMine { id, owner, node, damage, hidden }
+//     · zombieHit { id, pid, damage, shielded, killed } · zombieDie { id, node, by, drop } · dropPick.
+var ZOMBIE_HP = 6;
+var ZOMBIE_CAP = 16;
+var ZOMBIE_STEPS = 4;          // 1d4
+var ZOMBIE_SPAWN_D = 3;
+var ZOMBIE_FIRST_ROUND = 3;
+var ZOMBIE_FIRST_WAVE = 4;
+var ZOMBIE_RAMP = 3;           // +1 zombie per round every ZOMBIE_RAMP rounds from round 6 on
+var ZOMBIE_DROP_P = 1;         // chance that a dead zombie drops an item
+var DROP_TYPES = ['heal', 'weapon', 'burst', 'speed', 'shield', 'mine'];
+
+// isZombieId(tid) -> boolean — 'z' + id
+function isZombieId(tid) { return typeof tid === 'string' && tid.charAt(0) === 'z'; }
+
+// zombieOf(state, tid) -> the live zombie with target id tid ('z7') or null
+function zombieOf(state, tid) {
+  if (!isZombieId(tid)) return null;
+  var id = +tid.slice(1), zs = state.zombies || [];
+  for (var i = 0; i < zs.length; i++) if (zs[i].id === id) return zs[i];
+  return null;
+}
+
+// zombiesAt(state, nodeId) -> [zombie] on nodeId, oldest first
+function zombiesAt(state, nodeId) {
+  return (state.zombies || []).filter(function(z) { return z.node === nodeId; });
+}
+
+// dropsAt(state, nodeId) -> [type] of the zombie drops lying on nodeId
+function dropsAt(state, nodeId) {
+  return (state.drops || []).filter(function(d) { return d.node === nodeId; }).map(function(d) { return d.type; });
+}
+
+// zombieSpawnCount(round) -> zombies spawned at the start of that round: 0 before round 3, 4 in round 3,
+// 1 in rounds 4-5, 2 in 6-8, 3 in 9-11, … (+1 every ZOMBIE_RAMP rounds).
+function zombieSpawnCount(round) {
+  if (round < ZOMBIE_FIRST_ROUND) return 0;
+  if (round === ZOMBIE_FIRST_ROUND) return ZOMBIE_FIRST_WAVE;
+  if (round < 6) return 1;
+  return Math.floor((round - 6) / ZOMBIE_RAMP) + 2;
+}
+
+// spawnZombies(state) — this round's spawns (fx 'zombieSpawn'); skipped when no node qualifies.
+function spawnZombies(state) {
+  var want = Math.min(zombieSpawnCount(state.round), ZOMBIE_CAP - state.zombies.length);
+  if (want <= 0) return;
+  var blocked = {}, dists = [];
+  for (var id0 in state.items) blocked[id0] = true;
+  for (var z0 = 0; z0 < state.zombies.length; z0++) blocked[state.zombies[z0].node] = true;
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (!p.alive) continue;
+    blocked[p.node] = true;
+    dists.push(distances(state.map, p.node));
+  }
+  var cand = [];
+  for (var id in state.map.nodes) {
+    if (blocked[id]) continue;
+    var ok = true;
+    for (var d = 0; d < dists.length; d++) if (dists[d][id] !== undefined && dists[d][id] < ZOMBIE_SPAWN_D) { ok = false; break; }
+    if (ok) cand.push(id);
+  }
+  for (var k = 0; k < want && cand.length; k++) {
+    var node = cand.splice(Math.floor(seedDraw(state, 'zombieSeed') * cand.length), 1)[0];
+    var zid = state.nextZombie++;
+    state.zombies.push({ id: zid, node: node, hp: ZOMBIE_HP });
+    pushFx(state, { type: 'zombieSpawn', id: zid, node: node });
+    state.log.push('z' + zid + ' spawned at ' + node);
+  }
+}
+
+// hitZombie(state, z, dmg, by) -> { damage, killed } — dmg to zombie z (no shields); by = the player
+// credited with a kill (shooter, striker, mine owner).
+function hitZombie(state, z, dmg, by) {
+  z.hp -= dmg;
+  if (z.hp > 0) return { damage: dmg, killed: false };
+  killZombie(state, z, by);
+  return { damage: dmg, killed: true };
+}
+
+// killZombie(state, z, by) — z leaves the board, drops a random normal item on its node, stats; fx 'zombieDie'.
+function killZombie(state, z, by) {
+  state.zombies.splice(state.zombies.indexOf(z), 1);
+  var drop = null;
+  if (ZOMBIE_DROP_P >= 1 || seedDraw(state, 'zombieSeed') < ZOMBIE_DROP_P) {
+    drop = DROP_TYPES[Math.floor(seedDraw(state, 'zombieSeed') * DROP_TYPES.length)];
+    state.drops.push({ node: z.node, type: drop });
+  }
+  state.stats.zombiesKilled++;
+  if (typeof by === 'number' && state.stats.kills[by] !== undefined) state.stats.kills[by]++;
+  pushFx(state, { type: 'zombieDie', id: z.id, node: z.node, by: by, drop: drop });
+  state.log.push('z' + z.id + ' died at ' + z.node + (drop ? ' drop=' + drop : ''));
+}
+
+// inZombiePhase(state) -> boolean — a zombie phase is pending (no player may act).
+function inZombiePhase(state) { return !!state.zphase; }
+
+// startZombiePhase(state) — queue every zombie (oldest first); no player acts until it is over.
+function startZombiePhase(state) {
+  state.actions = 0;
+  state.freeMoves = 0;
+  state.zphase = { queue: state.zombies.map(function(z) { return z.id; }) };
+  pushFx(state, { type: 'zombiePhase', round: state.round, queue: state.zphase.queue.slice() });
+}
+
+// zombieStep(state) -> boolean — one beat of a pending zombie phase: the next queued zombie that is still
+// alive acts (zombieAct); with none left, the phase ends and the next round starts (advanceTurn: spawns,
+// epics, the first living player's turn). false if no phase is pending. Each call is one paced beat:
+// N zombies = N + 1 calls. A phase in which the last player dies ends the game (state.zphase = null).
+function zombieStep(state) {
+  if (!state.zphase) return false;
+  if (state.over !== null) { state.zphase = null; return false; }
+  var q = state.zphase.queue;
+  while (q.length) {
+    var z = zombieOf(state, 'z' + q.shift());
+    if (!z) continue;
+    zombieAct(state, z);
+    if (state.over !== null) state.zphase = null;
+    return true;
+  }
+  state.zphase = null;
+  advanceTurn(state);
+  return true;
+}
+
+// zombiePhase(state) — run a pending zombie phase to its end.
+function zombiePhase(state) {
+  while (state.zphase) zombieStep(state);
+}
+
+// zombieTarget(state, node) -> { pid, dist, path } of the nearest living player (BFS; ties: lowest seat) or null
+function zombieTarget(state, node) {
+  var dist = distances(state.map, node), best = null;
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (!p.alive || dist[p.node] === undefined) continue;
+    if (!best || dist[p.node] < best.dist) best = { pid: i, dist: dist[p.node] };
+  }
+  if (best) best.path = shortestPath(state.map, node, state.players[best.pid].node);
+  return best;
+}
+
+// zombieAct(state, z) — z rolls 1d4 and walks / attacks (see the section comment).
+function zombieAct(state, z) {
+  var tg = zombieTarget(state, z.node);
+  var steps = Math.floor(seedDraw(state, 'zombieSeed') * ZOMBIE_STEPS) + 1;
+  if (!tg) { pushFx(state, { type: 'zombieMove', id: z.id, path: [z.node], steps: steps, target: null }); return; }
+  var walk = Math.min(steps, tg.dist), walked = [z.node], mine = null;
+  for (var t = 1; t <= walk; t++) {
+    walked.push(tg.path[t]);
+    mine = mineAt(state, tg.path[t]);
+    if (mine) break;
+  }
+  z.node = walked[walked.length - 1];
+  pushFx(state, { type: 'zombieMove', id: z.id, path: walked, steps: steps, target: tg.pid });
+  if (walked.length > 1) state.log.push('z' + z.id + ' moved to ' + z.node + ' (steps ' + steps + ')');
+  if (mine) {
+    state.mines.splice(state.mines.indexOf(mine), 1);
+    pushFx(state, { type: 'zombieMine', id: z.id, owner: mine.owner, node: z.node, damage: MINE_DMG, hidden: mine.hidden });
+    state.log.push('z' + z.id + " hit P" + mine.owner + "'s mine at " + z.node);
+    hitZombie(state, z, MINE_DMG, mine.owner);
+    return;
+  }
+  if (walk < tg.dist) return;
+  var victim = state.players[tg.pid];
+  for (var a = steps - tg.dist; a > 0 && victim.alive; a--) {
+    var hr = hitPlayer(state, tg.pid, 1);
+    var killed = !victim.alive;
+    pushFx(state, { type: 'zombieHit', id: z.id, pid: tg.pid, damage: hr.damage, shielded: hr.shielded, killed: killed });
+    state.log.push('z' + z.id + ' hit P' + tg.pid + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : '') + (killed ? ' KILLED' : ''));
+    if (killed) state.stats.deaths[tg.pid] = state.round;
+  }
+  checkOver(state);
 }
 
 // --- bot section ---
@@ -1378,12 +1690,17 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     var D = g.D[t.i * g.n + yi];
     if (D < nearest) nearest = D;
     if (t.hp < weakHp || (t.hp === weakHp && D < weakD)) { weakHp = t.hp; weakD = D; }
-    var key = e * 65536 + D * 256 + def * 16 + shc;
-    var T = ctx.memo[key];
-    if (T === undefined) { T = botExpDmg(t.sh, D, def, shc); ctx.memo[key] = T; }
-    if (T > 0) {
-      var Ta = Math.pow(T, BOT_ATTR);
-      danger += alive * T * Ta / (Ta + t.others);
+    if (t.zombie) {
+      // a zombie goes for its nearest player: us only if we are nearer than every ally (ties: lower seat)
+      if (D < t.allyD || (D === t.allyD && ctx.pid < t.allySeat)) danger += alive * botZombieDmg(D, shc);
+    } else {
+      var key = e * 65536 + D * 256 + def * 16 + shc;
+      var T = ctx.memo[key];
+      if (T === undefined) { T = botExpDmg(t.sh, D, def, shc); ctx.memo[key] = T; }
+      if (T > 0) {
+        var Ta = Math.pow(T, BOT_ATTR);
+        danger += alive * T * Ta / (Ta + t.others);
+      }
     }
     // our own chances from here next turn (we stay on yi's base only if we do not move)
     var okey = 'o' + e + '_' + D + '_' + yb + '_' + (me.weapon ? 1 : 0) + (me.burst > 0 ? 1 : 0) + (me.shield ? 1 : 0) + ekey;
@@ -1403,10 +1720,17 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
   if (refD < 999) {
     if (refD < pref) score -= w.close * (pref - refD);
     // engagement pressure grows with the round so bots never sit out of reach forever
-    var far = w.far * (1 + (st.round || 1) / BOT_PRESSURE);
+    var far = w.far * (ctx.coop ? 1 : 1 + (st.round || 1) / BOT_PRESSURE);   // co-op: zombies come to us
     if (refD > pref) score -= far * (refD - pref);
   }
   if (yb) score += w.base[yb] || 0;
+  // co-op: stay near wounded allies (a zombie goes for the nearest player, so we may draw it off them)
+  if (ctx.coop) {
+    for (var al = 0; al < ctx.allies.length; al++) {
+      var ally = ctx.allies[al];
+      if (ally.hp < MAX_HP && g.D[yi * g.n + ally.i] <= BOT_COOP_ALLY_D) score += BOT_COOP_ALLY * (MAX_HP - ally.hp) / MAX_HP;
+    }
+  }
   // nearby items we could use next turn
   var bestNear = 0;
   for (var k = 0; k < ctx.itemNodes.length; k++) {
@@ -1422,13 +1746,26 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
   return score + w.near * bestNear;
 }
 
+// co-op: value of ending within BOT_COOP_ALLY_D steps of a wounded ally, scaled by its missing HP share
+var BOT_COOP_ALLY = 0.3;
+var BOT_COOP_ALLY_D = 3;
+
+// botZombieDmg(D, shc) — expected damage a zombie D steps away does to us in its next phase if we are
+// its target: 1d4 steps, each one left after reaching us is a 1-damage attack; shc hits are absorbed.
+function botZombieDmg(D, shc) {
+  var e = 0;
+  for (var st = 1; st <= ZOMBIE_STEPS; st++) e += Math.max(0, st - D - shc);
+  return e / ZOMBIE_STEPS;
+}
+
 // botMineSpot(state, geo, ci, enemies) -> boolean — is node ci worth a mine: within BOT_MINE_ITEM_D steps of
 // an item slot (others walk there) or within BOT_MINE_FOE_D steps of an enemy (it may come this way).
 var BOT_MINE_ITEM_D = 2;
 var BOT_MINE_FOE_D = 4;
+// Co-op: within BOT_MINE_FOE_D steps of a zombie only (zombies never walk to items).
 function botMineSpot(state, geo, ci, enemies) {
   var n = geo.n;
-  var slots = state.map.itemIds || [];
+  var slots = state.mode === 'coop' ? [] : state.map.itemIds || [];
   for (var i = 0; i < slots.length; i++) {
     var si = geo.idx[slots[i]];
     if (si !== undefined && geo.D[ci * n + si] <= BOT_MINE_ITEM_D) return true;
@@ -1454,9 +1791,26 @@ function botAction(state, pid) {
   var n = geo.n;
   var ci = geo.idx[player.node];
 
-  // enemies with their public stats
-  var enemies = [];
-  for (var i = 0; i < state.players.length; i++) {
+  // enemies with their public stats (co-op: the zombies; players are allies, never targets)
+  var coop = state.mode === 'coop';
+  var enemies = [], allies = [];
+  if (coop) {
+    for (var ai = 0; ai < state.players.length; ai++) {
+      var ap = state.players[ai];
+      if (ai !== pid && ap.alive) allies.push({ pid: ai, i: geo.idx[ap.node], hp: ap.hp });
+    }
+    var zl = state.zombies || [];
+    for (var zi = 0; zi < zl.length; zi++) {
+      var zx = geo.idx[zl[zi].node], allyD = 999, allySeat = 99;
+      for (var a0 = 0; a0 < allies.length; a0++) {
+        var dA = geo.D[zx * n + allies[a0].i];
+        if (dA < allyD) { allyD = dA; allySeat = allies[a0].pid; }
+      }
+      enemies.push({ pid: 'z' + zl[zi].id, i: zx, node: zl[zi].node, hp: zl[zi].hp, shield: 0, def: 0, zombie: true,
+                     allyD: allyD, allySeat: allySeat, others: 0 });
+    }
+  }
+  for (var i = 0; i < state.players.length && !coop; i++) {
     var q = state.players[i];
     if (i === pid || !q.alive) continue;
     var f = 0;
@@ -1468,9 +1822,9 @@ function botAction(state, pid) {
                    sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
                          rng: qf.rng, dbl: qf.dbl, sword: qf.sword }, others: 0 });
   }
-  if (enemies.length === 0) return { type: 'end' };
+  if (enemies.length === 0 && !coop) return { type: 'end' };
   // each enemy's threat on the other enemies (fixed this call) for threat attribution
-  for (var a = 0; a < enemies.length; a++) {
+  for (var a = 0; a < enemies.length && !coop; a++) {
     var sum = 0;
     for (var b = 0; b < enemies.length; b++) {
       if (a === b) continue;
@@ -1492,8 +1846,12 @@ function botAction(state, pid) {
     // skip epics gone before our next turn (vanish in round landRound + EPIC_BOARD_ROUNDS)
     if (bep.landed && state.round + 1 < bep.landRound + EPIC_BOARD_ROUNDS && geo.idx[bep.node] !== undefined) itemNodes.push({ i: geo.idx[bep.node], type: { cat: bep.cat, tier: bep.tier } });
   }
+  var dropList = state.drops || [];
+  for (var dr = 0; dr < dropList.length; dr++) {
+    if (geo.idx[dropList[dr].node] !== undefined) itemNodes.push({ i: geo.idx[dropList[dr].node], type: dropList[dr].type });
+  }
   var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
-              firstShot: !(state.shots > 0) };
+              firstShot: !(state.shots > 0), coop: coop, pid: pid, allies: allies };
 
   // occupied nodes and BFS tree from our node (same neighbour order as shortestPath → same paths)
   var occ = {};
@@ -1515,7 +1873,7 @@ function botAction(state, pid) {
   var mlist = state.mines || [];
   for (var mi = 0; mi < mlist.length; mi++) {
     var mm = mlist[mi];
-    if (mm.owner !== pid && !mm.hidden && state.round < mm.until) trap[mm.node] = true;
+    if (!coop && mm.owner !== pid && !mm.hidden && state.round < mm.until) trap[mm.node] = true;   // co-op: mines spare players
   }
 
   // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
@@ -1530,6 +1888,20 @@ function botAction(state, pid) {
     var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, mines: me0.mines, epic: me0.epic };
     var val = 0, taken = {};
     for (var p = 0; p < path.length; p++) {
+      if (coop) {
+        var dts = dropsAt(state, path[p]);
+        for (var dq = 0; dq < dts.length; dq++) {
+          var dv = botItemValue(w, dts[dq], me);
+          if (dv <= 0) continue;
+          val += dv;
+          if (dts[dq] === 'heal') me.hp++;
+          else if (dts[dq] === 'weapon') me.weapon = true;
+          else if (dts[dq] === 'burst') me.burst = Math.min(9, me.burst + 3);
+          else if (dts[dq] === 'shield') me.shield = true;
+          else if (dts[dq] === 'mine') me.mines = MINE_CHARGES;
+          taken[geo.idx[path[p]]] = true;
+        }
+      }
       var ep = epicAt(state, path[p]);
       if (ep) {
         val += botEpicValue(w, ep, me);
@@ -1603,23 +1975,33 @@ function botAction(state, pid) {
   // (d) sword: strike the enemy on our node (1 action) or walk onto an enemy's node (strike move), then
   // shoot point-blank with what is left. The strike: SWORD_DMG, no roll; a shield only gets stripped.
   if (canStrikeNow(state, pid)) {
-    var sbfs = null;
+    var sbfs = null, stg = coop ? strikeTargets(state, pid) : null, seenS = {};
     for (var se = 0; se < enemies.length; se++) {
       var vic = enemies[se];
-      var vnode = state.players[vic.pid].node;
+      var vnode = coop ? vic.node : state.players[vic.pid].node;
       var wv, cost, aLeft, sAct;
+      // co-op: a strike hits the oldest zombie on the node (enemies are in id order)
+      if (coop) { if (seenS[vnode]) continue; seenS[vnode] = true; }
       if (vnode === player.node) {
         if (state.actions < 1) continue;
         wv = walkPath([]); cost = 0; aLeft = state.actions - 1;
         sAct = { type: 'strike', target: vic.pid };
       } else {
-        if (figuresAt(state, vnode, pid).length !== 1) continue;
-        if (!sbfs) sbfs = strikeBfs(state, pid);
-        cost = sbfs.dist[vnode];
-        if (cost === undefined || cost > budget) continue;
+        var sprev;
+        if (coop) {
+          cost = stg[vnode];
+          if (cost === undefined) continue;
+          sprev = prev;   // co-op strike moves take the shortest path (same BFS tree as shortestPath)
+        } else {
+          if (figuresAt(state, vnode, pid).length !== 1) continue;
+          if (!sbfs) sbfs = strikeBfs(state, pid);
+          cost = sbfs.dist[vnode];
+          if (cost === undefined || cost > budget) continue;
+          sprev = sbfs.prev;
+        }
         var spath = [], crossed = false;
         // an epic on the way would replace the sword before the strike (move() stops there): no strike plan
-        for (var sx2 = sbfs.prev[vnode]; sx2 !== player.node; sx2 = sbfs.prev[sx2]) { if (trap[sx2] || epicAt(state, sx2)) crossed = true; spath.unshift(sx2); }
+        for (var sx2 = sprev[vnode]; sx2 !== player.node; sx2 = sprev[sx2]) { if (trap[sx2] || epicAt(state, sx2)) crossed = true; spath.unshift(sx2); }
         if (crossed) continue;
         wv = walkPath(spath);
         aLeft = state.actions - Math.max(0, cost - free);
