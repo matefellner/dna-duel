@@ -1535,3 +1535,85 @@ test('a human killed by a mine on its own move: the turn passes on', (t) => {
   assert.equal(st.players[0].alive, false);
   assert.notEqual(st.turn, 0, 'turn moved on');
 });
+
+// ---- sword (gold epic) ----
+// rules that, at `pid`'s first turn start, hand it a gold sword, put `victim` at `place(state)` and set actions
+function withSword(pid, victim, place, actions = 6) {
+  let done = false;
+  return Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (!done && state.turn === pid) {
+        done = true;
+        state.players[pid].epic = { cat: 'sword', tier: 'gold', until: state.round + 8, ticks: 0, left: null };
+        state.players[victim].node = place(state);
+        state.actions = actions;
+      }
+      return r;
+    }
+  });
+}
+// a free node two steps from P0
+const twoAway = s => {
+  const d = rules.distances(s.map, s.players[0].node);
+  return Object.keys(d).find(id => d[id] === 2 && !rules.occupied(s, id));
+};
+
+test('sword: a move intent ending on an enemy strikes it (move event, then swordHit to everyone)', (t) => {
+  const g = gameRoom(t, 2, 7, withSword(0, 1, twoAway));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const before = lastOf(alice.msgs, 'state').state;
+  const to = before.players[1].node;
+  assert.equal(rules.distances(rules.buildMap('ACTG'), before.players[0].node)[to], 2);
+  g.hub.message(alice.cid, { t: 'move', to });
+  for (const who of [alice, bob]) {
+    const st = lastOf(who.msgs, 'state');
+    assert.deepEqual(st.events.map(e => e.type), ['move', 'swordHit']);
+    assert.deepEqual([st.events[0].path.length, st.events[0].path[0], st.events[0].path[2]], [3, before.players[0].node, to]);
+    assert.deepEqual(st.events[1], { type: 'swordHit', pid: 0, target: 1, damage: 2, shielded: false });
+    assert.equal(st.state.players[1].hp, before.players[1].hp - 2);
+    assert.equal(st.state.players[0].node, to, 'holder stays');
+    assert.equal(st.state.actions, 4);
+    assert.equal(st.state.struck, true);
+  }
+  g.hub.message(alice.cid, { t: 'strike', target: 1 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'one strike per turn');
+});
+
+test('sword: in-place strike intent for 1 action; bad / repeated / sword-less strikes are invalid', (t) => {
+  const g = gameRoom(t, 2, 7, withSword(0, 1, s => s.players[0].node, 3));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  g.hub.message(alice.cid, { t: 'strike', target: '1' });
+  assert.equal(last(alice.msgs).code, 'invalid', 'target must be an integer');
+  g.hub.message(alice.cid, { t: 'strike', target: 2 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'not on our node');
+  g.hub.message(alice.cid, { t: 'strike', target: 1 });
+  const st = lastOf(bob.msgs, 'state');
+  assert.deepEqual(st.events, [{ type: 'swordHit', pid: 0, target: 1, damage: 2, shielded: false }]);
+  assert.equal(st.state.actions, 2);
+  g.hub.message(alice.cid, { t: 'strike', target: 1 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'second strike');
+  // Bob has no sword
+  g.hub.message(alice.cid, { t: 'end' });
+  g.hub.message(bob.cid, { t: 'strike', target: 0 });
+  assert.equal(last(bob.msgs).code, 'invalid', 'no sword');
+});
+
+test('sword: a bot strike action is applied by botStep', (t) => {
+  const r = withSword(1, 0, s => s.players[1].node, 4);
+  const botSword = Object.assign({}, r, {
+    botAction(state, pid) {
+      if (pid === 1 && rules.canSwordStrike(state, 1, 0)) return { type: 'strike', target: 0 };
+      return rules.botAction(state, pid);
+    }
+  });
+  const g = gameRoom(t, 1, 7, botSword);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'end' });
+  t.mock.timers.tick(BOT_STEP_MS);
+  const ev = eventsOf(alice.msgs).find(e => e.type === 'swordHit');
+  assert.deepEqual(ev, { type: 'swordHit', pid: 1, target: 0, damage: 2, shielded: false });
+});

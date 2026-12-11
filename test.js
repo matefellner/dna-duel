@@ -825,6 +825,8 @@ test('full bot game terminates', () => {
         assert.ok(G2.placeMine(s, s.turn), `bot mine rejected (turn ${turns})`);
       } else if (a.type === 'jump') {
         assert.ok(G2.jump(s, s.turn, a.to), `bot jump rejected (turn ${turns})`);
+      } else if (a.type === 'strike') {
+        assert.ok(G2.swordStrike(s, s.turn, a.target), `bot strike rejected (turn ${turns})`);
       } else {
         result = G2.move(s, s.turn, a.to);
         assert.ok(result !== false, `bot move returned false (turn ${turns})`);
@@ -889,6 +891,7 @@ function playBotTurn(G2, s, rng) {
     if (a.type === 'move') assert.ok(G2.move(s, pid, a.to), 'move accepted');
     else if (a.type === 'jump') assert.ok(G2.jump(s, pid, a.to), 'jump accepted');
     else if (a.type === 'mine') assert.ok(G2.placeMine(s, pid), 'mine accepted');
+    else if (a.type === 'strike') assert.ok(G2.swordStrike(s, pid, a.target), 'strike accepted');
     else assert.ok(G2.shoot(s, pid, a.target, rng), 'shoot accepted');
     if (s.over !== null) return taken;
   }
@@ -1025,6 +1028,8 @@ test('bot fuzz', () => {
           assert.ok(G2.jump(copy, pid, a.to), 'jump rejected: ' + JSON.stringify(a));
         } else if (a.type === 'mine') {
           assert.ok(G2.placeMine(copy, pid), 'mine rejected: ' + JSON.stringify(a));
+        } else if (a.type === 'strike') {
+          assert.ok(G2.swordStrike(copy, pid, a.target), 'strike rejected: ' + JSON.stringify(a));
         } else {
           assert.strictEqual(a.type, 'shoot', 'unknown action ' + JSON.stringify(a));
           assert.ok(G2.canShoot(copy, pid, a.target), 'shoot rejected: ' + JSON.stringify(a));
@@ -1605,17 +1610,23 @@ test('epic: node is never an item slot nor another epic\'s node', () => {
 test('epic: tier and category distribution', () => {
   const G2 = load();
   const s = G2.newGame('ACTG', G2.makeRng(9));
-  const tiers = { silver: 0, gold: 0 }, cats = {};
-  for (let k = 0; k < 3000; k++) {
+  const N = 6000, tiers = { silver: 0, gold: 0 }, cats = { silver: {}, gold: {} };
+  for (let k = 0; k < N; k++) {
     s.epics = [];
     G2.scheduleEpic(s);
-    tiers[s.epics[0].tier]++;
-    cats[s.epics[0].cat] = (cats[s.epics[0].cat] || 0) + 1;
-    assert.ok(s.epics[0].landSeat >= 0 && s.epics[0].landSeat <= 3);
+    const e = s.epics[0];
+    tiers[e.tier]++;
+    cats[e.tier][e.cat] = (cats[e.tier][e.cat] || 0) + 1;
+    assert.ok(e.landSeat >= 0 && e.landSeat <= 3);
   }
-  assert.ok(Math.abs(tiers.gold / 3000 - 0.3) < 0.04, 'gold ~30 %: ' + tiers.gold);
-  assert.strictEqual(Object.keys(cats).length, 8);
-  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 8) < 0.04, c + ' ~1/8');
+  assert.ok(Math.abs(tiers.gold / N - 0.3) < 0.03, 'gold ~30 %: ' + tiers.gold);
+  // silver: 8 categories (never a sword); gold: all 9, sword included
+  assert.strictEqual(Object.keys(cats.silver).length, 8);
+  assert.ok(!cats.silver.sword, 'no silver sword');
+  for (const c in cats.silver) assert.ok(Math.abs(cats.silver[c] / tiers.silver - 1 / 8) < 0.03, c + ' ~1/8 of silver');
+  assert.strictEqual(Object.keys(cats.gold).length, 9);
+  assert.ok(cats.gold.sword > 0);
+  for (const c in cats.gold) assert.ok(Math.abs(cats.gold[c] / tiers.gold - 1 / 9) < 0.04, c + ' ~1/9 of gold');
 });
 
 test('epic: landing on an occupied node grants it to the occupant', () => {
@@ -2422,4 +2433,243 @@ test('bot: values mine items, avoids public enemy mines, ignores hidden ones, pl
     }
   }
   assert.ok(placed, 'some profile drops a mine with a spare action');
+});
+
+// --- sword (gold epic, Addendum D) ---
+// P0 holds a gold sword on L0.C1, P1 on L0.C3 (ring C1-C2-C3-C4-O4), others far away; no items.
+function swordState(G2, extra) {
+  const s = duel(G2, 'L0.C1', 'L0.C3');
+  s.items = {}; s.epics = []; s.mines = []; s.fx = [];
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });   // round 15 -> until 23
+  Object.assign(s, extra || {});
+  return s;
+}
+
+test('sword: gold-only category, held 8 rounds', () => {
+  const G2 = load();
+  assert.ok(Array.from(G2.EPIC_CATS).includes('sword'));
+  assert.strictEqual(G2.EPIC_CATS[G2.EPIC_CATS.length - 1], 'sword', 'last: silver draws among the first 8');
+  const s = swordState(G2);
+  assert.deepStrictEqual(plain(s.players[0].epic), { cat: 'sword', tier: 'gold', until: 23, ticks: 0, left: null });
+  assert.strictEqual(G2.hasSword(s, 0), true);
+  s.round = 23;
+  assert.strictEqual(G2.hasSword(s, 0), false);
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), {});
+});
+
+test('sword: a move ending on an enemy strikes it: 2 damage, no roll, step cost, holder stays', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  G2.giveEpic(s, 1, { cat: 'camo', tier: 'gold' }); // camo does not matter
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), { 'L0.C3': 2 });
+  assert.strictEqual(G2.reachable(s, 0)['L0.C3'], 2, 'reach includes the strike node');
+  assert.strictEqual(G2.reachable(s, 2)['L0.C3'], undefined, 'not for a figure without a sword');
+  G2.drainFx(s);
+  s.freeMoves = 1;
+  assert.strictEqual(G2.move(s, 0, 'L0.C3'), true);
+  assert.strictEqual(s.players[0].node, 'L0.C3', 'the holder stays on the node');
+  assert.strictEqual(s.players[1].node, 'L0.C3');
+  assert.strictEqual(s.players[1].hp, 3);
+  assert.deepStrictEqual([s.actions, s.freeMoves, s.struck], [5, 0, true], 'the 2 steps: free move first');
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'swordHit', pid: 0, target: 1, damage: 2, shielded: false }]);
+  assert.ok(G2.occupied(s, 'L0.C3'));
+  // one strike per own turn: no more strike moves, no in-place strike
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), {});
+  assert.strictEqual(G2.canSwordStrike(s, 0, 1), false);
+  assert.strictEqual(G2.swordStrike(s, 0, 1), null);
+  // a non-holder never ends on an occupied node
+  s.players[2].node = 'L0.C2';
+  assert.strictEqual(G2.reachable(s, 2)['L0.C3'], undefined);
+});
+
+test('sword: the strike path may not pass through another figure', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  s.players[2].node = 'L0.C2';                   // blocks C1-C2-C3
+  assert.strictEqual(G2.strikeTargets(s, 0)['L0.C3'], 3, 'around: C1-O4-C4-C3');
+  assert.deepStrictEqual(Array.from(G2.movePath(s, 0, 'L0.C3')), ['L0.C1', 'L0.O4', 'L0.C4', 'L0.C3']);
+  assert.deepStrictEqual(Array.from(G2.movePath(s, 0, 'L0.C4')), ['L0.C1', 'L0.O4', 'L0.C4'], 'normal move: shortest path');
+  assert.strictEqual(G2.strikeTargets(s, 0)['L0.C2'], 1, 'the blocker itself is a target');
+  s.actions = 2;
+  assert.strictEqual(G2.strikeTargets(s, 0)['L0.C3'], undefined, 'too far around');
+  assert.strictEqual(G2.move(s, 0, 'L0.C3'), false);
+  s.actions = 3;
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.deepStrictEqual([s.actions, s.players[1].hp, s.players[2].hp], [0, 3, 5]);
+});
+
+test('sword: shields absorb the strike (epic shield first, then the normal one)', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  s.players[1].shield = true;
+  G2.giveEpic(s, 1, { cat: 'shield', tier: 'silver' });
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.deepStrictEqual([s.players[1].hp, s.players[1].shield, s.players[1].epic.left], [5, true, 2]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'epicAbsorb', pid: 1 },
+    { type: 'swordHit', pid: 0, target: 1, damage: 0, shielded: true }]);
+  // next own turn: in-place strike for 1 action; the epic shield takes it again
+  s.struck = false;
+  s.players[1].epic = null;
+  assert.ok(G2.swordStrike(s, 0, 1));
+  assert.deepStrictEqual([s.players[1].hp, s.players[1].shield], [5, false], 'normal shield used up');
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'swordHit', pid: 0, target: 1, damage: 0, shielded: true }]);
+});
+
+test('sword: staying on the node, in-place strike next turn for 1 action, the target may walk away', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.strictEqual(s.players[1].hp, 3);
+  // P1's turn: the shared node is distance 0; it may leave
+  G2.endTurn(s); assert.strictEqual(s.turn, 1);
+  s.actions = 4;
+  assert.strictEqual(G2.distances(s.map, s.players[1].node)[s.players[0].node], 0);
+  assert.strictEqual(G2.hitChance(s, 1, 0), 1, 'point-blank: every roll hits');
+  s.turn = 0; s.round = 16; G2.rollActions(s, ROLL3);   // P0's next turn
+  assert.strictEqual(s.struck, false);
+  assert.ok(!Array.from(G2.jumpTargets(s, 0)).includes('L0.C3'));
+  s.actions = 1; s.freeMoves = 2;
+  assert.strictEqual(G2.canSwordStrike(s, 0, 1), true);
+  assert.strictEqual(G2.canSwordStrike(s, 0, 2), false, 'not on our node');
+  assert.strictEqual(G2.canSwordStrike(s, 0, 0), false);
+  const r = G2.swordStrike(s, 0, 1);
+  assert.deepStrictEqual(plain(r), { damage: 2, shielded: false, epicShield: false });
+  assert.deepStrictEqual([s.players[1].hp, s.actions, s.freeMoves], [1, 0, 2]);
+  s.struck = false;
+  assert.strictEqual(G2.canSwordStrike(s, 0, 1), false, 'free moves do not pay an in-place strike');
+  // the target walks away; the holder is alone again
+  s.turn = 1; s.actions = 3; s.freeMoves = 0;
+  assert.ok(G2.move(s, 1, 'L0.O3'));
+  assert.strictEqual(s.players[0].node, 'L0.C3');
+  assert.deepStrictEqual(Array.from(G2.figuresAt(s, 'L0.C3', 0)), []);
+});
+
+test('sword: a node never holds a third figure', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  // P2 holds a sword too: the shared node is no strike target
+  s.turn = 2; s.struck = false; s.actions = 8;
+  s.players[2].node = 'L0.C2';
+  G2.giveEpic(s, 2, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.strikeTargets(s, 2)['L0.C3'], undefined);
+  assert.strictEqual(G2.move(s, 2, 'L0.C3'), false);
+});
+
+test('sword: when it ends on a shared node the holder steps to the nearest free node', () => {
+  const G2 = load();
+  // expiry
+  const s = swordState(G2);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  s.players[2].node = 'L0.C2';                  // nearest: C2 (taken), C4, O3 (distance 1) -> C4 by node order
+  G2.drainFx(s);
+  s.round = 22; s.turn = 3;
+  G2.endTurn(s);                                // round 23: the sword expires
+  assert.strictEqual(s.players[0].epic, null);
+  assert.strictEqual(s.players[0].node, 'L0.C4');
+  const fx = plain(G2.drainFx(s));
+  assert.deepStrictEqual(fx.filter(f => f.type === 'epicExpire' || f.type === 'swordStep'), [
+    { type: 'epicExpire', pid: 0, cat: 'sword', tier: 'gold' },
+    { type: 'swordStep', pid: 0, from: 'L0.C3', to: 'L0.C4' }]);
+  // replaced by an epic landing on the shared node (the last figure there, P1, takes it)
+  const s3 = swordState(G2);
+  s3.players[0].node = 'L0.C3';
+  G2.giveEpic(s3, 0, { cat: 'camo', tier: 'silver' });
+  G2.giveEpic(s3, 1, { cat: 'sword', tier: 'gold' });
+  s3.turn = 1; s3.struck = false;
+  s3.players[1].node = 'L0.C2';
+  assert.ok(G2.move(s3, 1, 'L0.C3'));            // P1 (sword) on P0's node
+  s3.epics = [epicEntry('L0.C3', 'heal', 'gold', { landed: false, landRound: 16, landSeat: 0 })];
+  s3.round = 15; s3.turn = 3;
+  G2.drainFx(s3);
+  G2.endTurn(s3);                                // round 16: lands on L0.C3, P1 (last there) takes it
+  assert.strictEqual(s3.players[1].epic.cat, 'heal');
+  assert.notStrictEqual(s3.players[1].node, 'L0.C3', 'stepped off');
+  assert.strictEqual(s3.players[0].node, 'L0.C3');
+  assert.ok(plain(G2.drainFx(s3)).some(f => f.type === 'swordStep' && f.pid === 1 && f.from === 'L0.C3'));
+  // replaced by an epic picked up on the strike node itself
+  const s4 = swordState(G2);
+  s4.epics = [epicEntry('L0.C3', 'weapon', 'silver')];
+  assert.ok(G2.move(s4, 0, 'L0.C3'));
+  assert.strictEqual(s4.players[1].hp, 3, 'strike first');
+  assert.strictEqual(s4.players[0].epic.cat, 'weapon', 'then the pickup');
+  assert.notStrictEqual(s4.players[0].node, 'L0.C3', 'no sword: off the shared node');
+  assert.deepStrictEqual(plain(G2.drainFx(s4)).map(f => f.type), ['swordHit', 'epicPick', 'swordStep']);
+});
+
+test('sword: holder death leaves the target alone; the victim can die too', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  s.turn = 1; s.actions = 6; s.players[0].hp = 1;
+  G2.drainFx(s);
+  assert.ok(G2.shoot(s, 1, 0, ROLL3).hit, 'point-blank');
+  assert.strictEqual(s.players[0].alive, false);
+  assert.ok(plain(G2.drainFx(s)).some(f => f.type === 'epicExpire' && f.died));
+  assert.strictEqual(G2.occupied(s, 'L0.C3'), true);
+  assert.deepStrictEqual(Array.from(G2.figuresAt(s, 'L0.C3', 1)), []);
+});
+
+test('sword: mines and items on the way and on the target node', () => {
+  const G2 = load();
+  // a mine on the target node stays armed (a figure stands on it); an item there is picked up after the strike
+  const s = swordState(G2);
+  s.mines = [{ owner: 1, node: 'L0.C3', until: 20, hidden: false }];
+  s.items['L0.C3'] = { type: 'burst', readyAt: 1 };
+  s.items['L0.C2'] = { type: 'shield', readyAt: 1 };
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.deepStrictEqual([s.players[0].hp, s.players[0].burst, s.players[0].shield, s.players[1].hp], [5, 3, true, 3]);
+  assert.strictEqual(s.mines.length, 1, 'still armed');
+  assert.deepStrictEqual(plain(G2.drainFx(s)).map(f => f.type), ['swordHit']);
+  // a mine on the way stops the move before the target: no strike, the strike stays available
+  const s2 = swordState(G2);
+  s2.mines = [{ owner: 2, node: 'L0.C2', until: 20, hidden: true }];
+  assert.ok(G2.move(s2, 0, 'L0.C3'));
+  assert.deepStrictEqual([s2.players[0].node, s2.players[0].hp, s2.players[1].hp, s2.struck, s2.actions], ['L0.C2', 4, 5, false, 5]);
+  assert.strictEqual(G2.strikeTargets(s2, 0)['L0.C3'], 1, 'one more step strikes');
+});
+
+test('sword: a killing strike ends the game; state survives a JSON round trip', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  s.players[2].alive = false; s.players[3].alive = false;
+  s.players[1].hp = 2;
+  const c = JSON.parse(JSON.stringify(s));
+  c.map = s.map;
+  assert.ok(G2.move(c, 0, 'L0.C3'));
+  assert.strictEqual(c.players[1].alive, false);
+  assert.strictEqual(c.over, 'win');
+  assert.strictEqual(G2.move(c, 0, 'L0.C4'), false, 'over');
+  // multiplayer: the last other figure falls to an in-place strike
+  const m = mineState(G2);
+  m.round = 15; m.players[2].alive = false; m.players[3].alive = false;
+  m.players[1].node = 'L0.P'; m.players[1].hp = 1;
+  G2.giveEpic(m, 0, { cat: 'sword', tier: 'gold' });
+  assert.ok(G2.swordStrike(m, 0, 1));
+  assert.deepStrictEqual([m.over, m.winner], ['end', 0]);
+});
+
+test('bot: values the sword, strikes in reach (prefers a kill), strikes in place', () => {
+  const G2 = load();
+  const w = G2.BOT_WEIGHTS.hunter;
+  assert.ok(G2.botEpicValue(w, { cat: 'sword', tier: 'gold' }, null) > 1);
+  // P0 (bot, hunter) with a sword; P1 weak within 2 steps, P2 healthy and nearer
+  const s = swordState(G2);
+  s.players[0].isBot = true; s.players[0].profile = 'hunter';
+  s.players[1].hp = 2;
+  s.players[2].node = 'L0.O4';
+  s.actions = 3;
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'move', to: 'L0.C3' }, 'the kill');
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.strictEqual(s.players[1].alive, false);
+  // in place: P1 shares the node, actions 1 (no shot possible)
+  const s2 = swordState(G2);
+  s2.players[0].profile = 'rusher';
+  s2.players[0].node = 'L0.C3';
+  s2.actions = 1; s2.players[1].hp = 2;
+  assert.deepStrictEqual(plain(G2.botAction(s2, 0)), { type: 'strike', target: 1 });
+  // the danger of a sword holder next to us is counted
+  const sh = { weapon: false, burst: 0, shield: false, free: 0, base: null };
+  assert.ok(G2.botExpDmg(Object.assign({ sword: 1 }, sh), 2, 0, 0) > G2.botExpDmg(sh, 2, 0, 0));
+  assert.ok(G2.botExpDmg(sh, 0, 0, 0) > 0, 'point-blank shots count');
 });

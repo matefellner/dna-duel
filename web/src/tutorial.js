@@ -215,13 +215,13 @@ return [
       tText(s, 355, 118, lbls[2], 'mid muted');
       tText(s, 500, 118, lbls[3], 'mid muted');
       wrap.appendChild(s);
-      // the 8 categories: silver / gold effect
+      // the 9 categories: silver / gold effect (the sword is gold only)
       const rows = tr('tut7_rows').split('|');
       const d = document.createElement('div');
       d.className = 'tut-items tut-epics';
       EPIC_CATS.forEach((cat, idx) => {
         const svg = el('svg', { viewBox: '-17 -17 34 34', 'aria-hidden': 'true', focusable: 'false' });
-        drawEpic(svg, cat, idx % 2 ? 'gold' : 'silver', 0, 0, 1);
+        drawEpic(svg, cat, cat === 'sword' || idx % 2 ? 'gold' : 'silver', 0, 0, 1);
         const name = document.createElement('b'); name.textContent = tr('epic_cat_' + cat);
         const desc = document.createElement('span'); desc.innerHTML = rows[idx];
         d.appendChild(svg); d.appendChild(name); d.appendChild(desc);

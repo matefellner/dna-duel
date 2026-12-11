@@ -679,7 +679,7 @@ function createHub({ rules, rng, log } = {}) {
     if (t === 'leave')  { handleLeave(cid);        return; }
 
     if (t === 'start')  { handleStart(cid);        return; }
-    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine') { handleIntent(cid, obj); return; }
+    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine' || t === 'strike') { handleIntent(cid, obj); return; }
 
     sendInvalid(cid);
   }

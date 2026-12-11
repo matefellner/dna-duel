@@ -86,7 +86,7 @@ export function drawMine(g, x, y, k) {
 }
 
 // ---------------------------------------------------------------- epic items
-export const EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine'];
+export const EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine', 'sword'];
 // Category glyph in dark ink on the tier disc (k = scale, ~8 px half-size at k = 1).
 export function drawEpicGlyph(g, cat, x, y, k) {
   const p = P(x, y, k);
@@ -103,6 +103,10 @@ export function drawEpicGlyph(g, cat, x, y, k) {
   } else if (cat === 'jump') {   // hop arc with an arrow head
     el('path', { d: 'M' + p(-8, 6) + 'Q' + p(0, -14) + ' ' + p(8, 6) + 'M' + p(3.5, 4.5) + 'L' + p(8, 6) + 'L' + p(9, 1), 'class': 'eg-line', 'stroke-width': (2.2 * k).toFixed(2) }, g);
   } else if (cat === 'mine') drawMine(g, x, y, 0.72 * k);
+  else if (cat === 'sword') {   // diagonal blade with a cross-guard and pommel
+    el('path', { d: 'M' + p(-6.5, 6.5) + 'L' + p(7.5, -7.5) + 'M' + p(-7.5, 2) + 'L' + p(-2, 7.5), 'class': 'eg-line', 'stroke-width': (2.4 * k).toFixed(2) }, g);
+    el('circle', { cx: (x - 8.2 * k).toFixed(2), cy: (y + 8.2 * k).toFixed(2), r: (1.9 * k).toFixed(2), 'class': 'eg-fill' }, g);
+  }
 }
 // Tier-framed epic token (k = 1: radius 15). Silver / gold disc + category glyph.
 export function drawEpic(g, cat, tier, x, y, k) {
@@ -353,6 +357,20 @@ export function createBoard(svg, opts) {
     const n = nodes[id];
     return n.kind === 'base' ? { x: n.x, y: n.y + 36 } : { x: n.x, y: n.y };
   }
+  // Two figures on one node (sword): drawn side by side, a bit smaller (lower pid on the left).
+  const SHARE_DX = 17, SHARE_K = 0.78;
+  function figPlace(pid) {
+    const p = S.players[pid], pos = figPos(p.node);
+    const here = S.players.filter(q => q.alive && q.node === p.node).map(q => q.id);
+    if (here.length < 2) return { x: pos.x, y: pos.y, k: 1 };
+    return { x: pos.x + (here.indexOf(pid) ? SHARE_DX : -SHARE_DX), y: pos.y, k: SHARE_K };
+  }
+  function placeFigs() {
+    S.players.forEach(p => { if (p.alive) setFig(p.id, figPlace(p.id)); });
+  }
+  function strikeSet() { return canAct() && !jumpMode() && G.strikeTargets ? G.strikeTargets(S, me) : {}; }
+  // in-place sword strike: the enemy sharing our node
+  function canStrikeHere(pid) { return canAct() && !!G.canSwordStrike && G.canSwordStrike(S, me, pid); }
   function canAct() {
     return !destroyed && !!S && me >= 0 && S.over === null && S.turn === me && S.players[me].alive && opts.canAct();
   }
@@ -434,18 +452,20 @@ export function createBoard(svg, opts) {
       g.addEventListener('mouseenter', e => onFigHover(p.id, e));
       g.addEventListener('mousemove', moveTip);
       g.addEventListener('mouseleave', clearHover);
-      g.addEventListener('click', () => onFigClick(p.id));
+      g.addEventListener('click', e => onFigClick(p.id, e));
       return g;
     });
   }
-  function setFig(pid, pos) { figEls[pid].setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')'); }
+  function setFig(pid, pos) {
+    figEls[pid].setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')' + (pos.k && pos.k !== 1 ? ' scale(' + pos.k + ')' : ''));
+  }
 
   // ---------------------------------------------------------------- render
   function renderFigs() {
     S.players.forEach(p => {
       const g = figEls[p.id];
       g.style.display = p.alive ? '' : 'none';
-      setFig(p.id, figPos(p.node));
+      setFig(p.id, figPlace(p.id));
       g.classList.toggle('active', S.over === null && S.turn === p.id);
       renderBadges(p);
     });
@@ -518,13 +538,18 @@ export function createBoard(svg, opts) {
     const act = canAct();
     const r = walkable();
     const j = jumpSet();
+    const k = strikeSet();
     Object.keys(nodeEls).forEach(id => {
-      const walk = r[id] !== undefined;
+      const strike = k[id] !== undefined;
+      const walk = r[id] !== undefined && !strike;
       nodeEls[id].classList.toggle('reach', walk);
-      nodeEls[id].classList.toggle('jump', !walk && !!j[id]);
+      nodeEls[id].classList.toggle('strike', strike);
+      nodeEls[id].classList.toggle('jump', !walk && !strike && !!j[id]);
     });
     S.players.forEach(p => {
-      figEls[p.id].classList.toggle('target', p.id !== me && act && G.canShoot(S, me, p.id));
+      const other = p.id !== me && act && p.alive;
+      figEls[p.id].classList.toggle('target', other && G.canShoot(S, me, p.id));
+      figEls[p.id].classList.toggle('strike', other && (k[p.node] !== undefined || canStrikeHere(p.id)));
     });
     if (!act) clear(L.path);
   }
@@ -638,12 +663,21 @@ export function createBoard(svg, opts) {
     if (canAct()) {
       const r = walkable();
       const jumpOnly = r[id] === undefined && jumpSet()[id];
-      if (jumpOnly) {
+      const st = strikeSet();
+      if (st[id] !== undefined) {
+        const path = G.movePath(S, me, id);
+        const pts = path.map(nid => { const p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
+        el('polyline', { points: pts, 'class': 'hover-path strike-path' }, L.path);
+        const freeUse = Math.min(st[id], S.freeMoves || 0);
+        lines.push([['b', tr('tip_strike', { cost: st[id], dmg: G.SWORD_DMG || 2, left: S.actions - (st[id] - freeUse) })]]);
+        const vm = visibleMines();
+        if (path.slice(1, -1).some(nid => vm.some(m => m.node === nid && m.owner !== me))) lines.push([['warn', tr('tip_move_mine')]]);
+      } else if (jumpOnly) {
         const a = figPos(S.players[me].node), b = nodePos(id);
         el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'aim jump-aim' }, L.path);
         lines.push([tr('tip_jump', { left: S.actions - 1 })]);
       } else if (r[id] !== undefined) {
-        const path = G.shortestPath(map, S.players[me].node, id);
+        const path = G.movePath ? G.movePath(S, me, id) : G.shortestPath(map, S.players[me].node, id);
         const pts = path.map(nid => { const p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         const freeUse = Math.min(r[id], S.freeMoves || 0);
@@ -665,7 +699,7 @@ export function createBoard(svg, opts) {
 
   function onNodeClick(id) {
     if (!canAct()) return;
-    if (walkable()[id] !== undefined) { clearHover(); opts.onNode(id); return; }
+    if (walkable()[id] !== undefined) { clearHover(); opts.onNode(id); return; }   // strike nodes too
     if (jumpSet()[id]) { clearHover(); opts.onJump(id); }
   }
 
@@ -680,12 +714,16 @@ export function createBoard(svg, opts) {
     const b = G.baseAt(S, pid);
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
     if (pid !== me && canAct()) {
+      const sk = strikeSet()[p.node];
+      if (sk !== undefined) lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
+      else if (canStrikeHere(pid)) lines.push([['b', tr('tip_strike_here', { dmg: G.SWORD_DMG || 2, left: S.actions - 1 })]]);
+      if ((sk !== undefined || canStrikeHere(pid)) && G.canShoot(S, me, pid)) lines.push([tr('tip_strike_shift')]);
       const d = G.distances(map, S.players[me].node)[p.node];
       lines.push([tr('tip_dist', { d, range: G.range(S, me) })]);
       lines.push([tr('tip_hit_chance').split('{pct}')[0], ['b', Math.round(G.hitChance(S, me, pid) * 100) + '%'], tr('tip_hit_chance').split('{pct}')[1] || '']);
       if (G.canShoot(S, me, pid)) {
         lines.push([tr('tip_shoot')]);
-        const a = figPos(S.players[me].node), tgt = figPos(p.node);
+        const a = figPlace(me), tgt = figPlace(pid);
         el('line', { x1: a.x, y1: a.y, x2: tgt.x, y2: tgt.y, 'class': 'aim' }, L.path);
       } else if (S.actions < 2) {
         lines.push([['warn', tr('tip_no_actions')]]);
@@ -696,8 +734,14 @@ export function createBoard(svg, opts) {
     showTip(lines, e);
   }
 
-  function onFigClick(pid) {
-    if (!canAct() || !G.canShoot(S, me, pid)) return;
+  // Click on an enemy: a sword strike when one is possible (walk onto it / in place), else a shot.
+  // Shift+click always shoots.
+  function onFigClick(pid, e) {
+    if (!canAct() || pid === me) return;
+    const shift = !!(e && e.shiftKey) && G.canShoot(S, me, pid);
+    if (!shift && strikeSet()[S.players[pid].node] !== undefined) { clearHover(); opts.onNode(S.players[pid].node); return; }
+    if (!shift && canStrikeHere(pid) && opts.onStrike) { clearHover(); opts.onStrike(pid); return; }
+    if (!G.canShoot(S, me, pid)) return;
     clearHover();
     opts.onFig(pid);
   }
@@ -752,8 +796,35 @@ export function createBoard(svg, opts) {
     if (epicEls[ev.to]) { epicEls[ev.to].remove(); delete epicEls[ev.to]; }
     const p = S.players[ev.pid];
     p.node = ev.to;
-    setFig(ev.pid, figPos(p.node));
+    placeFigs();
     renderBadges(p);
+  }
+
+  // Sword strike: a slash across the target, "SWORD −2" / shield text; ev.kills hides the target.
+  async function playSwordHit(ev) {
+    const t = S.players[ev.target];
+    if (!t || !figEls[ev.target]) return;
+    const b = figPlace(ev.target);
+    const slash = el('path', { d: 'M' + (b.x - 20) + ' ' + (b.y + 20) + 'L' + (b.x + 20) + ' ' + (b.y - 20), 'class': 'sword-slash', stroke: figColor(ev.pid) }, L.fx);
+    const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? tr('shot_sword_shielded') : tr('shot_sword', { dmg: ev.damage }));
+    const fg = figEls[ev.target];
+    if (!ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(SHOT_MS);
+    if (destroyed) return;
+    slash.remove();
+    txt.remove();
+    fg.classList.remove('flash');
+    if (ev.kills) { t.alive = false; fg.style.display = 'none'; placeFigs(); }
+  }
+  // Sword over on a shared node: the holder slides to the nearest free node.
+  async function playSwordStep(ev) {
+    const p = S.players[ev.pid];
+    if (!p || !nodes[ev.to]) return;
+    await tween(ev.pid, figPlace(ev.pid), figPos(ev.to), STEP_MS * 2);
+    if (destroyed) return;
+    p.node = ev.to;
+    placeFigs();
   }
 
   // Mine goes off: blast ring + text at the node, the victim flashes; ev.kills hides the victim.
@@ -799,20 +870,20 @@ export function createBoard(svg, opts) {
     (ev.pickups || []).forEach(pu => { picked[pu.id] = true; });
     for (let i = 1; i < path.length; i++) {
       if (!nodes[path[i - 1]] || !nodes[path[i]]) break;
-      await tween(ev.pid, figPos(path[i - 1]), figPos(path[i]), STEP_MS);
+      await tween(ev.pid, i === 1 ? figPlace(ev.pid) : figPos(path[i - 1]), figPos(path[i]), STEP_MS);
       if (destroyed) return;
       if (picked[path[i]] && itemEls[path[i]]) clear(itemEls[path[i]]);
       if (epicEls[path[i]]) { epicEls[path[i]].remove(); delete epicEls[path[i]]; }   // visiting takes an epic
     }
     const p = S.players[ev.pid];
     if (path.length && nodes[path[path.length - 1]]) p.node = path[path.length - 1];
-    setFig(ev.pid, figPos(p.node));
+    placeFigs();   // a strike move ends beside the target; a figure leaving a shared node grows back
     renderBadges(p);
   }
 
   // Shot line + roll text, held for SHOT_MS; ev.kills hides the target afterwards.
   async function playShot(ev) {
-    const a = figPos(S.players[ev.pid].node), b = figPos(S.players[ev.target].node);
+    const a = figPlace(ev.pid), b = figPlace(ev.target);
     const line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(ev.pid) }, L.fx);
     const dbl = ev.burst || ev.epicBurst ? tr('shot_burst') : '';
     const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : ev.hit ? 'hit' : 'miss') }, L.fx,
@@ -835,6 +906,8 @@ export function createBoard(svg, opts) {
     if (ev.type === 'move') return playMove(ev);
     if (ev.type === 'shot') return playShot(ev);
     if (ev.type === 'jump') return playJump(ev);
+    if (ev.type === 'swordHit') return playSwordHit(ev);
+    if (ev.type === 'swordStep') return playSwordStep(ev);
     if (ev.type === 'mineHit') return playMineHit(ev);
     if (ev.type === 'mineSet') return playMineSet(ev);
     if (ev.type === 'epicLand') return playEpicLand(ev);

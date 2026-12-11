@@ -1,5 +1,5 @@
 // Game.jsx — multiplayer game screen: board, side panel, event playback queue, end screen.
-// The server is the only source of truth: clicks send intents (move / shoot / jump / mine / end) and the
+// The server is the only source of truth: clicks send intents (move / shoot / jump / mine / strike / end) and the
 // next `state` message decides. Engine globals from /rules.js are used for display only.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send } from './net.js';
@@ -9,7 +9,7 @@ import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
 import './game.css';
 
-const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf (rules.js)
+const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf, canSwordStrike (rules.js)
 const MAX_SEATS = 4;           // match seats per game (matches GAME_SEATS on the server)
 const MAX_QUEUE = 3;           // more queued states than this (background tab) → skip animations
 const AUTO_END_MS = 450;       // nothing left to spend → end the turn, as index.html does
@@ -122,6 +122,13 @@ function renderLogEntry(entry, ctx) {
   if (tag === 'epicVanish') return tr('log_epic_vanish', { ...tierCat(tr, data), node });
   if (tag === 'mineSet') return tr(you(data.hidden ? 'log_mine_set_hidden' : 'log_mine_set', data.pid), { name: nm(data.pid, data.who), node });
   if (tag === 'mineGone') return tr(you(data.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', data.owner), { name: nm(data.owner, data.ow), node });
+  if (tag === 'swordHit') {
+    const outcome = !data.shielded ? tr('log_sword_dmg', { dmg: data.damage })
+      : data.epicShield ? tr('log_sword_epic_shielded') : tr('log_sword_shielded');
+    const key = data.pid === me ? 'log_sword_hit_you' : data.target === me ? 'log_sword_hit_on_you' : 'log_sword_hit';
+    return tr(key, { name: nm(data.pid, data.who), target: nm(data.target, data.tgt), outcome });
+  }
+  if (tag === 'swordStep') return tr(you('log_sword_step', data.pid), { name: nm(data.pid, data.who), node: describeNode(map, data.to, tr) });
   if (tag === 'mineHit') {
     const outcome = !data.shielded ? tr('log_mine_dmg', { dmg: data.damage })
       : data.epicShield ? tr('log_mine_epic_shielded') : tr('log_mine_shielded');
@@ -224,11 +231,14 @@ export default function Game({ room, code, onLeave }) {
       jumpMode: () => !!L.jumpMode,
       onNode: id => intent({ t: 'move', to: id }),
       onFig: pid => intent({ t: 'shoot', target: pid }),
+      onStrike: pid => intent({ t: 'strike', target: pid }),
       onJump: id => { L.jumpMode = false; setJumpMode(false); intent({ t: 'jump', to: id }); }
     });
     // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides, the server too).
     L.mine = () => { if (canAct() && G.canPlaceMine && G.canPlaceMine(shown, L.me)) intent({ t: 'mine' }); };
     L.canMine = () => canAct() && !!G.canPlaceMine && G.canPlaceMine(shown, L.me);
+    // "Strike" button: in-place sword strike on the enemy sharing the own node.
+    L.strike = pid => { if (canAct() && G.canSwordStrike && G.canSwordStrike(shown, L.me, pid)) intent({ t: 'strike', target: pid }); };
     boardRef.current = board;
 
     function pushLog(entries) {
@@ -290,6 +300,14 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden }, cls: 'sys' }]);
       } else if (ev.type === 'mineGone') {
         pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden }, cls: 'sys' }]);
+      } else if (ev.type === 'swordHit') {
+        const tgt = snap(st, ev.target);
+        const data = { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] };
+        delete absorbed[ev.target];
+        pushLog([{ tag: 'swordHit', data, cls: ev.shielded ? '' : 'hit' }]);
+        if (ev.kills) pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+      } else if (ev.type === 'swordStep') {
+        pushLog([{ tag: 'swordStep', data: { pid, who, to: ev.to }, cls: 'sys' }]);
       } else if (ev.type === 'mineHit') {
         const data = { pid, who, owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, damage: ev.damage,
           shielded: !!ev.shielded, hidden: !!ev.hidden, epicShield: !!absorbed[pid] };
@@ -308,10 +326,11 @@ export default function Game({ room, code, onLeave }) {
       }
     }
 
-    // Mark the shot / mine that eliminated a player (last unshielded hit on someone who died in this batch).
+    // Mark the shot / mine / sword strike that eliminated a player (last unshielded hit on someone who died in this batch).
     function annotate(events, st, prev) {
       const victim = ev => ev.type === 'shot' && ev.hit && !ev.shielded ? ev.target
-        : ev.type === 'mineHit' && !ev.shielded ? ev.pid : null;
+        : ev.type === 'mineHit' && !ev.shielded ? ev.pid
+        : ev.type === 'swordHit' && !ev.shielded ? ev.target : null;
       const lastHit = {};
       events.forEach((ev, i) => { const v = victim(ev); if (v !== null) lastHit[v] = i; });
       return events.map((ev, i) => {
@@ -428,6 +447,7 @@ export default function Game({ room, code, onLeave }) {
       L.intent = null;
       L.gateChanged = null;
       L.mine = null;
+      L.strike = null;
     };
   }, [map]);   // not lang: a switch must not reset the session (log, pending, auto-end)
 
@@ -516,6 +536,11 @@ export default function Game({ room, code, onLeave }) {
     if (jumpMode && !jumpable.length) { live.current.jumpMode = false; setJumpMode(false); }
   }, [jumpMode, jumpable.length]);
   function placeMine() { if (live.current.mine) live.current.mine(); }
+  // Sword epic: the in-place strike button (a strike move is a click on the enemy / its node).
+  const hasSword = !!(myEpic && myEpic.cat === 'sword');
+  const strikeHere = hasSword && myTurnOpen && G.canSwordStrike
+    ? s.players.filter(p => p.id !== me && G.canSwordStrike(s, me, p.id)).map(p => p.id) : [];
+  function strikeNow() { if (strikeHere.length && live.current.strike) live.current.strike(strikeHere[0]); }
   const pname = pid => displayName(s && s.players[pid], room.seats[pid], pid, me, t);
   const logCtx = { t, map, me, seats: room.seats };
   const errMsg = errCode ? (t('error_' + errCode) === 'error_' + errCode ? t('error_unknown') : t('error_' + errCode)) : '';
@@ -643,6 +668,9 @@ export default function Game({ room, code, onLeave }) {
             {!spectator && hasJump && (
               <button type="button" className="toggle" aria-pressed={jumpOn} disabled={!myTurnOpen || !jumpable.length}
                 onClick={toggleJump} title={t('btn_jump_title')}>{t('btn_jump')}<kbd>J</kbd></button>
+            )}
+            {!spectator && hasSword && (
+              <button type="button" disabled={!strikeHere.length} onClick={strikeNow} title={t('btn_strike_title')}>{t('btn_strike')}</button>
             )}
             {!spectator && mineCount > 0 && (
               <button type="button" disabled={!canMine} onClick={placeMine} title={t('btn_mine_title')}>

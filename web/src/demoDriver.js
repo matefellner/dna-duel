@@ -57,7 +57,8 @@ export function startDemo(board, { onPlayers } = {}) {
     for (const ev of fx) {
       if (cancelled) return;
       if ((ev.type === 'mineSet' || ev.type === 'mineGone') && ev.hidden) continue;
-      const e = ev.type === 'mineHit' && !ev.shielded && !state.players[ev.pid].alive ? Object.assign({}, ev, { kills: true }) : ev;
+      const victim = ev.type === 'mineHit' ? ev.pid : ev.type === 'swordHit' ? ev.target : -1;
+      const e = victim >= 0 && !ev.shielded && !state.players[victim].alive ? Object.assign({}, ev, { kills: true }) : ev;
       await board.play(e);
     }
   }
@@ -96,7 +97,7 @@ export function startDemo(board, { onPlayers } = {}) {
         let applied = false;
 
         if (act.type === 'move') {
-          const path = Array.from(G.shortestPath(state.map, state.players[pid].node, act.to));
+          const path = Array.from(G.movePath(state, pid, act.to));   // a sword strike walks around figures
           const before = path.slice(1).map(id => ({
             id,
             item: G.itemAt(state, id),
@@ -122,6 +123,13 @@ export function startDemo(board, { onPlayers } = {}) {
             const pickups = item !== null && state.items[act.to].readyAt !== readyAt ? [{ id: act.to, item }] : [];
             await board.play({ type: 'jump', pid, from, to: act.to, pickups });
             if (cancelled) return;
+            await playFx(state);
+            if (cancelled) return;
+            board.render(state, -1);
+            applied = true;
+          }
+        } else if (act.type === 'strike') {
+          if (G.swordStrike(state, pid, act.target)) {
             await playFx(state);
             if (cancelled) return;
             board.render(state, -1);

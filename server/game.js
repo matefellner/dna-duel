@@ -130,7 +130,8 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   // Returns true if the engine accepted the move.
   function doMove(pid, to) {
     if (typeof to !== 'string' || !hasOwn(rules.reachable(state, pid), to)) return false;
-    const path = Array.from(rules.shortestPath(state.map, state.players[pid].node, to));
+    // movePath: a sword strike move walks around the other figures (fx swordHit follows the move event)
+    const path = Array.from(rules.movePath(state, pid, to));
     const before = path.slice(1).map(id => ({
       id,
       item: rules.itemAt(state, id),
@@ -183,6 +184,14 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     return true;
   }
 
+  // Returns true if the engine accepted the in-place sword strike on target (fx swordHit).
+  function doStrike(pid, target) {
+    if (!Number.isInteger(target) || target < 0 || target >= state.players.length) return false;
+    if (!rules.swordStrike(state, pid, target)) return false;
+    events.push(...rules.drainFx(state));
+    return true;
+  }
+
   function botStep() {
     const pid = state.turn;
     const act = rules.botAction(state, pid);
@@ -191,6 +200,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     else if (act.type === 'shoot') ok = doShoot(pid, act.target);
     else if (act.type === 'jump')  ok = doJump(pid, act.to);
     else if (act.type === 'mine')  ok = doMine(pid);
+    else if (act.type === 'strike') ok = doStrike(pid, act.target);
     if (state.over !== null) { finish(); return; }
     if (!ok) { nextTurn(); return; }   // 'end' or engine rejected: never loop
     flush();
@@ -218,6 +228,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     else if (obj.t === 'shoot') ok = doShoot(pid, obj.target);
     else if (obj.t === 'jump')  ok = doJump(pid, obj.to);
     else if (obj.t === 'mine')  ok = doMine(pid);
+    else if (obj.t === 'strike') ok = doStrike(pid, obj.target);
     if (!ok) return false;
     if (state.over !== null) finish();
     else if (!state.players[pid].alive) nextTurn();   // killed by a mine on its own move

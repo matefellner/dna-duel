@@ -325,6 +325,7 @@ function newGame(seq, rng, seats) {
     mines: [],            // placed mines [{ owner, node, until, hidden }]
     shots: 0,             // shots fired in the current turn (silver burst epic)
     jumped: false,        // jump epic already used in the current turn
+    struck: false,        // sword epic strike already used in the current turn
     fx: []
   };
 }
@@ -361,7 +362,8 @@ var EPIC_EVERY = 15;
 var EPIC_WARN = 6;
 var EPIC_ROUNDS = 8;
 var EPIC_BOARD_ROUNDS = 10;   // an unpicked epic vanishes from the board in round landRound + 10
-var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine'];
+// 'sword' is gold only (kept last: a silver roll draws among the first 8)
+var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine', 'sword'];
 var EPIC_JUMP_R = { silver: 200, gold: 320 };   // jump radius in map x/y units (rows are 200 apart)
 var EPIC_GOLD_P = 0.3;
 var EPIC_SHIELD_HITS = 3;
@@ -436,7 +438,10 @@ function expireEpics(state) {
     if (p.epic && state.round >= p.epic.until) {
       var e = p.epic;
       p.epic = null;
-      if (p.alive) pushFx(state, { type: 'epicExpire', pid: p.id, cat: e.cat, tier: e.tier });
+      if (p.alive) {
+        pushFx(state, { type: 'epicExpire', pid: p.id, cat: e.cat, tier: e.tier });
+        swordCheck(state, i);
+      }
     }
   }
 }
@@ -454,7 +459,8 @@ function scheduleEpic(state) {
   if (!cand.length) return;
   var node = cand[Math.floor(seedDraw(state, 'epicSeed') * cand.length)];
   var tier = seedDraw(state, 'epicSeed') < EPIC_GOLD_P ? 'gold' : 'silver';
-  var cat = EPIC_CATS[Math.floor(seedDraw(state, 'epicSeed') * EPIC_CATS.length)];
+  var nCats = tier === 'gold' ? EPIC_CATS.length : EPIC_CATS.length - 1;   // no silver sword
+  var cat = EPIC_CATS[Math.floor(seedDraw(state, 'epicSeed') * nCats)];
   var landSeat = Math.floor(seedDraw(state, 'epicSeed') * state.players.length);
   var ep = { node: node, cat: cat, tier: tier, landRound: state.round + EPIC_WARN, landSeat: landSeat, landed: false };
   state.epics.push(ep);
@@ -476,6 +482,7 @@ function landEpics(state) {
     if (holder !== null) { giveEpic(state, holder, ep); list.splice(i--, 1); }
     else ep.landed = true;
     pushFx(state, { type: 'epicLand', node: ep.node, cat: ep.cat, tier: ep.tier, pid: holder });
+    if (holder !== null) swordCheck(state, holder);   // a new epic replaced a sword on a shared node
   }
 }
 
@@ -528,6 +535,7 @@ function rollActions(state, rng) {
   expireEpics(state);
   state.shots = 0;
   state.jumped = false;
+  state.struck = false;
   var ep = epicOf(state, state.turn);
   state.freeMoves = p.speed.length + epicBonus(ep, 'speed');
   if (ep) {
@@ -559,6 +567,7 @@ function occupied(state, nodeId) {
 // reachable(state, pid) -> {[nodeId]: cost}
 // Nodes with 0 < cost <= actions+freeMoves that are not occupied.
 // Distances computed ignoring occupancy (pass-through allowed).
+// A sword holder that may strike also reaches the enemy nodes in strikeTargets (the move strikes there).
 function reachable(state, pid) {
   var player = state.players[pid];
   var dist = distances(state.map, player.node);
@@ -572,6 +581,8 @@ function reachable(state, pid) {
       result[id] = cost;
     }
   }
+  var st = strikeTargets(state, pid);
+  for (var sid in st) result[sid] = st[sid];
   return result;
 }
 
@@ -794,6 +805,133 @@ function expireMines(state) {
   }
 }
 
+// --- sword (gold epic) ---
+// The holder may END a move on a node where exactly one other live figure stands: the final step is the
+// strike (paid like any step). The path may not pass THROUGH another figure (strikePath). Strike: no roll,
+// distance / camo ignored, SWORD_DMG damage; the epic shield, then the normal shield absorb it (as for shots).
+// The holder stays there (two figures share the node) while it holds the sword, and may strike the same
+// figure again for 1 action without moving (swordStrike). At most 1 strike per own turn (state.struck).
+// A node never holds more than 2 figures. When the sword ends while its holder shares a node, the holder
+// is set down on the nearest free node (swordCheck, fx 'swordStep'). fx 'swordHit' { pid, target, damage, shielded }.
+var SWORD_DMG = 2;
+
+// hasSword(state, pid) -> boolean — pid holds an active sword epic.
+function hasSword(state, pid) {
+  var ep = epicOf(state, pid);
+  return !!(ep && ep.cat === 'sword');
+}
+
+// figuresAt(state, nodeId, except) -> [pid] — live figures on nodeId other than `except`.
+function figuresAt(state, nodeId, except) {
+  var out = [];
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (i !== except && p.alive && p.node === nodeId) out.push(i);
+  }
+  return out;
+}
+
+// canStrikeNow(state, pid) — game on, pid's turn, alive, holds the sword, no strike yet this turn.
+function canStrikeNow(state, pid) {
+  var p = state.players[pid];
+  return state.over === null && state.turn === pid && !!p && p.alive && !state.struck && hasSword(state, pid);
+}
+
+// strikeBfs(state, pid) -> { dist, prev } — BFS from pid's node that does not go THROUGH nodes with other
+// live figures (it reaches them, but does not expand them); same neighbour order as shortestPath.
+function strikeBfs(state, pid) {
+  var from = state.players[pid].node;
+  var dist = {}, prev = {};
+  dist[from] = 0; prev[from] = null;
+  var queue = [from];
+  for (var qi = 0; qi < queue.length; qi++) {
+    var cur = queue[qi];
+    if (cur !== from && figuresAt(state, cur, pid).length) continue;
+    var nb = state.map.adj[cur];
+    for (var k = 0; k < nb.length; k++) {
+      if (dist[nb[k]] === undefined) { dist[nb[k]] = dist[cur] + 1; prev[nb[k]] = cur; queue.push(nb[k]); }
+    }
+  }
+  return { dist: dist, prev: prev };
+}
+
+// strikeTargets(state, pid) -> {[nodeId]: cost} — nodes a strike move can end on: exactly one other live
+// figure there, not pid's own node, path cost (strikeBfs) <= actions + freeMoves. {} unless canStrikeNow.
+function strikeTargets(state, pid) {
+  var out = {};
+  if (!canStrikeNow(state, pid)) return out;
+  var budget = state.actions + (state.freeMoves || 0);
+  var me = state.players[pid].node;
+  var dist = null;
+  for (var i = 0; i < state.players.length; i++) {
+    var q = state.players[i];
+    if (i === pid || !q.alive || q.node === me || out[q.node] !== undefined) continue;
+    if (figuresAt(state, q.node, pid).length !== 1) continue;
+    if (!dist) dist = strikeBfs(state, pid).dist;
+    var c = dist[q.node];
+    if (c !== undefined && c > 0 && c <= budget) out[q.node] = c;
+  }
+  return out;
+}
+
+// movePath(state, pid, toId) -> [nodeId] | null — the path move() takes to toId before any mine cut:
+// the strike path for a strike target, else shortestPath.
+function movePath(state, pid, toId) {
+  var from = state.players[pid].node;
+  if (strikeTargets(state, pid)[toId] === undefined) return shortestPath(state.map, from, toId);
+  var prev = strikeBfs(state, pid).prev, path = [];
+  for (var x = toId; x !== null; x = prev[x]) path.unshift(x);
+  return path;
+}
+
+// strikeHit(state, pid, tid) — the strike itself: SWORD_DMG through hitPlayer (shields absorb), uses the
+// turn's strike, fx 'swordHit', log, end condition.
+function strikeHit(state, pid, tid) {
+  state.struck = true;
+  var hr = hitPlayer(state, tid, SWORD_DMG);
+  pushFx(state, { type: 'swordHit', pid: pid, target: tid, damage: hr.damage, shielded: hr.shielded });
+  state.log.push('P' + pid + ' struck P' + tid + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
+  checkOver(state);
+  return { damage: hr.damage, shielded: hr.shielded, epicShield: hr.epicShield };
+}
+
+// canSwordStrike(state, pid, tid) -> boolean — in-place strike: canStrikeNow, actions >= 1 (free moves do
+// not pay), tid is another live figure on pid's node.
+function canSwordStrike(state, pid, tid) {
+  if (!canStrikeNow(state, pid) || state.actions < 1) return false;
+  var t = state.players[tid];
+  return tid !== pid && !!t && t.alive && t.node === state.players[pid].node;
+}
+
+// swordStrike(state, pid, tid) -> null | { damage, shielded, epicShield } — strike the figure sharing
+// pid's node for 1 action (null, no change, unless canSwordStrike).
+function swordStrike(state, pid, tid) {
+  if (!canSwordStrike(state, pid, tid)) return null;
+  state.actions -= 1;
+  return strikeHit(state, pid, tid);
+}
+
+// swordCheck(state, pid) — a live pid sharing a node while no one there holds a sword (its sword ended:
+// expiry, replaced) is set down on the nearest free node: BFS distance, ties by map node order. This is
+// no move: no cost, no pickup, no mine goes off. fx 'swordStep' { pid, from, to }.
+function swordCheck(state, pid) {
+  var p = state.players[pid];
+  if (!p || !p.alive) return;
+  var others = figuresAt(state, p.node, pid);
+  if (!others.length || hasSword(state, pid)) return;
+  for (var o = 0; o < others.length; o++) if (hasSword(state, others[o])) return;
+  var dist = distances(state.map, p.node), best = null, bestD = Infinity;
+  for (var id in state.map.nodes) {
+    var d = dist[id];
+    if (d !== undefined && d > 0 && d < bestD && !occupied(state, id)) { best = id; bestD = d; }
+  }
+  if (best === null) return;
+  var from = p.node;
+  p.node = best;
+  pushFx(state, { type: 'swordStep', pid: pid, from: from, to: best });
+  state.log.push('P' + pid + ' stepped off ' + from + ' -> ' + best);
+}
+
 // shoot(state, sid, tid, rng) -> null | { roll, hit, damage, burst, shielded }
 // Returns null (no state change) if !canShoot.
 // Spends 2 actions, rolls d6, applies damage if hit, checks end condition.
@@ -852,6 +990,7 @@ function endTurn(state) {
       state.freeMoves = 0;
       state.shots = 0;
       state.jumped = false;
+      state.struck = false;
       expireEpics(state);
       vanishEpics(state);
       expireMines(state);
@@ -935,6 +1074,9 @@ function jump(state, pid, toId) {
 // subtracts cost from actions, logs, returns true.
 // Mines: the first node of the path with a mine that goes off for pid (mineTrap) ends the move there;
 // only those steps are paid, the mine goes off (triggerMine), then that node's pickup (if still alive).
+// Sword: toId in strikeTargets = a strike move (movePath avoids the other figures); on arrival the figure
+// there is struck (strikeHit; decided at the start, even if a pickup on the way replaced the sword), then
+// the node's pickup, then swordCheck. A mine on the way stops the move before the target: no strike.
 // Pickup rules: heal taken only if hp < MAX_HP (hp+1); weapon only if !weapon.
 // Items that don't apply stay in place. An epic lying on a visited node is always taken
 // (replaces the held one, fx 'epicPick').
@@ -945,7 +1087,9 @@ function move(state, pid, toId) {
   if (r[toId] === undefined) return false;
 
   var player = state.players[pid];
-  var path = shortestPath(state.map, player.node, toId);
+  // ending on another figure's node is a sword strike (path around the other figures)
+  var victims = figuresAt(state, toId, pid);
+  var path = movePath(state, pid, toId);
   // a mine on the path stops the move there: only the steps walked are paid
   var trapAt = -1;
   for (var t = 1; t < path.length; t++) if (mineTrap(state, pid, path[t])) { trapAt = t; break; }
@@ -958,13 +1102,19 @@ function move(state, pid, toId) {
   state.actions -= (cost - fromFree);
 
   // Apply item pickups on every node visited after the start
-  for (var i = 1; i < path.length - (trapAt > 0 ? 1 : 0); i++) pickupAt(state, pid, path[i]);
+  var strike = trapAt < 0 && victims.length > 0;
+  for (var i = 1; i < path.length - (trapAt > 0 || strike ? 1 : 0); i++) pickupAt(state, pid, path[i]);
 
   player.node = path[path.length - 1];
   state.log.push('P' + pid + ' moved to ' + player.node + ' (cost ' + cost + ')');
   if (trapAt > 0) {
     triggerMine(state, pid, player.node);
     if (player.alive) pickupAt(state, pid, player.node);
+  } else if (strike) {
+    // the strike, then the target node's pickup; if that replaced the sword, the holder steps off
+    strikeHit(state, pid, victims[0]);
+    pickupAt(state, pid, player.node);
+    swordCheck(state, pid);
   }
   return true;
 }
@@ -1045,7 +1195,8 @@ function botEpicFx(ep) {
   return {
     rng: epicBonus(ep, 'weapon'), def: epicBonus(ep, 'camo'), free: epicBonus(ep, 'speed'),
     dbl: ep && ep.cat === 'burst' ? (ep.tier === 'gold' ? 2 : 1) : 0,
-    absorb: ep && ep.cat === 'shield' ? (ep.tier === 'gold' ? 9 : (ep.left || 0)) : 0
+    absorb: ep && ep.cat === 'shield' ? (ep.tier === 'gold' ? 9 : (ep.left || 0)) : 0,
+    sword: ep && ep.cat === 'sword' ? 1 : 0
   };
 }
 
@@ -1068,8 +1219,10 @@ function botAbsorbed(n, p, k) {
 
 // botExpDmg(sh, D, def, tShield) — expected damage a shooter does next turn to a target
 // D steps away, averaged over its 2d4 action roll (shield penalty, surviving free moves included).
-// sh = { weapon, burst, shield, free, base[, rng, dbl] } where base is the shooter's current base letter
-// (it only counts if the shooter does not move); rng / dbl come from its epic (botEpicFx).
+// sh = { weapon, burst, shield, free, base[, rng, dbl, sword] } where base is the shooter's current base letter
+// (it only counts if the shooter does not move); rng / dbl / sword come from its epic (botEpicFx).
+// D = 0 (same node, a sword holder and its victim): point-blank shots. A sword holder may instead walk
+// onto the target (or strike in place) for SWORD_DMG and shoot point-blank with the rest (path blocking ignored).
 // tShield = hits the target can absorb (normal shield + shield epic; true counts as 1).
 // Moves are assumed to go straight at the target.
 function botExpDmg(sh, D, def, tShield) {
@@ -1080,9 +1233,17 @@ function botExpDmg(sh, D, def, tShield) {
     var roll = ACTION_ROLLS[ri][0];
     var a = sh.shield ? Math.max(1, roll - 1) : roll;
     var best = 0;
+    if (sh.sword) {
+      var mv = D > 0 ? Math.max(0, D - sh.free) : 1;   // actions paying the approach / the in-place strike
+      if (D <= a + sh.free && mv <= a) {
+        var ns = Math.floor((a - mv) / 2), p0 = botHitP(0, 0, def);
+        var sw = k > 0 ? 0 : SWORD_DMG;
+        best = sw + burstMul * (ns * p0 - botAbsorbed(ns, p0, Math.max(0, k - 1)));
+      }
+    }
     for (var m = 0; m <= a + sh.free; m++) {
       var d = D - m;
-      if (d < 1) break;
+      if (d < 0 || (d === 0 && m > 0)) break;
       var shots = Math.floor((a - Math.max(0, m - sh.free)) / 2);
       if (shots < 1) { if (m >= sh.free) break; else continue; }
       var stay = (m === 0);
@@ -1104,10 +1265,11 @@ function botExpDmg(sh, D, def, tShield) {
 var BOT_EPIC_TIER = { silver: 1.0, gold: 1.6 };
 
 // botEpicValue(w, ep, me) — value of taking epic ep ({cat, tier}); camo is valued like a shield,
-// jump like a speed item.
+// jump like a speed item, the sword by the profile's damage weight.
 // Replacing a held epic costs half of the held one's value.
 function botEpicValue(w, ep, me) {
-  var c = Math.max(0.6, ep.cat === 'camo' ? w.items.shield : ep.cat === 'jump' ? w.items.speed : w.items[ep.cat] || 0);
+  var c = Math.max(0.6, ep.cat === 'camo' ? w.items.shield : ep.cat === 'jump' ? w.items.speed :
+                        ep.cat === 'sword' ? w.dmg : w.items[ep.cat] || 0);
   var v = c * (BOT_EPIC_TIER[ep.tier] || 1);
   if (me && me.epic) v -= 0.5 * botEpicValue(w, me.epic, null);
   return Math.max(0, v);
@@ -1213,7 +1375,7 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     var O = ctx.memo[okey];
     if (O === undefined) {
       O = botExpDmg({ weapon: me.weapon, burst: me.burst, shield: me.shield, free: ctx.nextFree + mf.free, base: yb,
-                      rng: mf.rng, dbl: mf.dbl }, D, t.def, t.shield);
+                      rng: mf.rng, dbl: mf.dbl, sword: mf.sword }, D, t.def, t.shield);
       ctx.memo[okey] = O;
     }
     var ov = alive * O * (1 + w.weak * (MAX_HP - t.hp) / (MAX_HP - 1));
@@ -1260,8 +1422,10 @@ function botMineSpot(state, geo, ci, enemies) {
   return false;
 }
 
-// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'mine' } | { type: 'end' }
-// ('jump' only while holding an active jump epic; apply it with jump(state, pid, to); 'mine': placeMine(state, pid)).
+// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'mine' }
+//                        | { type: 'strike', target } | { type: 'end' }
+// ('jump' only while holding an active jump epic; apply it with jump(state, pid, to); 'mine': placeMine(state, pid);
+// 'strike': swordStrike(state, pid, target) on the shared node. A sword holder's 'move' may end on an enemy = strike.)
 // Paths over the others' public mines are skipped; hidden (epic) mines of others are never read.
 // Pure: decides only, does not modify state. Profile = state.players[pid].profile || 'hunter'.
 function botAction(state, pid) {
@@ -1287,7 +1451,7 @@ function botAction(state, pid) {
     // shield = hits it can absorb (normal + epic); def and its own shooting include its epic
     enemies.push({ pid: i, i: qi, hp: q.hp, shield: (q.shield ? 1 : 0) + qf.absorb, def: (geo.base[qi] === 'A' ? 1 : 0) + qf.def,
                    sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
-                         rng: qf.rng, dbl: qf.dbl }, others: 0 });
+                         rng: qf.rng, dbl: qf.dbl, sword: qf.sword }, others: 0 });
   }
   if (enemies.length === 0) return { type: 'end' };
   // each enemy's threat on the other enemies (fixed this call) for threat attribution
@@ -1421,8 +1585,51 @@ function botAction(state, pid) {
     consider(sj.val + wj.items + botEndValue(ctx, ji, wj.me, sj.target, sj.kill, wj.taken) - 0.03, { type: 'jump', to: jts[jt] });
   }
 
+  // (d) sword: strike the enemy on our node (1 action) or walk onto an enemy's node (strike move), then
+  // shoot point-blank with what is left. The strike: SWORD_DMG, no roll; a shield only gets stripped.
+  if (canStrikeNow(state, pid)) {
+    var sbfs = null;
+    for (var se = 0; se < enemies.length; se++) {
+      var vic = enemies[se];
+      var vnode = state.players[vic.pid].node;
+      var wv, cost, aLeft, sAct;
+      if (vnode === player.node) {
+        if (state.actions < 1) continue;
+        wv = walkPath([]); cost = 0; aLeft = state.actions - 1;
+        sAct = { type: 'strike', target: vic.pid };
+      } else {
+        if (figuresAt(state, vnode, pid).length !== 1) continue;
+        if (!sbfs) sbfs = strikeBfs(state, pid);
+        cost = sbfs.dist[vnode];
+        if (cost === undefined || cost > budget) continue;
+        var spath = [], crossed = false;
+        for (var sx2 = sbfs.prev[vnode]; sx2 !== player.node; sx2 = sbfs.prev[sx2]) { if (trap[sx2]) crossed = true; spath.unshift(sx2); }
+        if (crossed) continue;
+        wv = walkPath(spath);
+        aLeft = state.actions - Math.max(0, cost - free);
+        sAct = { type: 'move', to: vnode };
+      }
+      var absorbs = vic.shield > 0;
+      var sDmg = absorbs ? 0 : Math.min(SWORD_DMG, vic.hp);
+      var sKill = !absorbs && vic.hp <= SWORD_DMG ? 1 : 0;
+      var sVal = w.dmg * (1 + w.weak * (MAX_HP - vic.hp) / (MAX_HP - 1)) * sDmg + w.kill * sKill + (absorbs ? 0.3 * w.dmg : 0);
+      // point-blank follow-up shots with the victim as the strike left it
+      var en2 = [];
+      for (var e3 = 0; e3 < enemies.length; e3++) {
+        var t3 = enemies[e3];
+        if (t3 !== vic) en2.push(t3);
+        else if (!sKill) en2.push({ pid: t3.pid, i: t3.i, hp: t3.hp - sDmg, shield: absorbs ? t3.shield - 1 : 0, def: t3.def, sh: t3.sh, others: t3.others });
+      }
+      var vi = geo.idx[vnode];
+      var fs = botShots({ geo: geo, w: w, enemies: en2, firstShot: ctx.firstShot }, vi, Math.floor(aLeft / 2), wv.me);
+      var kp = sKill || (fs.target === vic.pid ? fs.kill : 0);
+      consider(sVal + fs.val + wv.items + botEndValue(ctx, vi, wv.me, vic.pid, kp, wv.taken) - 0.01 * cost, sAct, 0);
+    }
+  }
+
   var act = best.act;
   if (act.type === 'shoot' && !canShoot(state, pid, act.target)) return { type: 'end' };
+  if (act.type === 'strike' && !canSwordStrike(state, pid, act.target)) return { type: 'end' };
   // the plan leaves an action unused: drop a mine here first if this node lies on likely paths
   if (best.spare >= 1 && canPlaceMine(state, pid) && botMineSpot(state, geo, ci, enemies)) return { type: 'mine' };
   return act;
