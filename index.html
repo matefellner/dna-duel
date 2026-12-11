@@ -2,7 +2,7 @@
 <html lang="hu">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DNS-párbaj</title>
 <script>
 // Téma korán, hogy ne villanjon: a választás localStorage-ban, Auto = prefers-color-scheme.
@@ -426,7 +426,7 @@ aside > .log-title, aside > .log { order: 3; }
 @media (max-width: 420px) { .theme-cycle .tc-label { display: none; } }
 /* portrait phone: the turn controls become a fixed bottom bar; the page pads for it */
 @media (max-width: 700px) and (min-height: 501px) {
-  body { padding-bottom: var(--actbar-h, 0px); height: auto; min-height: 100%; }
+  body { padding-bottom: var(--actbar-h, 160px); height: auto; min-height: 100%; }
   .actbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
@@ -464,7 +464,7 @@ aside > .log-title, aside > .log { order: 3; }
   .actbar .round { white-space: nowrap; }
   .actbar .free-txt:empty { display: none; }
   .actbar > .buttons { flex: 1 1 100%; }
-  .actbar > .buttons button { min-height: 44px; white-space: nowrap; padding: 8px 6px; min-width: 0; }
+  .actbar > .buttons button { min-height: 44px; white-space: nowrap; padding: 8px 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .actbar #btn-new { flex: 0 1 auto; }
 }
 </style>
