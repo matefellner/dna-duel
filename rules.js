@@ -245,8 +245,9 @@ function shuffleArr(arr, rng) {
 // seats: optional array of 4 {name, human} — enables multiplayer mode.
 //   Each player gets name/human from seats[i]; isBot = !human; state.multi = true.
 //   Without seats: P0 human 'Player', Bots 1-3 isBot; state.multi = false.
-// State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over, multi }
-// Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, alive }
+// State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over, multi,
+//           itemSeed, epicSeed, epics, shots, fx }
+// Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, epic, alive, profile }
 // items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
 function newGame(seq, rng, seats) {
   var map = buildMap(seq);
@@ -270,6 +271,7 @@ function newGame(seq, rng, seats) {
       burst: 0,
       speed: [],
       shield: false,
+      epic: null,
       alive: true
     });
   }
@@ -297,6 +299,9 @@ function newGame(seq, rng, seats) {
   for (var j = 0, k = 0; j < map.itemIds.length; j++) {
     if (!items[map.itemIds[j]]) items[map.itemIds[j]] = { type: itemTypes[k++], readyAt: 1 };
   }
+  var itemSeed = Math.floor(rng() * 4294967296);
+  // epic stream derived from itemSeed: no extra rng draw, so seeded games keep their dice
+  var epicSeed = Math.floor(makeRng((itemSeed ^ 0x5BD1E995) >>> 0)() * 4294967296);
 
   return {
     map: map,
@@ -310,7 +315,11 @@ function newGame(seq, rng, seats) {
     log: [],
     multi: multi,
     over: null,
-    itemSeed: Math.floor(rng() * 4294967296)   // drives respawn types (state stays JSON-plain)
+    itemSeed: itemSeed,   // drives respawn types (state stays JSON-plain)
+    epicSeed: epicSeed,   // drives epic items: node, tier, category, landing seat
+    epics: [],
+    shots: 0,             // shots fired in the current turn (silver burst epic)
+    fx: []
   };
 }
 
@@ -325,10 +334,125 @@ function nextItemType(state, slotId) {
   var have = {};
   for (var id in state.items) if (id !== slotId) have[state.items[id].type] = (have[state.items[id].type] || 0) + 1;
   var pool = RESPAWN_TYPES.filter(function(t) { return !(t in ITEM_CAPS) || (have[t] || 0) < ITEM_CAPS[t]; });
-  var seed = (state.itemSeed || 0) >>> 0;
+  return pool[Math.floor(seedDraw(state, 'itemSeed') * pool.length)];
+}
+
+// seedDraw(state, key) -> float in [0,1); one mulberry32 step on the seed stored in state[key]
+// (keeps all in-game randomness after newGame on the JSON-plain state, so endTurn needs no rng).
+function seedDraw(state, key) {
+  var seed = (state[key] || 0) >>> 0;
   var x = makeRng(seed)();
-  state.itemSeed = (seed + 0x6D2B79F5) >>> 0;
-  return pool[Math.floor(x * pool.length)];
+  state[key] = (seed + 0x6D2B79F5) >>> 0;
+  return x;
+}
+
+// --- epic items (silver / gold) ---
+// One epic item every EPIC_EVERY rounds (lands in round 15, 30, …), announced EPIC_WARN rounds earlier.
+// state.epics: [{ node, cat, tier, landRound, landSeat, landed }] — pending (warned) and on-board ones.
+// player.epic: { cat, tier, until, ticks, left } | null — active while state.round < until.
+// state.fx: JSON-plain event records for the UIs (drain with drainFx).
+var EPIC_EVERY = 15;
+var EPIC_WARN = 6;
+var EPIC_ROUNDS = 8;
+var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo'];
+var EPIC_GOLD_P = 0.3;
+var EPIC_SHIELD_HITS = 3;
+var FX_CAP = 100;   // undrained fx records kept at most (oldest dropped)
+
+function pushFx(state, rec) {
+  if (!state.fx) state.fx = [];
+  state.fx.push(rec);
+  if (state.fx.length > FX_CAP) state.fx.splice(0, state.fx.length - FX_CAP);
+}
+
+// drainFx(state) -> array of fx records since the last drain; empties state.fx.
+function drainFx(state) {
+  var out = state.fx || [];
+  state.fx = [];
+  return out;
+}
+
+// epicOf(state, pid) -> the player's active epic or null (an expired one never applies).
+function epicOf(state, pid) {
+  var p = state.players[pid];
+  var e = p && p.epic;
+  return e && state.round < e.until ? e : null;
+}
+
+// epicAt(state, nodeId) -> the epic lying on nodeId (landed, not picked up) or null.
+function epicAt(state, nodeId) {
+  var list = state.epics || [];
+  for (var i = 0; i < list.length; i++) if (list[i].landed && list[i].node === nodeId) return list[i];
+  return null;
+}
+
+// epicBonus(ep, cat) -> 1 (silver) / 2 (gold) if ep is of category cat, else 0.
+// weapon: range, camo: defence, speed: free moves per own turn.
+function epicBonus(ep, cat) {
+  return ep && ep.cat === cat ? (ep.tier === 'gold' ? 2 : 1) : 0;
+}
+
+// giveEpic(state, pid, ep) — pid now holds ep for EPIC_ROUNDS rounds (replaces any old one).
+function giveEpic(state, pid, ep) {
+  state.players[pid].epic = {
+    cat: ep.cat, tier: ep.tier, until: state.round + EPIC_ROUNDS, ticks: 0,
+    left: ep.cat === 'shield' && ep.tier === 'silver' ? EPIC_SHIELD_HITS : null
+  };
+}
+
+function removeEpicEntry(state, ep) {
+  var i = state.epics.indexOf(ep);
+  if (i >= 0) state.epics.splice(i, 1);
+}
+
+// expireEpics(state) — drop every held epic whose time is up (fx only for living holders).
+function expireEpics(state) {
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (p.epic && state.round >= p.epic.until) {
+      var e = p.epic;
+      p.epic = null;
+      if (p.alive) pushFx(state, { type: 'epicExpire', pid: p.id, cat: e.cat, tier: e.tier });
+    }
+  }
+}
+
+// scheduleEpic(state) — warn now, land EPIC_WARN rounds later on a node that is no item slot
+// and holds no other epic. Draws node, tier, category and landing seat from state.epicSeed.
+function scheduleEpic(state) {
+  if (!state.epics) state.epics = [];
+  var taken = {};
+  var slots = state.map.itemIds || [];
+  for (var i = 0; i < slots.length; i++) taken[slots[i]] = true;
+  for (var j = 0; j < state.epics.length; j++) taken[state.epics[j].node] = true;
+  var cand = [];
+  for (var id in state.map.nodes) if (!taken[id]) cand.push(id);
+  if (!cand.length) return;
+  var node = cand[Math.floor(seedDraw(state, 'epicSeed') * cand.length)];
+  var tier = seedDraw(state, 'epicSeed') < EPIC_GOLD_P ? 'gold' : 'silver';
+  var cat = EPIC_CATS[Math.floor(seedDraw(state, 'epicSeed') * EPIC_CATS.length)];
+  var landSeat = Math.floor(seedDraw(state, 'epicSeed') * state.players.length);
+  var ep = { node: node, cat: cat, tier: tier, landRound: state.round + EPIC_WARN, landSeat: landSeat, landed: false };
+  state.epics.push(ep);
+  pushFx(state, { type: 'epicWarn', node: node, cat: cat, tier: tier, landRound: ep.landRound });
+}
+
+// landEpics(state) — at the start of the current turn: every pending epic whose moment has come
+// (round landRound and seat >= landSeat, or any later round) lands; a figure on the node takes it.
+function landEpics(state) {
+  var list = state.epics || [];
+  for (var i = 0; i < list.length; i++) {
+    var ep = list[i];
+    if (ep.landed) continue;
+    if (state.round < ep.landRound || (state.round === ep.landRound && state.turn < ep.landSeat)) continue;
+    var holder = null;
+    for (var k = 0; k < state.players.length; k++) {
+      if (state.players[k].alive && state.players[k].node === ep.node) holder = k;
+    }
+    if (holder !== null) { giveEpic(state, holder, ep); list.splice(i--, 1); }
+    else ep.landed = true;
+    pushFx(state, { type: 'epicLand', node: ep.node, cat: ep.cat, tier: ep.tier, pid: holder });
+  }
 }
 
 // itemAt(state, nodeId) -> type|null
@@ -364,6 +488,8 @@ function canTake(state, pid, type) {
 // At start of player p's turn: decrement speed stacks, drop zeros, set freeMoves = speed.length,
 // roll d6 (stored in state.lastRoll), apply shield penalty (actions = max(1, roll-1) if shield),
 // set state.actions, return it.
+// Epics: expired ones are dropped first; speed epic adds 1/2 free moves; heal epic ticks
+// (+1 HP, fx 'epicHeal'); state.shots resets (silver burst doubles the turn's first shot).
 function rollActions(state, rng) {
   var p = state.players[state.turn];
   // Decrement speed stacks, drop those that reach 0
@@ -373,7 +499,18 @@ function rollActions(state, rng) {
     if (p.speed[i] > 0) newSpeed.push(p.speed[i]);
   }
   p.speed = newSpeed;
-  state.freeMoves = p.speed.length;
+  expireEpics(state);
+  state.shots = 0;
+  var ep = epicOf(state, state.turn);
+  state.freeMoves = p.speed.length + epicBonus(ep, 'speed');
+  if (ep) {
+    ep.ticks++;
+    // heal epic: gold every own turn, silver every 2nd one
+    if (ep.cat === 'heal' && (ep.tier === 'gold' || ep.ticks % 2 === 0) && p.alive && p.hp < MAX_HP) {
+      p.hp++;
+      pushFx(state, { type: 'epicHeal', pid: p.id });
+    }
+  }
   var roll = Math.floor(rng() * 6) + 1;
   state.lastRoll = roll;
   state.actions = p.shield ? Math.max(1, roll - 1) : roll;
@@ -417,11 +554,11 @@ function baseAt(state, pid) {
 }
 
 // range(state, pid) -> number
-// Base range 3 + 1 if on T base (Távcső) + 1 if holding weapon.
+// Base range 3 + 1 if on T base (Távcső) + 1 if holding weapon + 1/2 for a silver/gold weapon epic.
 function range(state, pid) {
   var base = baseAt(state, pid);
   var player = state.players[pid];
-  return 3 + (base === 'T' ? 1 : 0) + (player.weapon ? 1 : 0);
+  return 3 + (base === 'T' ? 1 : 0) + (player.weapon ? 1 : 0) + epicBonus(epicOf(state, pid), 'weapon');
 }
 
 // hitChanceFrom(state, sid, fromNode, tid) -> number (0..1)
@@ -435,11 +572,11 @@ function hitChanceFrom(state, sid, fromNode, tid) {
   if (!shooter.alive || !target.alive) return 0;
   var fromNodeObj = state.map.nodes[fromNode];
   var isT  = fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'T';
-  var rangeV = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0);
+  var rangeV = 3 + (isT ? 1 : 0) + (shooter.weapon ? 1 : 0) + epicBonus(epicOf(state, sid), 'weapon');
   var dist = distances(state.map, fromNode)[target.node];
   if (dist === undefined || dist > rangeV) return 0;
   var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C') ? 1 : 0;
-  var def = baseAt(state, tid) === 'A' ? 1 : 0;
+  var def = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
   var hits = 0;
   for (var r = 1; r <= 6; r++) {
     if (r === 6 || r + atk > dist + def) hits++;
@@ -476,33 +613,50 @@ function canShoot(state, sid, tid) {
 // Spends 2 actions, rolls d6, applies damage if hit, checks end condition.
 // If target has shield on a hit: damage=0, shield consumed, burst charge still spent;
 // hit stays true, shielded:true; log suffix ' SHIELD'.
+// Epics: camo adds to def; a burst epic doubles the shot (gold: every shot, silver: the turn's
+// first shot) and then no normal burst charge is spent (epicBurst:true; burst = charge spent);
+// a shield epic absorbs before the normal shield (epicShield:true, fx 'epicAbsorb'); silver's
+// 3rd absorb ends it (fx 'epicExpire'). Damage is never more than double.
 function shoot(state, sid, tid, rng) {
   if (!canShoot(state, sid, tid)) return null;
   var shooter = state.players[sid];
   var target  = state.players[tid];
   var roll    = Math.floor(rng() * 6) + 1;
   var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
-  var def  = baseAt(state, tid) === 'A' ? 1 : 0;
+  var def  = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
   var dist = distances(state.map, shooter.node)[target.node];
   var hit  = (roll === 6 || roll + atk > dist + def);
   var damage = 0;
-  var burstActive = shooter.burst > 0;
-  var shielded = false;
+  var se = epicOf(state, sid);
+  var epicBurst = !!(se && se.cat === 'burst' && (se.tier === 'gold' || !(state.shots > 0)));
+  var burstActive = !epicBurst && shooter.burst > 0;
+  var shielded = false, epicShield = false;
   state.actions -= 2;
+  state.shots = (state.shots || 0) + 1;
   if (hit) {
-    if (target.shield) {
+    var te = epicOf(state, tid);
+    if (te && te.cat === 'shield') {
+      shielded = true;
+      epicShield = true;
+      pushFx(state, { type: 'epicAbsorb', pid: tid });
+      if (te.tier === 'silver' && --te.left <= 0) {
+        target.epic = null;
+        pushFx(state, { type: 'epicExpire', pid: tid, cat: te.cat, tier: te.tier });
+      }
+    } else if (target.shield) {
       // Shield absorbs: damage stays 0, shield consumed, burst charge still spent by shooter
       target.shield = false;
       shielded = true;
     } else {
       var G = baseAt(state, sid) === 'G' ? 1 : 0;
-      damage = (1 + G) * (burstActive ? 2 : 1);
+      damage = (1 + G) * (burstActive || epicBurst ? 2 : 1);
       target.hp -= damage;
-      if (target.hp <= 0) target.alive = false;
+      if (target.hp <= 0) { target.alive = false; target.epic = null; }
     }
   }
   if (burstActive) shooter.burst--;
-  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') + (shielded ? ' SHIELD' : ''));
+  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
+    (epicBurst ? ' EPIC-BURST' : '') + (shielded ? (epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
   // End condition
   if (state.multi) {
     // Multiplayer: alive ≤ 1 or no alive human → 'end'; winner = single alive id or null
@@ -532,21 +686,29 @@ function shoot(state, sid, tid, rng) {
       if (!anyBotAlive) state.over = 'win';
     }
   }
-  return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded };
+  return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded,
+           epicBurst: epicBurst, epicShield: epicShield };
 }
 
 // endTurn(state) — no-op if over; else advance to next alive player, reset actions/freeMoves.
 // Increments state.round when the next player's id <= current (wrap around).
+// Epics (no rng: drawn from state.epicSeed): expired ones drop; entering round 9, 24, … schedules
+// the next epic (fx 'epicWarn'); a pending epic whose moment has come lands (fx 'epicLand').
 function endTurn(state) {
   if (state.over !== null) return;
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
     if (state.players[next].alive) {
-      if (next <= state.turn) state.round++;
+      var advanced = next <= state.turn;
+      if (advanced) state.round++;
       state.turn = next;
       state.actions = 0;
       state.freeMoves = 0;
+      state.shots = 0;
+      expireEpics(state);
+      if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
+      landEpics(state);
       return;
     }
   }
@@ -591,6 +753,14 @@ function move(state, pid, toId) {
       else if (itype === 'shield') player.shield = true;
       state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
       state.items[nodeId].type = nextItemType(state, nodeId);
+    }
+    // epic item lying here: always taken (replaces the held one); speed epic's free moves apply at once
+    var ep = epicAt(state, nodeId);
+    if (ep) {
+      giveEpic(state, pid, ep);
+      removeEpicEntry(state, ep);
+      state.freeMoves = (state.freeMoves || 0) + epicBonus(ep, 'speed');
+      pushFx(state, { type: 'epicPick', pid: pid, node: nodeId, cat: ep.cat, tier: ep.tier });
     }
   }
 
@@ -668,13 +838,43 @@ function botHitP(d, atk, def) {
   return h / 6;
 }
 
+// botEpicFx(ep) — bot view of an epic ({cat, tier[, left]} or null): range / def / free-move bonus,
+// dbl (0 none, 1 the turn's first shot doubles, 2 every shot doubles), absorb (hits it soaks up).
+function botEpicFx(ep) {
+  return {
+    rng: epicBonus(ep, 'weapon'), def: epicBonus(ep, 'camo'), free: epicBonus(ep, 'speed'),
+    dbl: ep && ep.cat === 'burst' ? (ep.tier === 'gold' ? 2 : 1) : 0,
+    absorb: ep && ep.cat === 'shield' ? (ep.tier === 'gold' ? 9 : (ep.left || 0)) : 0
+  };
+}
+
+// botAbsorbed(n, p, k) — expected hits soaked up by k absorbs out of n shots hitting with p each:
+// E[min(X, k)], X ~ Bin(n, p).
+function botAbsorbed(n, p, k) {
+  if (k <= 0) return 0;
+  if (k === 1) return 1 - Math.pow(1 - p, n);
+  if (k >= n) return n * p;
+  var pmf = [1];
+  for (var s = 0; s < n; s++) {
+    var nx = [];
+    for (var j = 0; j <= s + 1; j++) nx.push((j <= s ? pmf[j] * (1 - p) : 0) + (j > 0 ? pmf[j - 1] * p : 0));
+    pmf = nx;
+  }
+  var e = 0, tail = 1;
+  for (var j2 = 1; j2 <= k; j2++) { tail -= pmf[j2 - 1]; e += tail; }
+  return e;
+}
+
 // botExpDmg(sh, D, def, tShield) — expected damage a shooter does next turn to a target
 // D steps away, averaged over its d6 (shield penalty, surviving free moves included).
-// sh = { weapon, burst, shield, free, base } where base is the shooter's current base letter
-// (it only counts if the shooter does not move). Moves are assumed to go straight at the target.
+// sh = { weapon, burst, shield, free, base[, rng, dbl] } where base is the shooter's current base letter
+// (it only counts if the shooter does not move); rng / dbl come from its epic (botEpicFx).
+// tShield = hits the target can absorb (normal shield + shield epic; true counts as 1).
+// Moves are assumed to go straight at the target.
 function botExpDmg(sh, D, def, tShield) {
   var total = 0;
-  var burstMul = sh.burst > 0 ? 2 : 1;
+  var k = +tShield || 0;
+  var burstMul = sh.burst > 0 || sh.dbl === 2 ? 2 : 1;
   for (var roll = 1; roll <= 6; roll++) {
     var a = sh.shield ? Math.max(1, roll - 1) : roll;
     var best = 0;
@@ -684,11 +884,13 @@ function botExpDmg(sh, D, def, tShield) {
       var shots = Math.floor((a - Math.max(0, m - sh.free)) / 2);
       if (shots < 1) { if (m >= sh.free) break; else continue; }
       var stay = (m === 0);
-      var rangeV = 3 + (sh.weapon ? 1 : 0) + (stay && sh.base === 'T' ? 1 : 0);
+      var rangeV = 3 + (sh.weapon ? 1 : 0) + (sh.rng || 0) + (stay && sh.base === 'T' ? 1 : 0);
       if (d > rangeV) continue;
       var p = botHitP(d, (stay && sh.base === 'C') ? 1 : 0, def);
-      var dmg = (1 + (stay && sh.base === 'G' ? 1 : 0)) * burstMul;
-      var ev = dmg * (shots * p - (tShield ? 1 - Math.pow(1 - p, shots) : 0));
+      // silver burst epic without a burst charge: only the first of `shots` doubles
+      var mul = burstMul === 1 && sh.dbl === 1 ? (shots + 1) / shots : burstMul;
+      var dmg = (1 + (stay && sh.base === 'G' ? 1 : 0)) * mul;
+      var ev = dmg * (shots * p - botAbsorbed(shots, p, k));
       if (ev > best) best = ev;
     }
     total += best;
@@ -696,8 +898,22 @@ function botExpDmg(sh, D, def, tShield) {
   return total / 6;
 }
 
+// value multiplier of an epic over the profile's weight for the matching normal item
+var BOT_EPIC_TIER = { silver: 1.5, gold: 2.5 };
+
+// botEpicValue(w, ep, me) — value of taking epic ep ({cat, tier}); camo is valued like a shield.
+// Replacing a held epic costs half of the held one's value.
+function botEpicValue(w, ep, me) {
+  var c = Math.max(0.6, ep.cat === 'camo' ? w.items.shield : w.items[ep.cat] || 0);
+  var v = c * (BOT_EPIC_TIER[ep.tier] || 1);
+  if (me && me.epic) v -= 0.5 * botEpicValue(w, me.epic, null);
+  return Math.max(0, v);
+}
+
 // botItemValue(w, type, me) — value of picking up `type` given our (simulated) state, 0 if useless.
+// type is an item type string, or an epic { cat, tier } (see botEpicValue).
 function botItemValue(w, type, me) {
+  if (type && typeof type === 'object') return botEpicValue(w, type, me);
   if (type === 'heal')   return me.hp < MAX_HP ? w.items.heal * (1 + (MAX_HP - me.hp) * 0.5) : 0;
   if (type === 'weapon') return me.weapon ? 0 : w.items.weapon;
   if (type === 'burst')  return me.burst >= 9 ? 0 : w.items.burst * (me.burst === 0 ? 1 : 0.4);
@@ -713,7 +929,8 @@ function botShots(ctx, xi, n, me) {
   if (n < 1) return res;
   var g = ctx.geo, w = ctx.w;
   var xb = g.base[xi];
-  var rngX = 3 + (me.weapon ? 1 : 0) + (xb === 'T' ? 1 : 0);
+  var mf = botEpicFx(me.epic);
+  var rngX = 3 + (me.weapon ? 1 : 0) + mf.rng + (xb === 'T' ? 1 : 0);
   var atk = xb === 'C' ? 1 : 0;
   var baseDmg = 1 + (xb === 'G' ? 1 : 0);
   var ps = [];
@@ -741,9 +958,12 @@ function botShots(ctx, xi, n, me) {
       for (var q = 0; q < dist.length; q++) {
         var st = dist[q];
         if (st.hp <= 0) { left += st.pr; next.push(st); continue; }
-        var dm = baseDmg * (st.bu > 0 ? 2 : 1);
-        var nb = st.bu > 0 ? st.bu - 1 : 0;
-        if (st.sh) next.push({ hp: st.hp, sh: false, bu: nb, pr: st.pr * p });
+        // burst epic doubles (gold: every shot, silver: the turn's first) without spending a charge
+        var ed = mf.dbl === 2 || (mf.dbl === 1 && s === 0 && ctx.firstShot);
+        var dm = baseDmg * (ed || st.bu > 0 ? 2 : 1);
+        var nb = ed ? st.bu : st.bu > 0 ? st.bu - 1 : 0;
+        // st.sh = hits the target can still absorb (normal shield + shield epic)
+        if (st.sh) next.push({ hp: st.hp, sh: st.sh - 1, bu: nb, pr: st.pr * p });
         else {
           exp += st.pr * p * Math.min(dm, st.hp);
           next.push({ hp: st.hp - dm, sh: false, bu: nb, pr: st.pr * p });
@@ -765,7 +985,10 @@ function botShots(ctx, xi, n, me) {
 function botEndValue(ctx, yi, me, killed, killP, taken) {
   var g = ctx.geo, w = ctx.w, st = ctx.state;
   var yb = g.base[yi];
-  var def = yb === 'A' ? 1 : 0;
+  var mf = botEpicFx(me.epic);
+  var def = (yb === 'A' ? 1 : 0) + mf.def;
+  var shc = (me.shield ? 1 : 0) + mf.absorb;   // hits we can absorb
+  var ekey = me.epic ? me.epic.cat + me.epic.tier : '';
   var hpEff = Math.max(1, me.hp);
   var danger = 0, opp = 0, nearest = 999, weakD = 999, weakHp = 99;
   for (var e = 0; e < ctx.enemies.length; e++) {
@@ -774,25 +997,26 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     var D = g.D[t.i * g.n + yi];
     if (D < nearest) nearest = D;
     if (t.hp < weakHp || (t.hp === weakHp && D < weakD)) { weakHp = t.hp; weakD = D; }
-    var key = e * 4096 + D * 4 + def * 2 + (me.shield ? 1 : 0);
+    var key = e * 65536 + D * 256 + def * 16 + shc;
     var T = ctx.memo[key];
-    if (T === undefined) { T = botExpDmg(t.sh, D, def, me.shield); ctx.memo[key] = T; }
+    if (T === undefined) { T = botExpDmg(t.sh, D, def, shc); ctx.memo[key] = T; }
     if (T > 0) {
       var Ta = Math.pow(T, BOT_ATTR);
       danger += alive * T * Ta / (Ta + t.others);
     }
     // our own chances from here next turn (we stay on yi's base only if we do not move)
-    var okey = 'o' + e + '_' + D + '_' + yb + '_' + (me.weapon ? 1 : 0) + (me.burst > 0 ? 1 : 0) + (me.shield ? 1 : 0);
+    var okey = 'o' + e + '_' + D + '_' + yb + '_' + (me.weapon ? 1 : 0) + (me.burst > 0 ? 1 : 0) + (me.shield ? 1 : 0) + ekey;
     var O = ctx.memo[okey];
     if (O === undefined) {
-      O = botExpDmg({ weapon: me.weapon, burst: me.burst, shield: me.shield, free: ctx.nextFree, base: yb }, D, t.def, t.shield);
+      O = botExpDmg({ weapon: me.weapon, burst: me.burst, shield: me.shield, free: ctx.nextFree + mf.free, base: yb,
+                      rng: mf.rng, dbl: mf.dbl }, D, t.def, t.shield);
       ctx.memo[okey] = O;
     }
     var ov = alive * O * (1 + w.weak * (MAX_HP - t.hp) / (MAX_HP - 1));
     if (ov > opp) opp = ov;
   }
   var score = -w.danger * danger * (1 + w.hurt * (MAX_HP - hpEff) / hpEff) + w.opp * opp;
-  var myRange = 3 + (me.weapon ? 1 : 0) + (yb === 'T' ? 1 : 0);
+  var myRange = 3 + (me.weapon ? 1 : 0) + mf.rng + (yb === 'T' ? 1 : 0);
   var pref = w.pref === 'range' ? myRange : w.pref === 'range+1' ? myRange + 1 : w.pref === 'weak' ? myRange : w.pref;
   var refD = w.pref === 'weak' ? weakD : nearest;
   if (refD < 999) {
@@ -838,8 +1062,11 @@ function botAction(state, pid) {
     var f = 0;
     for (var s = 0; s < (q.speed || []).length; s++) if (q.speed[s] > 1) f++;
     var qi = geo.idx[q.node];
-    enemies.push({ pid: i, i: qi, hp: q.hp, shield: !!q.shield, def: geo.base[qi] === 'A' ? 1 : 0,
-                   sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f, base: geo.base[qi] }, others: 0 });
+    var qf = botEpicFx(epicOf(state, i));
+    // shield = hits it can absorb (normal + epic); def and its own shooting include its epic
+    enemies.push({ pid: i, i: qi, hp: q.hp, shield: (q.shield ? 1 : 0) + qf.absorb, def: (geo.base[qi] === 'A' ? 1 : 0) + qf.def,
+                   sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
+                         rng: qf.rng, dbl: qf.dbl }, others: 0 });
   }
   if (enemies.length === 0) return { type: 'end' };
   // each enemy's threat on the other enemies (fixed this call) for threat attribution
@@ -859,7 +1086,13 @@ function botAction(state, pid) {
   for (var itId in state.items) {
     if (itemAt(state, itId) !== null && geo.idx[itId] !== undefined) itemNodes.push({ i: geo.idx[itId], type: state.items[itId].type });
   }
-  var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes };
+  var boardEpics = state.epics || [];
+  for (var be = 0; be < boardEpics.length; be++) {
+    var bep = boardEpics[be];
+    if (bep.landed && geo.idx[bep.node] !== undefined) itemNodes.push({ i: geo.idx[bep.node], type: { cat: bep.cat, tier: bep.tier } });
+  }
+  var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
+              firstShot: !(state.shots > 0) };
 
   // occupied nodes and BFS tree from our node (same neighbour order as shortestPath → same paths)
   var occ = {};
@@ -872,15 +1105,24 @@ function botAction(state, pid) {
     for (var k = 0; k < nb.length; k++) if (prev[nb[k]] === undefined) { prev[nb[k]] = queue[qh]; queue.push(nb[k]); }
   }
   var budget = state.actions + free;
-  var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield };
+  var myEp = epicOf(state, pid);
+  var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield,
+              epic: myEp ? { cat: myEp.cat, tier: myEp.tier, left: myEp.left } : null };
 
   // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
   function walk(to) {
     var path = [];
     for (var x = to; x !== player.node; x = prev[x]) path.unshift(x);
-    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield };
+    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, epic: me0.epic };
     var val = 0, taken = {};
     for (var p = 0; p < path.length; p++) {
+      var ep = epicAt(state, path[p]);
+      if (ep) {
+        val += botEpicValue(w, ep, me);
+        me.epic = { cat: ep.cat, tier: ep.tier, left: ep.cat === 'shield' && ep.tier === 'silver' ? EPIC_SHIELD_HITS : null };
+        taken[geo.idx[path[p]]] = true;
+        continue;
+      }
       var it = itemAt(state, path[p]);
       if (it === null) continue;
       var v = botItemValue(w, it, me);

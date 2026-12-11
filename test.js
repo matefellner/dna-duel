@@ -1503,3 +1503,485 @@ test('respawn keeps heal and shield at 4 or fewer', () => {
   }
   assert.ok(sawFourHeal && sawFourShield, 'caps are reached, not just never approached');
 });
+
+// --- epic items (silver / gold) ---
+
+// endTurn until (round, turn) is reached; returns [{ round, turn, fx }] for every turn change.
+function advanceTo(G2, s, round, turn) {
+  const out = [];
+  for (let k = 0; k < 1000 && !(s.round === round && s.turn === turn); k++) {
+    G2.endTurn(s);
+    out.push({ round: s.round, turn: s.turn, fx: Array.from(G2.drainFx(s)) });
+  }
+  assert.ok(s.round === round && s.turn === turn, 'reached round ' + round + ' turn ' + turn);
+  return out;
+}
+
+function epicEntry(node, cat, tier, extra) {
+  return Object.assign({ node: node, cat: cat, tier: tier, landRound: 15, landSeat: 0, landed: true }, extra || {});
+}
+
+test('epic: newGame fields', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  assert.strictEqual(s.epics.length, 0);
+  assert.strictEqual(s.fx.length, 0);
+  assert.strictEqual(s.shots, 0);
+  assert.strictEqual(typeof s.epicSeed, 'number');
+  assert.ok(s.players.every(p => p.epic === null), 'no epic held');
+});
+
+test('epic: warn in round 9, land in round 15, next warn in round 24', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const G2 = load();
+    const s = G2.newGame('ACTG', G2.makeRng(seed));
+    const log = advanceTo(G2, s, 31, 0);
+    const warns = [], lands = [];
+    for (const step of log) for (const f of step.fx) {
+      if (f.type === 'epicWarn') warns.push({ step, f });
+      if (f.type === 'epicLand') lands.push({ step, f });
+    }
+    assert.strictEqual(warns.length, 2, 'two warnings by round 31');
+    assert.deepStrictEqual([warns[0].step.round, warns[0].step.turn, warns[0].f.landRound], [9, 0, 15]);
+    assert.deepStrictEqual([warns[1].step.round, warns[1].step.turn, warns[1].f.landRound], [24, 0, 30]);
+    assert.strictEqual(lands.length, 2, 'two landings by round 31');
+    // first turn of the landing round whose seat >= landSeat (all seats alive here)
+    const seat0 = Array.from(log).find(x => x.fx.some(f => f.type === 'epicLand'));
+    assert.strictEqual(seat0.round, 15);
+    assert.strictEqual(lands[1].step.round, 30);
+    for (const w of warns) {
+      assert.ok(['silver', 'gold'].includes(w.f.tier));
+      assert.ok(Array.from(G2.EPIC_CATS).includes(w.f.cat));
+    }
+  }
+});
+
+test('epic: lands at the start of the first turn with seat >= landSeat', () => {
+  const G2 = load();
+  for (let seat = 0; seat < 4; seat++) {
+    const s = G2.newGame('ACTG', G2.makeRng(1));
+    s.round = 14; s.turn = 3;
+    s.epics = [epicEntry('L0.C1', 'weapon', 'gold', { landSeat: seat, landed: false })];
+    const log = advanceTo(G2, s, 16, 0);
+    const at = log.find(x => x.fx.some(f => f.type === 'epicLand'));
+    assert.deepStrictEqual([at.round, at.turn], [15, seat], 'landSeat ' + seat);
+  }
+  // seat 3 is dead: lands at the next round's first turn
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[3].alive = false;
+  s.round = 15; s.turn = 1;
+  s.epics = [epicEntry('L0.C1', 'weapon', 'gold', { landSeat: 3, landed: false })];
+  const log = advanceTo(G2, s, 16, 1);
+  const at = log.find(x => x.fx.some(f => f.type === 'epicLand'));
+  assert.deepStrictEqual([at.round, at.turn], [16, 0]);
+});
+
+test('epic: node is never an item slot nor another epic\'s node', () => {
+  const G2 = load();
+  for (const seed of [1, 2, 3]) {
+    const s = G2.newGame('ACTG', G2.makeRng(seed));
+    const slots = new Set(Array.from(s.map.itemIds));
+    for (let k = 0; k < 60; k++) G2.scheduleEpic(s);
+    const nodes = Array.from(s.epics).map(e => e.node);
+    assert.strictEqual(nodes.length, 60);
+    assert.strictEqual(new Set(nodes).size, 60, 'all distinct');
+    assert.ok(nodes.every(n => !slots.has(n) && s.map.nodes[n]), 'no item slot');
+  }
+});
+
+test('epic: tier and category distribution', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(9));
+  const tiers = { silver: 0, gold: 0 }, cats = {};
+  for (let k = 0; k < 3000; k++) {
+    s.epics = [];
+    G2.scheduleEpic(s);
+    tiers[s.epics[0].tier]++;
+    cats[s.epics[0].cat] = (cats[s.epics[0].cat] || 0) + 1;
+    assert.ok(s.epics[0].landSeat >= 0 && s.epics[0].landSeat <= 3);
+  }
+  assert.ok(Math.abs(tiers.gold / 3000 - 0.3) < 0.04, 'gold ~30 %: ' + tiers.gold);
+  assert.strictEqual(Object.keys(cats).length, 6);
+  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 6) < 0.04, c + ' ~1/6');
+});
+
+test('epic: landing on an occupied node grants it to the occupant', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[1].node = 'L0.C1';
+  s.round = 15; s.turn = 0;
+  s.epics = [epicEntry('L0.C1', 'weapon', 'gold', { landSeat: 2, landed: false })];
+  G2.endTurn(s);   // turn 1: not yet
+  assert.strictEqual(s.epics.length, 1);
+  assert.strictEqual(s.epics[0].landed, false);
+  G2.endTurn(s);   // turn 2: lands on P1
+  assert.strictEqual(s.epics.length, 0, 'taken at once');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.players[1].epic)), { cat: 'weapon', tier: 'gold', until: 23, ticks: 0, left: null });
+  const fx = Array.from(G2.drainFx(s));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(fx)), [{ type: 'epicLand', node: 'L0.C1', cat: 'weapon', tier: 'gold', pid: 1 }]);
+});
+
+test('epic: lies on the board until someone moves through, never expires there', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[0].node = 'L0.P';
+  s.players.slice(1).forEach(p => { p.node = 'R3.P'; });
+  s.round = 15; s.turn = 3;
+  s.epics = [epicEntry('L0.O5', 'camo', 'silver', { landSeat: 0, landed: false })];
+  G2.endTurn(s);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))), [{ type: 'epicLand', node: 'L0.O5', cat: 'camo', tier: 'silver', pid: null }]);
+  assert.strictEqual(G2.epicAt(s, 'L0.O5').cat, 'camo');
+  s.round = 60;   // much later: still there
+  assert.ok(G2.epicAt(s, 'L0.O5'));
+  s.turn = 0; s.actions = 2; s.freeMoves = 0;
+  assert.strictEqual(G2.move(s, 0, 'L0.C5'), true);   // L0.P -> L0.O5 -> L0.C5
+  assert.strictEqual(s.players[0].epic.cat, 'camo');
+  assert.strictEqual(s.players[0].epic.until, 68);
+  assert.strictEqual(s.epics.length, 0);
+  assert.strictEqual(G2.epicAt(s, 'L0.O5'), null);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))), [{ type: 'epicPick', pid: 0, node: 'L0.O5', cat: 'camo', tier: 'silver' }]);
+});
+
+test('epic: a pending (warned) epic cannot be picked up', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players[0].node = 'L0.P';
+  s.epics = [epicEntry('L0.O5', 'camo', 'silver', { landRound: 15, landed: false })];
+  s.round = 12; s.turn = 0; s.actions = 2;
+  assert.strictEqual(G2.move(s, 0, 'L0.C5'), true);
+  assert.strictEqual(s.players[0].epic, null);
+  assert.strictEqual(s.epics.length, 1);
+});
+
+test('epic: expires 8 rounds after pickup', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.round = 15;
+  G2.giveEpic(s, 2, { cat: 'weapon', tier: 'silver' });
+  assert.strictEqual(s.players[2].epic.until, 23);
+  s.players[2].node = 'L0.C1';
+  s.round = 22;
+  assert.ok(G2.epicOf(s, 2), 'active in round 22');
+  assert.strictEqual(G2.range(s, 2), 4);
+  s.round = 23;
+  assert.strictEqual(G2.epicOf(s, 2), null, 'inactive from round 23 even before the sweep');
+  assert.strictEqual(G2.range(s, 2), 3);
+  s.round = 22; s.turn = 3;
+  G2.drainFx(s);
+  G2.endTurn(s);   // wraps into round 23
+  assert.strictEqual(s.round, 23);
+  assert.strictEqual(s.players[2].epic, null, 'removed');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))), [{ type: 'epicExpire', pid: 2, cat: 'weapon', tier: 'silver' }]);
+});
+
+test('epic: a new pickup replaces the held one', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.round = 15;
+  G2.giveEpic(s, 0, { cat: 'weapon', tier: 'silver' });
+  s.round = 18;
+  s.players[0].node = 'L0.P';
+  s.epics = [epicEntry('L0.O5', 'camo', 'gold')];
+  s.turn = 0; s.actions = 1;
+  assert.strictEqual(G2.move(s, 0, 'L0.O5'), true);
+  assert.deepStrictEqual([s.players[0].epic.cat, s.players[0].epic.tier, s.players[0].epic.until], ['camo', 'gold', 26]);
+});
+
+// shooter P0, target P1 (others far away), round 15, P0's turn
+function duel(G2, sNode, tNode) {
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players.forEach(p => { p.weapon = false; p.burst = 0; p.shield = false; p.speed = []; p.hp = G2.MAX_HP; });
+  s.players[0].node = sNode; s.players[1].node = tNode;
+  s.players[2].node = 'R0.OP3'; s.players[3].node = 'R1.OP1';
+  s.round = 15; s.turn = 0; s.actions = 6; s.shots = 0;
+  return s;
+}
+const ROLL6 = () => 0.99, ROLL3 = () => 0.4;
+
+test('epic weapon: +1 / +2 range, up to 7', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'R3.C4');   // dist 5
+  assert.strictEqual(G2.range(s, 0), 3);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
+  assert.strictEqual(G2.canShoot(s, 0, 1), false);
+  G2.giveEpic(s, 0, { cat: 'weapon', tier: 'silver' });
+  assert.strictEqual(G2.range(s, 0), 4);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
+  G2.giveEpic(s, 0, { cat: 'weapon', tier: 'gold' });
+  assert.strictEqual(G2.range(s, 0), 5);
+  assert.ok(Math.abs(G2.hitChance(s, 0, 1) - 1 / 6) < 1e-9, 'only a 6 hits at 5');
+  assert.strictEqual(G2.canShoot(s, 0, 1), true);
+  assert.ok(G2.shoot(s, 0, 1, ROLL6).hit);
+  // max: T base + weapon + gold = 7
+  const s2 = duel(G2, 'L2.B', 'L3.C5');   // dist 7 from L2.B (T)
+  s2.players[0].weapon = true;
+  G2.giveEpic(s2, 0, { cat: 'weapon', tier: 'gold' });
+  assert.strictEqual(G2.range(s2, 0), 7);
+  assert.ok(G2.hitChance(s2, 0, 1) > 0);
+});
+
+test('epic camo: defence +1 / +2 in hit chance and shoot; a 6 still hits', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');   // dist 1
+  const hc = () => G2.hitChance(s, 0, 1) * 6;
+  assert.strictEqual(Math.round(hc()), 5);
+  G2.giveEpic(s, 1, { cat: 'camo', tier: 'silver' });
+  assert.strictEqual(Math.round(hc()), 4);
+  G2.giveEpic(s, 1, { cat: 'camo', tier: 'gold' });
+  assert.strictEqual(Math.round(hc()), 3);
+  assert.strictEqual(G2.shoot(s, 0, 1, ROLL3).hit, false, 'roll 3 vs dist 1 + gold camo 2: miss');
+  s.players[1].epic = null;
+  assert.strictEqual(G2.shoot(s, 0, 1, ROLL3).hit, true, 'roll 3 vs dist 1: hit');
+  // on A at dist 3 with gold camo: only a 6
+  const s2 = duel(G2, 'L0.C4', 'L0.B');
+  G2.giveEpic(s2, 1, { cat: 'camo', tier: 'gold' });
+  assert.ok(Math.abs(G2.hitChance(s2, 0, 1) - 1 / 6) < 1e-9);
+  assert.strictEqual(G2.shoot(s2, 0, 1, ROLL6).hit, true);
+});
+
+test('epic burst silver: first shot of each own turn doubled, no burst charge spent', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  s.players[1].hp = 20;
+  G2.giveEpic(s, 0, { cat: 'burst', tier: 'silver' });
+  let r = G2.shoot(s, 0, 1, ROLL6);
+  assert.deepStrictEqual([r.damage, r.epicBurst, r.burst], [2, true, false]);
+  r = G2.shoot(s, 0, 1, ROLL6);
+  assert.deepStrictEqual([r.damage, r.epicBurst, r.burst], [1, false, false], 'second shot normal');
+  // next own turn: first shot doubled again; with a burst charge it is not spent on the epic shot
+  s.players[0].burst = 3;
+  G2.rollActions(s, ROLL6);
+  r = G2.shoot(s, 0, 1, ROLL6);
+  assert.deepStrictEqual([r.damage, r.epicBurst, r.burst, s.players[0].burst], [2, true, false, 3], 'never more than double');
+  r = G2.shoot(s, 0, 1, ROLL6);
+  assert.deepStrictEqual([r.damage, r.epicBurst, r.burst, s.players[0].burst], [2, false, true, 2], 'normal burst on shot 2');
+  // a missed first shot still uses up the epic's double for this turn
+  G2.rollActions(s, ROLL6);
+  s.players[0].burst = 0;
+  r = G2.shoot(s, 0, 1, () => 0);   // roll 1 vs dist 1: miss
+  assert.deepStrictEqual([r.hit, r.epicBurst], [false, true]);
+  assert.strictEqual(G2.shoot(s, 0, 1, ROLL6).damage, 1);
+});
+
+test('epic burst gold: every shot doubled, G base caps at 4, charges kept', () => {
+  const G2 = load();
+  const s = duel(G2, 'L3.B', 'L3.C1');   // G base, dist 1
+  s.players[1].hp = 20;
+  s.players[0].burst = 3;
+  G2.giveEpic(s, 0, { cat: 'burst', tier: 'gold' });
+  for (let k = 0; k < 3; k++) {
+    const r = G2.shoot(s, 0, 1, ROLL6);
+    assert.deepStrictEqual([r.damage, r.epicBurst, r.burst], [4, true, false]);
+  }
+  assert.strictEqual(s.players[0].burst, 3, 'no charge spent');
+});
+
+test('epic shield silver: absorbs 3 hits then ends, normal shield is the backup', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  s.actions = 20;
+  s.players[1].shield = true;
+  s.players[0].burst = 3;
+  G2.giveEpic(s, 1, { cat: 'shield', tier: 'silver' });
+  assert.strictEqual(s.players[1].epic.left, 3);
+  for (let k = 0; k < 3; k++) {
+    const r = G2.shoot(s, 0, 1, ROLL6);
+    assert.deepStrictEqual([r.hit, r.damage, r.shielded, r.epicShield], [true, 0, true, true]);
+  }
+  assert.strictEqual(s.players[0].burst, 0, 'burst charges still spent on absorbed hits');
+  assert.strictEqual(s.players[1].epic, null, 'silver shield gone after 3 absorbs');
+  assert.strictEqual(s.players[1].shield, true, 'normal shield untouched');
+  const types = Array.from(G2.drainFx(s)).map(f => f.type);
+  assert.deepStrictEqual(types, ['epicAbsorb', 'epicAbsorb', 'epicAbsorb', 'epicExpire']);
+  let r = G2.shoot(s, 0, 1, ROLL6);
+  assert.deepStrictEqual([r.shielded, r.epicShield, s.players[1].shield], [true, false, false], 'normal shield next');
+  r = G2.shoot(s, 0, 1, ROLL6);
+  assert.strictEqual(r.damage, 1);
+  // misses do not use up the epic
+  G2.giveEpic(s, 1, { cat: 'shield', tier: 'silver' });
+  G2.shoot(s, 0, 1, () => 0);
+  assert.strictEqual(s.players[1].epic.left, 3);
+});
+
+test('epic shield gold: absorbs every hit, no action penalty', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  s.actions = 30;
+  G2.giveEpic(s, 1, { cat: 'shield', tier: 'gold' });
+  for (let k = 0; k < 12; k++) assert.strictEqual(G2.shoot(s, 0, 1, ROLL6).epicShield, true);
+  assert.strictEqual(s.players[1].hp, G2.MAX_HP);
+  assert.ok(s.players[1].epic);
+  s.turn = 1;
+  assert.strictEqual(G2.rollActions(s, ROLL6), 6, 'epic shield: no -1');
+});
+
+test('epic heal: silver every 2nd own turn, gold every own turn, cap MAX_HP', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  s.players[0].hp = 1;
+  G2.giveEpic(s, 0, { cat: 'heal', tier: 'silver' });
+  const hp = [];
+  for (let k = 0; k < 4; k++) { G2.rollActions(s, ROLL3); hp.push(s.players[0].hp); }
+  assert.deepStrictEqual(hp, [1, 2, 2, 3]);
+  assert.strictEqual(Array.from(G2.drainFx(s)).filter(f => f.type === 'epicHeal' && f.pid === 0).length, 2);
+  s.players[0].hp = 3;
+  G2.giveEpic(s, 0, { cat: 'heal', tier: 'gold' });
+  const hp2 = [];
+  for (let k = 0; k < 4; k++) { G2.rollActions(s, ROLL3); hp2.push(s.players[0].hp); }
+  assert.deepStrictEqual(hp2, [4, 5, 5, 5]);
+  assert.strictEqual(Array.from(G2.drainFx(s)).filter(f => f.type === 'epicHeal').length, 2, 'no fx at full HP');
+});
+
+test('epic speed: +1 / +2 free moves each own turn, also on pickup', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  G2.giveEpic(s, 0, { cat: 'speed', tier: 'silver' });
+  G2.rollActions(s, ROLL3);
+  assert.strictEqual(s.freeMoves, 1);
+  G2.giveEpic(s, 0, { cat: 'speed', tier: 'gold' });
+  s.players[0].speed = [3];
+  G2.rollActions(s, ROLL3);
+  assert.strictEqual(s.freeMoves, 3, 'gold 2 + one speed stack');
+  // pickup: free moves at once
+  const s2 = duel(G2, 'L0.P', 'R3.P');
+  s2.epics = [epicEntry('L0.O5', 'speed', 'gold')];
+  s2.actions = 1; s2.freeMoves = 0;
+  assert.strictEqual(G2.move(s2, 0, 'L0.O5'), true);
+  assert.deepStrictEqual([s2.actions, s2.freeMoves], [0, 2]);
+});
+
+test('epic: dead holder loses it', () => {
+  const G2 = load();
+  const s = duel(G2, 'L0.C1', 'L0.C2');
+  s.players[1].hp = 1;
+  G2.giveEpic(s, 1, { cat: 'weapon', tier: 'gold' });
+  G2.shoot(s, 0, 1, ROLL6);
+  assert.strictEqual(s.players[1].alive, false);
+  assert.strictEqual(s.players[1].epic, null);
+});
+
+test('epic: deterministic per seed, state survives a JSON round trip', () => {
+  const G2 = load();
+  const run = (roundTripAt) => {
+    let s = G2.newGame('ACTG', G2.makeRng(77));
+    const fx = [];
+    for (let k = 0; k < 4 * 50; k++) {
+      if (k === roundTripAt) s = JSON.parse(JSON.stringify(s));
+      G2.endTurn(s);
+      for (const f of G2.drainFx(s)) fx.push(f);
+    }
+    const copy = Object.assign({}, s); delete copy.map;
+    return JSON.stringify({ copy, fx });
+  };
+  const a = run(-1);
+  assert.strictEqual(a, run(-1), 'same seed, same epics');
+  assert.strictEqual(a, run(70), 'JSON round trip mid-game changes nothing');
+  assert.ok(a.includes('epicWarn') && a.includes('epicLand'));
+  const other = G2.newGame('ACTG', G2.makeRng(78));
+  assert.notStrictEqual(other.epicSeed, G2.newGame('ACTG', G2.makeRng(77)).epicSeed);
+});
+
+test('epic: fx cap and drain', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  for (let k = 0; k < 250; k++) G2.pushFx(s, { type: 'epicHeal', pid: k });
+  assert.strictEqual(s.fx.length, G2.FX_CAP);
+  assert.strictEqual(s.fx[s.fx.length - 1].pid, 249, 'newest kept');
+  assert.strictEqual(G2.drainFx(s).length, G2.FX_CAP);
+  assert.strictEqual(s.fx.length, 0);
+});
+
+test('bot: epic value gold > silver > 0, replacing costs', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const w = G2.BOT_WEIGHTS[prof];
+    const me = { hp: G2.MAX_HP, weapon: true, burst: 9, shield: true, epic: null };
+    for (const cat of Array.from(G2.EPIC_CATS)) {
+      const sv = G2.botItemValue(w, { cat, tier: 'silver' }, me), gv = G2.botItemValue(w, { cat, tier: 'gold' }, me);
+      assert.ok(sv > 0 && gv > sv, prof + ' ' + cat + ': gold > silver > 0');
+      const held = Object.assign({}, me, { epic: { cat: 'weapon', tier: 'gold' } });
+      assert.ok(G2.botItemValue(w, { cat, tier: 'gold' }, held) < gv, 'replacing an epic is worth less');
+    }
+  }
+  // category-dependent: the sniper prizes the weapon epic most
+  const ws = G2.BOT_WEIGHTS.sniper;
+  assert.ok(G2.botItemValue(ws, { cat: 'weapon', tier: 'silver' }, {}) > G2.botItemValue(ws, { cat: 'speed', tier: 'silver' }, {}));
+});
+
+test('bot: estimates include epic effects', () => {
+  const G2 = load();
+  const sh = { weapon: false, burst: 0, shield: false, free: 0, base: null };
+  const base = G2.botExpDmg(sh, 2, 0, 0);
+  assert.ok(Math.abs(G2.botExpDmg(Object.assign({}, sh, { dbl: 2 }), 2, 0, 0) - 2 * base) < 1e-9, 'gold burst doubles');
+  const silver = G2.botExpDmg(Object.assign({}, sh, { dbl: 1 }), 2, 0, 0);
+  assert.ok(silver > base && silver < 2 * base, 'silver burst in between');
+  assert.ok(G2.botExpDmg(sh, 2, 2, 0) < base, 'camo lowers it');
+  assert.strictEqual(G2.botExpDmg(sh, 2, 0, 9), 0, 'gold shield: nothing gets through');
+  assert.strictEqual(G2.botExpDmg(sh, 2, 0, true), G2.botExpDmg(sh, 2, 0, 1), 'boolean shield = 1 absorb');
+  assert.ok(G2.botExpDmg(Object.assign({}, sh, { rng: 2 }), 9, 0, 0) > G2.botExpDmg(sh, 9, 0, 0), 'weapon epic reaches farther');
+  // E[min(Bin(n,p), k)] against brute force
+  for (const [n, p, k] of [[3, 0.5, 2], [3, 1 / 6, 2], [2, 0.7, 1], [3, 0.3, 3], [1, 0.4, 2]]) {
+    let e = 0;
+    for (let m = 0; m < (1 << n); m++) {
+      let hits = 0, pr = 1;
+      for (let b = 0; b < n; b++) { if (m & (1 << b)) { hits++; pr *= p; } else pr *= 1 - p; }
+      e += pr * Math.min(hits, k);
+    }
+    assert.ok(Math.abs(G2.botAbsorbed(n, p, k) - e) < 1e-9, n + ',' + p + ',' + k);
+  }
+});
+
+test('bot takes an epic in reach', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    for (const tier of ['silver', 'gold']) {
+      const s = corridorState({}, prof);
+      s.epics = [epicEntry('n2', 'weapon', tier)];
+      playBotTurn(G2, s, G2.makeRng(3));
+      assert.ok(s.players[1].epic && s.players[1].epic.cat === 'weapon', prof + ' took the ' + tier + ' epic');
+    }
+  }
+});
+
+test('bot does not shoot into a gold epic shield', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = corridorState({}, prof);
+    s.players[0].node = 'n2'; s.players[0].hp = 1;   // P0 two steps away, one hit from death
+    s.actions = 4;
+    assert.strictEqual(G2.botAction(s, 1).type, 'shoot', prof + ': kill shot without the shield');
+    G2.giveEpic(s, 0, { cat: 'shield', tier: 'gold' });
+    const acts = playBotTurn(G2, s, G2.makeRng(3));
+    assert.ok(acts.every(a => a.type !== 'shoot'), prof + ': no shot into a gold shield');
+  }
+});
+
+test('bot uses the epic weapon range', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = corridorState({}, prof);
+    s.players[1].node = 'n1';          // E is 5 steps away
+    s.players[0].hp = 1;
+    s.actions = 2;
+    G2.giveEpic(s, 1, { cat: 'weapon', tier: 'gold' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.botAction(s, 1))), { type: 'shoot', target: 0 }, prof);
+  }
+});
+
+test('bot fuzz with epics on the board and held', () => {
+  const G2 = load();
+  let epicFx = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const rng = G2.makeRng(seed);
+    const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })));
+    s.players.forEach((p, i) => { p.profile = G2.PROFILES[i]; });
+    s.round = 8;   // epics start early
+    while (s.over === null && s.round < 60) {
+      G2.rollActions(s, rng);
+      playBotTurn(G2, s, rng);
+      G2.endTurn(s);
+      epicFx += Array.from(G2.drainFx(s)).length;
+    }
+  }
+  assert.ok(epicFx > 0, 'epics happened');
+});
