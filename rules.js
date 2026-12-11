@@ -273,6 +273,7 @@ function newGame(seq, rng, seats) {
       burst: 0,
       speed: [],
       shield: false,
+      mines: 0,             // normal mine charges (mine item)
       epic: null,
       alive: true
     });
@@ -321,6 +322,7 @@ function newGame(seq, rng, seats) {
     itemSeed: itemSeed,   // drives respawn types (state stays JSON-plain)
     epicSeed: epicSeed,   // drives epic items: node, tier, category, landing seat
     epics: [],
+    mines: [],            // placed mines [{ owner, node, until, hidden }]
     shots: 0,             // shots fired in the current turn (silver burst epic)
     jumped: false,        // jump epic already used in the current turn
     fx: []
@@ -328,9 +330,9 @@ function newGame(seq, rng, seats) {
 }
 
 // Respawned items are drawn from these (no weapon: only the 4 initial ones exist).
-var RESPAWN_TYPES = ['heal', 'burst', 'speed', 'shield'];
+var RESPAWN_TYPES = ['heal', 'burst', 'speed', 'shield', 'mine'];
 // At most this many of a type on the board at once (ready or counting down); others unlimited.
-var ITEM_CAPS = { heal: 4, shield: 4 };
+var ITEM_CAPS = { heal: 4, shield: 4, mine: 4 };
 
 // nextItemType(state, slotId) -> type for slotId's respawn; one mulberry32 step on state.itemSeed
 // (deterministic per game). Types at their cap (counting every other slot) are left out.
@@ -359,7 +361,7 @@ var EPIC_EVERY = 15;
 var EPIC_WARN = 6;
 var EPIC_ROUNDS = 8;
 var EPIC_BOARD_ROUNDS = 10;   // an unpicked epic vanishes from the board in round landRound + 10
-var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump'];
+var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine'];
 var EPIC_JUMP_R = { silver: 200, gold: 320 };   // jump radius in map x/y units (rows are 200 apart)
 var EPIC_GOLD_P = 0.3;
 var EPIC_SHIELD_HITS = 3;
@@ -417,7 +419,8 @@ function epicBonus(ep, cat) {
 function giveEpic(state, pid, ep) {
   state.players[pid].epic = {
     cat: ep.cat, tier: ep.tier, until: state.round + EPIC_ROUNDS, ticks: 0,
-    left: ep.cat === 'shield' && ep.tier === 'silver' ? EPIC_SHIELD_HITS : null
+    left: ep.cat === 'shield' && ep.tier === 'silver' ? EPIC_SHIELD_HITS :
+          ep.cat === 'mine' ? EPIC_MINE_USES[ep.tier] : null
   };
 }
 
@@ -494,7 +497,8 @@ function itemCountdown(state, nodeId) {
 }
 
 // canTake(state, pid, type) -> boolean
-// heal: hp < MAX_HP; weapon: !weapon; burst: burst < 9; speed: always true; shield: !shield.
+// heal: hp < MAX_HP; weapon: !weapon; burst: burst < 9; speed: always true; shield: !shield;
+// mine: charges < MINE_CHARGES.
 function canTake(state, pid, type) {
   var p = state.players[pid];
   if (type === 'heal')   return p.hp < MAX_HP;
@@ -502,6 +506,7 @@ function canTake(state, pid, type) {
   if (type === 'burst')  return p.burst < 9;
   if (type === 'speed')  return true;
   if (type === 'shield') return !p.shield;
+  if (type === 'mine')   return (p.mines || 0) < MINE_CHARGES;
   return false;
 }
 
@@ -633,62 +638,37 @@ function canShoot(state, sid, tid) {
   return dist !== undefined && dist <= range(state, sid);
 }
 
-// shoot(state, sid, tid, rng) -> null | { roll, hit, damage, burst, shielded }
-// Returns null (no state change) if !canShoot.
-// Spends 2 actions, rolls d6, applies damage if hit, checks end condition.
-// If target has shield on a hit: damage=0, shield consumed, burst charge still spent;
-// hit stays true, shielded:true; log suffix ' SHIELD'.
-// Epics: camo adds to def; a burst epic doubles the shot (gold: every shot, silver: the turn's
-// first shot) and then no normal burst charge is spent (epicBurst:true; burst = charge spent);
-// a shield epic absorbs before the normal shield (epicShield:true, fx 'epicAbsorb'); silver's
-// 3rd absorb ends it (fx 'epicExpire'). Damage is never more than double.
-function shoot(state, sid, tid, rng) {
-  if (!canShoot(state, sid, tid)) return null;
-  var shooter = state.players[sid];
-  var target  = state.players[tid];
-  var roll    = Math.floor(rng() * 6) + 1;
-  var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
-  var def  = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
-  var dist = distances(state.map, shooter.node)[target.node];
-  var hit  = (roll === 6 || roll + atk > dist + def);
-  var damage = 0;
-  var se = epicOf(state, sid);
-  var epicBurst = !!(se && se.cat === 'burst' && (se.tier === 'gold' || !(state.shots > 0)));
-  var burstActive = !epicBurst && shooter.burst > 0;
-  var shielded = false, epicShield = false;
-  state.actions -= 2;
-  state.shots = (state.shots || 0) + 1;
-  if (hit) {
-    var te = epicOf(state, tid);
-    if (te && te.cat === 'shield') {
-      shielded = true;
-      epicShield = true;
-      pushFx(state, { type: 'epicAbsorb', pid: tid });
-      if (te.tier === 'silver' && --te.left <= 0) {
-        target.epic = null;
-        pushFx(state, { type: 'epicExpire', pid: tid, cat: te.cat, tier: te.tier });
-      }
-    } else if (target.shield) {
-      // Shield absorbs: damage stays 0, shield consumed, burst charge still spent by shooter
-      target.shield = false;
-      shielded = true;
-    } else {
-      var G = baseAt(state, sid) === 'G' ? 1 : 0;
-      damage = (1 + G) * (burstActive || epicBurst ? 2 : 1);
-      target.hp -= damage;
-      if (target.hp <= 0) {
-        target.alive = false;
-        if (target.epic) {
-          pushFx(state, { type: 'epicExpire', pid: tid, cat: target.epic.cat, tier: target.epic.tier, died: true });
-          target.epic = null;
-        }
-      }
+// hitPlayer(state, tid, dmg) -> { damage, shielded, epicShield } — a hit (shot or mine) on tid:
+// a shield epic absorbs first (silver: EPIC_SHIELD_HITS times, fx 'epicAbsorb'), then the normal
+// shield (consumed); otherwise tid loses dmg HP and may die (a dead holder's epic: fx 'epicExpire' died).
+function hitPlayer(state, tid, dmg) {
+  var target = state.players[tid];
+  var te = epicOf(state, tid);
+  if (te && te.cat === 'shield') {
+    pushFx(state, { type: 'epicAbsorb', pid: tid });
+    if (te.tier === 'silver' && --te.left <= 0) {
+      target.epic = null;
+      pushFx(state, { type: 'epicExpire', pid: tid, cat: te.cat, tier: te.tier });
+    }
+    return { damage: 0, shielded: true, epicShield: true };
+  }
+  if (target.shield) {
+    target.shield = false;
+    return { damage: 0, shielded: true, epicShield: false };
+  }
+  target.hp -= dmg;
+  if (target.hp <= 0) {
+    target.alive = false;
+    if (target.epic) {
+      pushFx(state, { type: 'epicExpire', pid: tid, cat: target.epic.cat, tier: target.epic.tier, died: true });
+      target.epic = null;
     }
   }
-  if (burstActive) shooter.burst--;
-  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
-    (epicBurst ? ' EPIC-BURST' : '') + (shielded ? (epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
-  // End condition
+  return { damage: dmg, shielded: false, epicShield: false };
+}
+
+// checkOver(state) — sets state.over (and state.winner in multiplayer) if the game has ended.
+function checkOver(state) {
   if (state.multi) {
     // Multiplayer: alive ≤ 1 or no alive human → 'end'; winner = single alive id or null
     var aliveCount = 0;
@@ -717,6 +697,140 @@ function shoot(state, sid, tid, rng) {
       if (!anyBotAlive) state.over = 'win';
     }
   }
+}
+
+// --- mines (akna) ---
+// state.mines: [{ owner, node, until, hidden }] — placed mines, gone in round `until` (placed + MINE_ROUNDS).
+// player.mines: normal mine charges (a 'mine' item sets them to MINE_CHARGES). Normal mines are public;
+// hidden ones come from the 'mine' epic and only their owner sees them (the server filters per recipient).
+// A mine goes off on the next OTHER player whose move enters its node or who jumps onto it:
+// MINE_DMG damage (shields absorb it like a hit) and that move stops on the node. Owners are immune.
+var MINE_CHARGES = 3;
+var MINE_LIMIT = 3;       // normal mines of one player on the board at once (hidden ones not counted)
+var MINE_ROUNDS = 5;
+var MINE_DMG = 1;
+var EPIC_MINE_USES = { silver: 2, gold: 4 };
+
+// mineAt(state, nodeId) -> the live mine on nodeId or null (at most one per node).
+function mineAt(state, nodeId) {
+  var list = state.mines || [];
+  for (var i = 0; i < list.length; i++) if (list[i].node === nodeId && state.round < list[i].until) return list[i];
+  return null;
+}
+
+// mineTrap(state, pid, nodeId) -> the mine that goes off when pid enters nodeId, or null: not pid's own,
+// and not under another standing figure (that one stays armed; the mover passes over it).
+function mineTrap(state, pid, nodeId) {
+  var m = mineAt(state, nodeId);
+  if (!m || m.owner === pid) return null;
+  for (var k = 0; k < state.players.length; k++) {
+    if (k !== pid && state.players[k].alive && state.players[k].node === nodeId) return null;
+  }
+  return m;
+}
+
+// canPlaceMine(state, pid) -> boolean — pid's turn, alive, game on, actions >= 1, no mine on its node,
+// and either uses left on a 'mine' epic or a normal charge with fewer than MINE_LIMIT normal mines down.
+function canPlaceMine(state, pid) {
+  var p = state.players[pid];
+  if (state.over !== null || state.turn !== pid || !p || !p.alive || state.actions < 1) return false;
+  if (mineAt(state, p.node)) return false;
+  var ep = epicOf(state, pid);
+  if (ep && ep.cat === 'mine' && ep.left > 0) return true;
+  if (!((p.mines || 0) > 0)) return false;
+  var down = 0, list = state.mines || [];
+  for (var i = 0; i < list.length; i++) if (list[i].owner === pid && !list[i].hidden && state.round < list[i].until) down++;
+  return down < MINE_LIMIT;
+}
+
+// placeMine(state, pid) -> boolean — drops a mine on pid's node for 1 action (false, no change, unless
+// canPlaceMine). A held 'mine' epic is used first (hidden mine; the epic ends when its uses run out,
+// fx 'epicExpire'), else a normal charge. fx 'mineSet' { pid, node, hidden }.
+function placeMine(state, pid) {
+  if (!canPlaceMine(state, pid)) return false;
+  var p = state.players[pid];
+  var ep = epicOf(state, pid);
+  var hidden = !!(ep && ep.cat === 'mine' && ep.left > 0);
+  if (hidden) ep.left--;
+  else p.mines--;
+  state.actions -= 1;
+  if (!state.mines) state.mines = [];
+  state.mines.push({ owner: pid, node: p.node, until: state.round + MINE_ROUNDS, hidden: hidden });
+  pushFx(state, { type: 'mineSet', pid: pid, node: p.node, hidden: hidden });
+  state.log.push('P' + pid + ' mined ' + p.node + (hidden ? ' HIDDEN' : ''));
+  if (hidden && ep.left <= 0) {
+    p.epic = null;
+    pushFx(state, { type: 'epicExpire', pid: pid, cat: ep.cat, tier: ep.tier });
+  }
+  return true;
+}
+
+// triggerMine(state, pid, nodeId) -> boolean — pid has just entered nodeId: sets off mineTrap's mine
+// (removed; fx 'mineHit' { pid, owner, node, damage, shielded, hidden }). A mover killed by it has no
+// actions left; the end condition is checked.
+function triggerMine(state, pid, nodeId) {
+  var m = mineTrap(state, pid, nodeId);
+  if (!m) return false;
+  state.mines.splice(state.mines.indexOf(m), 1);
+  var hr = hitPlayer(state, pid, MINE_DMG);
+  pushFx(state, { type: 'mineHit', pid: pid, owner: m.owner, node: nodeId, damage: hr.damage, shielded: hr.shielded, hidden: m.hidden });
+  state.log.push('P' + pid + ' hit P' + m.owner + "'s mine at " + nodeId + ' dmg=' + hr.damage + (hr.shielded ? ' SHIELD' : ''));
+  if (!state.players[pid].alive) {
+    state.actions = 0;
+    state.freeMoves = 0;
+    checkOver(state);
+  }
+  return true;
+}
+
+// expireMines(state) — mines whose round has come leave the board (fx 'mineGone' { owner, node, hidden }).
+function expireMines(state) {
+  var list = state.mines || [];
+  for (var i = 0; i < list.length; i++) {
+    if (state.round >= list[i].until) {
+      var m = list.splice(i--, 1)[0];
+      pushFx(state, { type: 'mineGone', owner: m.owner, node: m.node, hidden: m.hidden });
+    }
+  }
+}
+
+// shoot(state, sid, tid, rng) -> null | { roll, hit, damage, burst, shielded }
+// Returns null (no state change) if !canShoot.
+// Spends 2 actions, rolls d6, applies damage if hit, checks end condition.
+// If target has shield on a hit: damage=0, shield consumed, burst charge still spent;
+// hit stays true, shielded:true; log suffix ' SHIELD'.
+// Epics: camo adds to def; a burst epic doubles the shot (gold: every shot, silver: the turn's
+// first shot) and then no normal burst charge is spent (epicBurst:true; burst = charge spent);
+// a shield epic absorbs before the normal shield (epicShield:true, fx 'epicAbsorb'); silver's
+// 3rd absorb ends it (fx 'epicExpire'). Damage is never more than double.
+function shoot(state, sid, tid, rng) {
+  if (!canShoot(state, sid, tid)) return null;
+  var shooter = state.players[sid];
+  var target  = state.players[tid];
+  var roll    = Math.floor(rng() * 6) + 1;
+  var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
+  var def  = (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
+  var dist = distances(state.map, shooter.node)[target.node];
+  var hit  = (roll === 6 || roll + atk > dist + def);
+  var damage = 0;
+  var se = epicOf(state, sid);
+  var epicBurst = !!(se && se.cat === 'burst' && (se.tier === 'gold' || !(state.shots > 0)));
+  var burstActive = !epicBurst && shooter.burst > 0;
+  var shielded = false, epicShield = false;
+  state.actions -= 2;
+  state.shots = (state.shots || 0) + 1;
+  if (hit) {
+    // shields absorb (damage 0, burst charge still spent by the shooter)
+    var G = baseAt(state, sid) === 'G' ? 1 : 0;
+    var hr = hitPlayer(state, tid, (1 + G) * (burstActive || epicBurst ? 2 : 1));
+    damage = hr.damage;
+    shielded = hr.shielded;
+    epicShield = hr.epicShield;
+  }
+  if (burstActive) shooter.burst--;
+  state.log.push('P' + sid + ' shot P' + tid + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
+    (epicBurst ? ' EPIC-BURST' : '') + (shielded ? (epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
+  checkOver(state);
   return { roll: roll, hit: hit, damage: damage, burst: burstActive, shielded: shielded,
            epicBurst: epicBurst, epicShield: epicShield };
 }
@@ -740,6 +854,7 @@ function endTurn(state) {
       state.jumped = false;
       expireEpics(state);
       vanishEpics(state);
+      expireMines(state);
       if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
       landEpics(state);
       return;
@@ -762,6 +877,7 @@ function pickupAt(state, pid, nodeId) {
       state.freeMoves = (state.freeMoves || 0) + 1;
     }
     else if (itype === 'shield') player.shield = true;
+    else if (itype === 'mine')   player.mines = MINE_CHARGES;
     state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
     state.items[nodeId].type = nextItemType(state, nodeId);
   }
@@ -804,8 +920,9 @@ function jump(state, pid, toId) {
   state.actions -= 1;
   state.jumped = true;
   player.node = toId;
-  pickupAt(state, pid, toId);
   state.log.push('P' + pid + ' jumped ' + from + ' -> ' + toId);
+  triggerMine(state, pid, toId);
+  if (player.alive) pickupAt(state, pid, toId);
   return true;
 }
 
@@ -816,6 +933,8 @@ function jump(state, pid, toId) {
 //   - toId not in reachable
 // Otherwise follows shortestPath, picks up items and epics on every node after start (pickupAt),
 // subtracts cost from actions, logs, returns true.
+// Mines: the first node of the path with a mine that goes off for pid (mineTrap) ends the move there;
+// only those steps are paid, the mine goes off (triggerMine), then that node's pickup (if still alive).
 // Pickup rules: heal taken only if hp < MAX_HP (hp+1); weapon only if !weapon.
 // Items that don't apply stay in place. An epic lying on a visited node is always taken
 // (replaces the held one, fx 'epicPick').
@@ -827,6 +946,10 @@ function move(state, pid, toId) {
 
   var player = state.players[pid];
   var path = shortestPath(state.map, player.node, toId);
+  // a mine on the path stops the move there: only the steps walked are paid
+  var trapAt = -1;
+  for (var t = 1; t < path.length; t++) if (mineTrap(state, pid, path[t])) { trapAt = t; break; }
+  if (trapAt > 0) path = path.slice(0, trapAt + 1);
   var cost = path.length - 1;
 
   // Pay cost first (freeMoves before actions); pickup effects do not retroactively cover this move
@@ -835,10 +958,14 @@ function move(state, pid, toId) {
   state.actions -= (cost - fromFree);
 
   // Apply item pickups on every node visited after the start
-  for (var i = 1; i < path.length; i++) pickupAt(state, pid, path[i]);
+  for (var i = 1; i < path.length - (trapAt > 0 ? 1 : 0); i++) pickupAt(state, pid, path[i]);
 
-  player.node = toId;
-  state.log.push('P' + pid + ' moved to ' + toId + ' (cost ' + cost + ')');
+  player.node = path[path.length - 1];
+  state.log.push('P' + pid + ' moved to ' + player.node + ' (cost ' + cost + ')');
+  if (trapAt > 0) {
+    triggerMine(state, pid, player.node);
+    if (player.alive) pickupAt(state, pid, player.node);
+  }
   return true;
 }
 
@@ -861,15 +988,16 @@ function move(state, pid, toId) {
 // items/near: value of an item picked up now / reachable later; base: value of ending on that base.
 // Risk order (spec: rusher takes risks, cautious avoids them): danger and hurt are
 // rusher < sniper = hunter < cautious. Tuned with tools/sim.js (results in tools/sim-results.md).
+// sniper far 0.1 -> 0.15 (= hunter) after 2d4 + mines: it won too often by waiting out of reach.
 var BOT_WEIGHTS = {
-  sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.7, opp: 0.5, pref: 'range', close: 0.6, far: 0.1, near: 0.5,
-              items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 } },
+  sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.7, opp: 0.5, pref: 'range', close: 0.6, far: 0.15, near: 0.5,
+              items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 } },
   rusher:   { dmg: 1.3, kill: 2.5, weak: 0.2, danger: 0.75, hurt: 0.5, opp: 0.9, pref: 2, close: 0.0, far: 0.05, near: 0.5,
-              items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 } },
+              items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3, mine: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 } },
   cautious: { dmg: 0.9, kill: 2.5, weak: 0.2, danger: 1.05, hurt: 1.0, opp: 0.3, pref: 'range+1', close: 0.3, far: 0.35, near: 0.6,
-              items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 } },
+              items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2, mine: 0.3 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 } },
   hunter:   { dmg: 1.0, kill: 3.5, weak: 0.8, danger: 0.9, hurt: 0.7, opp: 0.7, pref: 'weak', close: 0.0, far: 0.15, near: 0.5,
-              items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 } }
+              items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 } }
 };
 
 // share of an enemy's threat attributed to us: T_me^ATTR / sum over its targets of T^ATTR
@@ -994,6 +1122,7 @@ function botItemValue(w, type, me) {
   if (type === 'burst')  return me.burst >= 9 ? 0 : w.items.burst * (me.burst === 0 ? 1 : 0.4);
   if (type === 'speed')  return w.items.speed;
   if (type === 'shield') return me.shield ? 0 : w.items.shield;
+  if (type === 'mine')   return (me.mines || 0) >= MINE_CHARGES ? 0 : (w.items.mine || 0);
   return 0;
 }
 
@@ -1116,8 +1245,24 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
   return score + w.near * bestNear;
 }
 
-// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'end' }
-// ('jump' only while holding an active jump epic; apply it with jump(state, pid, to)).
+// botMineSpot(state, geo, ci, enemies) -> boolean — is node ci worth a mine: within BOT_MINE_ITEM_D steps of
+// an item slot (others walk there) or within BOT_MINE_FOE_D steps of an enemy (it may come this way).
+var BOT_MINE_ITEM_D = 2;
+var BOT_MINE_FOE_D = 4;
+function botMineSpot(state, geo, ci, enemies) {
+  var n = geo.n;
+  var slots = state.map.itemIds || [];
+  for (var i = 0; i < slots.length; i++) {
+    var si = geo.idx[slots[i]];
+    if (si !== undefined && geo.D[ci * n + si] <= BOT_MINE_ITEM_D) return true;
+  }
+  for (var e = 0; e < enemies.length; e++) if (geo.D[ci * n + enemies[e].i] <= BOT_MINE_FOE_D) return true;
+  return false;
+}
+
+// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'mine' } | { type: 'end' }
+// ('jump' only while holding an active jump epic; apply it with jump(state, pid, to); 'mine': placeMine(state, pid)).
+// Paths over the others' public mines are skipped; hidden (epic) mines of others are never read.
 // Pure: decides only, does not modify state. Profile = state.players[pid].profile || 'hunter'.
 function botAction(state, pid) {
   var player = state.players[pid];
@@ -1183,18 +1328,27 @@ function botAction(state, pid) {
   }
   var budget = state.actions + free;
   var myEp = epicOf(state, pid);
-  var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield,
+  var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield, mines: player.mines || 0,
               epic: myEp ? { cat: myEp.cat, tier: myEp.tier, left: myEp.left } : null };
+  // mines the bot can know about: the others' normal (public) ones. Hidden epic mines of others are
+  // never looked at (no hidden info); own mines never go off for us.
+  var trap = {};
+  var mlist = state.mines || [];
+  for (var mi = 0; mi < mlist.length; mi++) {
+    var mm = mlist[mi];
+    if (mm.owner !== pid && !mm.hidden && state.round < mm.until) trap[mm.node] = true;
+  }
 
   // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
+  // (null if the path crosses a known enemy mine: such plans are skipped)
   function walk(to) {
     var path = [];
-    for (var x = to; x !== player.node; x = prev[x]) path.unshift(x);
+    for (var x = to; x !== player.node; x = prev[x]) { if (trap[x]) return null; path.unshift(x); }
     return walkPath(path);
   }
   // simulate pickups on the nodes of `path` (a jump passes just its landing node)
   function walkPath(path) {
-    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, epic: me0.epic };
+    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, mines: me0.mines, epic: me0.epic };
     var val = 0, taken = {};
     for (var p = 0; p < path.length; p++) {
       var ep = epicAt(state, path[p]);
@@ -1212,6 +1366,7 @@ function botAction(state, pid) {
       else if (it === 'burst' && me.burst < 9) me.burst = Math.min(9, me.burst + 3);
       else if (it === 'speed') { /* free move: valued via botItemValue */ }
       else if (it === 'shield' && !me.shield) me.shield = true;
+      else if (it === 'mine' && me.mines < MINE_CHARGES) me.mines = MINE_CHARGES;
       else continue;
       taken[geo.idx[path[p]]] = true;
       val += v;
@@ -1219,9 +1374,10 @@ function botAction(state, pid) {
     return { me: me, items: val, taken: taken };
   }
 
-  var best = { score: -Infinity, act: { type: 'end' } };
-  function consider(score, act) {
-    if (score > best.score + 1e-9) { best.score = score; best.act = act; }
+  // spare = actions the plan leaves unused (a mine can take one of them for free)
+  var best = { score: -Infinity, act: { type: 'end' }, spare: 0 };
+  function consider(score, act, spare) {
+    if (score > best.score + 1e-9) { best.score = score; best.act = act; best.spare = spare || 0; }
   }
 
   var maxShotsHere = Math.floor(state.actions / 2);
@@ -1231,14 +1387,16 @@ function botAction(state, pid) {
     if (kk > 0 && shot.target < 0) continue;
     var left = state.actions - 2 * kk + free;
     var firstAct = kk > 0 ? { type: 'shoot', target: shot.target } : { type: 'end' };
-    consider(shot.val + botEndValue(ctx, ci, me0, shot.target, shot.kill), firstAct);
+    consider(shot.val + botEndValue(ctx, ci, me0, shot.target, shot.kill), firstAct, state.actions - 2 * kk);
     if (kk === 0) break;   // k = 0 moves are covered by plan (a)
     for (var yid in prev) {
       var yi = geo.idx[yid];
       var cy = geo.D[ci * n + yi];
       if (cy === 0 || cy > left || occ[yid]) continue;
       var wy = walk(yid);
-      consider(shot.val + wy.items + botEndValue(ctx, yi, wy.me, shot.target, shot.kill, wy.taken) - 0.01 * cy, firstAct);
+      if (!wy) continue;
+      consider(shot.val + wy.items + botEndValue(ctx, yi, wy.me, shot.target, shot.kill, wy.taken) - 0.01 * cy, firstAct,
+               state.actions - 2 * kk - Math.max(0, cy - free));
     }
   }
   // (a) move to X, then shoot from X with what is left
@@ -1247,15 +1405,17 @@ function botAction(state, pid) {
     var cx = geo.D[ci * n + xi];
     if (cx === 0 || cx > budget || occ[xid]) continue;
     var wx = walk(xid);
+    if (!wx) continue;
     var actLeft = state.actions - Math.max(0, cx - free);
     var sx = botShots(ctx, xi, Math.floor(actLeft / 2), wx.me);
-    consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid });
+    consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid },
+             actLeft - (sx.target >= 0 ? 2 * Math.floor(actLeft / 2) : 0));
   }
   // (c) jump epic: jump to J (1 action), then shoot from J with what is left (free moves not planned)
   var jts = jumpTargets(state, pid);
   for (var jt = 0; jt < jts.length; jt++) {
     var ji = geo.idx[jts[jt]];
-    if (ji === undefined) continue;
+    if (ji === undefined || trap[jts[jt]]) continue;
     var wj = walkPath([jts[jt]]);
     var sj = botShots(ctx, ji, Math.floor((state.actions - 1) / 2), wj.me);
     consider(sj.val + wj.items + botEndValue(ctx, ji, wj.me, sj.target, sj.kill, wj.taken) - 0.03, { type: 'jump', to: jts[jt] });
@@ -1263,5 +1423,7 @@ function botAction(state, pid) {
 
   var act = best.act;
   if (act.type === 'shoot' && !canShoot(state, pid, act.target)) return { type: 'end' };
+  // the plan leaves an action unused: drop a mine here first if this node lies on likely paths
+  if (best.spare >= 1 && canPlaceMine(state, pid) && botMineSpot(state, geo, ci, enemies)) return { type: 'mine' };
   return act;
 }

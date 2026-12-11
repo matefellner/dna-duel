@@ -8,7 +8,8 @@
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // seats: the room's 4 seat objects (index = pid); game writes seat.isBot.
-// broadcast(msg): send to every connected seat. onOver(winner): game ended.
+// broadcast(msgFor): send msgFor(viewer) to every connected seat, viewer = its pid (0..3) or -1 for
+// spectators — state messages are per recipient (hidden epic mines). onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
 function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver, onError, onRound }) {
   let state    = null;
@@ -19,7 +20,13 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   let deadline  = null; // Date.now() ms when the current human turn times out
   let disposed  = false;
 
-  function snapshot() {
+  // Hidden (epic) mines are seen by their owner only, until the game is over.
+  const seesMine = (m, viewer) => !m.hidden || m.owner === viewer || state.over !== null;
+  // mineSet / mineGone of a hidden mine go to its owner only (mineHit reveals it to everyone).
+  const seesEvent = (e, viewer) => !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
+    (e.type === 'mineSet' ? e.pid : e.owner) === viewer || state.over !== null;
+
+  function snapshot(viewer) {
     const copy = Object.assign({}, state);
     delete copy.map;
     delete copy.log;
@@ -30,14 +37,20 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     delete snap.epicSeed;
     delete snap.fx;
     if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
+    // per recipient: the others' hidden mines, and how many uses their mine epic has left
+    if (snap.mines) snap.mines = snap.mines.filter(m => seesMine(m, viewer));
+    if (state.over === null) {
+      snap.players.forEach((p, i) => { if (i !== viewer && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
+    }
     return snap;
   }
 
-  function stateMsg(evts) {
+  // viewer: recipient pid (0..3), -1 (or omitted) for a spectator.
+  function stateMsg(evts, viewer = -1) {
     return {
       t: 'state',
-      state: snapshot(),
-      events: evts,
+      state: snapshot(viewer),
+      events: evts.filter(e => seesEvent(e, viewer)),
       turnMs: deadline === null ? null : Math.max(0, deadline - Date.now())
     };
   }
@@ -47,7 +60,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (!state) return;
     const evts = events;
     events = [];
-    broadcast(stateMsg(evts));
+    broadcast(viewer => stateMsg(evts, viewer));
   }
 
   function stopTimers() {
@@ -124,6 +137,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
       readyAt: state.items[id] ? state.items[id].readyAt : null
     }));
     if (!rules.move(state, pid, to)) return false;
+    path.length = path.indexOf(state.players[pid].node) + 1;   // a mine stops the walk early
     const pickups = before
       .filter(b => b.item !== null && state.items[b.id].readyAt !== b.readyAt)
       .map(b => ({ id: b.id, item: b.item }));
@@ -162,6 +176,13 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     return true;
   }
 
+  // Returns true if the engine placed a mine on pid's node.
+  function doMine(pid) {
+    if (!rules.placeMine(state, pid)) return false;
+    events.push(...rules.drainFx(state));   // mineSet (hidden ones reach the owner only)
+    return true;
+  }
+
   function botStep() {
     const pid = state.turn;
     const act = rules.botAction(state, pid);
@@ -169,6 +190,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (act.type === 'move')       ok = doMove(pid, act.to);
     else if (act.type === 'shoot') ok = doShoot(pid, act.target);
     else if (act.type === 'jump')  ok = doJump(pid, act.to);
+    else if (act.type === 'mine')  ok = doMine(pid);
     if (state.over !== null) { finish(); return; }
     if (!ok) { nextTurn(); return; }   // 'end' or engine rejected: never loop
     flush();
@@ -191,8 +213,10 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (obj.t === 'move')       ok = doMove(pid, obj.to);
     else if (obj.t === 'shoot') ok = doShoot(pid, obj.target);
     else if (obj.t === 'jump')  ok = doJump(pid, obj.to);
+    else if (obj.t === 'mine')  ok = doMine(pid);
     if (!ok) return false;
     if (state.over !== null) finish();
+    else if (!state.players[pid].alive) nextTurn();   // killed by a mine on its own move
     else flush();
     return true;
   }

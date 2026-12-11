@@ -1380,3 +1380,126 @@ test('epic fx drain into broadcast events on endTurn', (t) => {
   assert.equal(warn.tier, 'gold');
   assert.equal(warn.landRound, 999);
 });
+
+// ---- mines ----
+// rules with charges / an epic injected for `pid` at its turn start
+function withMineKit(pid, kit) {
+  return Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (state.turn === pid && !state.players[pid].kitDone) {
+        state.players[pid].kitDone = true;
+        if (kit.mines) state.players[pid].mines = kit.mines;
+        if (kit.epic) state.players[pid].epic = Object.assign({ until: state.round + 8, ticks: 0 }, kit.epic);
+      }
+      return r;
+    }
+  });
+}
+
+test('mine intent rejected without charges', (t) => {
+  const g0 = startedGame(t, 2);
+  g0.hub.message(g0.ps[0].cid, { t: 'mine' });
+  assert.equal(last(g0.ps[0].msgs).code, 'invalid', 'no charges');
+});
+
+test('mine intent accepted with charges (public mine, mineSet to all)', (t) => {
+  const g = gameRoom(t, 2, 7, withMineKit(0, { mines: 3 }));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const before = lastOf(alice.msgs, 'state').state;
+  g.hub.message(alice.cid, { t: 'mine' });
+  const st = lastOf(alice.msgs, 'state');
+  assert.equal(st.state.actions, before.actions - 1);
+  assert.equal(st.state.players[0].mines, 2);
+  assert.deepEqual(st.state.mines, [{ owner: 0, node: before.players[0].node, until: before.round + 5, hidden: false }]);
+  assert.deepEqual(st.events, [{ type: 'mineSet', pid: 0, node: before.players[0].node, hidden: false }]);
+  const sb = lastOf(bob.msgs, 'state');
+  assert.equal(sb.state.mines.length, 1, 'normal mines are public');
+  assert.equal(sb.events[0].type, 'mineSet');
+  g.hub.message(alice.cid, { t: 'mine' });
+  assert.equal(last(alice.msgs).code, 'invalid', 'one mine per node');
+});
+
+test('hidden epic mine: only the owner gets it (state and mineSet); others and spectators do not', (t) => {
+  const g = gameRoom(t, 2, 7, withMineKit(0, { epic: { cat: 'mine', tier: 'gold', left: 4 } }));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });
+  assert.equal(lastOf(dave.msgs, 'state').state.players[0].epic.left, null, 'spectator: no uses count');
+  g.hub.message(alice.cid, { t: 'mine' });
+  const sa = lastOf(alice.msgs, 'state');
+  assert.equal(sa.state.mines.length, 1);
+  assert.equal(sa.state.mines[0].hidden, true);
+  assert.equal(sa.state.players[0].epic.left, 3, 'owner sees its uses');
+  assert.ok(sa.events.some(e => e.type === 'mineSet' && e.hidden));
+  for (const who of [bob, dave]) {
+    const s = lastOf(who.msgs, 'state');
+    assert.notEqual(s, undefined);
+    assert.deepEqual(s.state.mines, [], 'no foreign hidden mine');
+    assert.ok(!s.events.some(e => e.type === 'mineSet'), 'no mineSet');
+    assert.equal(s.state.players[0].epic.left, null, 'uses left hidden');
+    assert.equal(s.state.players[0].epic.cat, 'mine', 'badge still public');
+  }
+  // full state on a seat takeover (same token, new connection) is per recipient too
+  const bob2 = mkSend();
+  const cb = g.hub.open(bob2.fn);
+  g.hub.message(cb, { t: 'hello', token: 'tok1', name: 'Bob' });
+  assert.deepEqual(lastOf(bob2.msgs, 'state').state.mines, [], 'Bob again: none');
+  const alice2 = mkSend();
+  const ca = g.hub.open(alice2.fn);
+  g.hub.message(ca, { t: 'hello', token: 'tok0', name: 'Alice' });
+  assert.equal(lastOf(alice2.msgs, 'state').state.mines.length, 1, 'Alice again: her hidden mine');
+});
+
+test('bot mine action is applied by botStep (public mine reaches everyone)', (t) => {
+  const botMines = Object.assign({}, withMineKit(1, { mines: 3 }), {
+    botAction(state, pid) {
+      if (pid === 1 && rules.canPlaceMine(state, pid)) return { type: 'mine' };
+      return rules.botAction(state, pid);
+    }
+  });
+  const g = gameRoom(t, 1, 7, botMines);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'end' });
+  t.mock.timers.tick(BOT_STEP_MS);
+  const ev = eventsOf(alice.msgs).find(e => e.type === 'mineSet');
+  assert.ok(ev, 'mineSet broadcast');
+  assert.equal(ev.pid, 1);
+  const st = lastOf(alice.msgs, 'state').state;
+  assert.ok(st.mines.some(m => m.owner === 1 && m.node === ev.node));
+});
+
+test('a human killed by a mine on its own move: the turn passes on', (t) => {
+  // P1's mine on a node next to Alice; Alice has 1 HP
+  let once = false;
+  const trap = Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (!once && state.turn === 0) {
+        once = true;
+        const me = state.players[0];
+        me.hp = 1;
+        const to = state.map.adj[me.node].find(id => !rules.occupied(state, id));
+        state.mines = [{ owner: 1, node: to, until: state.round + 5, hidden: false }];
+        state.trapNode = to;
+      }
+      return r;
+    }
+  });
+  const g = gameRoom(t, 2, 7, trap);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const to = lastOf(alice.msgs, 'state').state.trapNode;
+  g.hub.message(alice.cid, { t: 'move', to });
+  const evs = eventsOf(bob.msgs);
+  const hit = evs.find(e => e.type === 'mineHit');
+  assert.deepEqual(hit, { type: 'mineHit', pid: 0, owner: 1, node: to, damage: 1, shielded: false, hidden: false });
+  const mv = evs.find(e => e.type === 'move');
+  assert.deepEqual(mv.path.at(-1), to);
+  const st = lastOf(bob.msgs, 'state').state;
+  assert.equal(st.players[0].alive, false);
+  assert.notEqual(st.turn, 0, 'turn moved on');
+});

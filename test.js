@@ -282,7 +282,7 @@ test('respawn', () => {
   // Advance 4 full rounds (16 endTurns with 4 alive players, each wrap increments round)
   for (var i = 0; i < 16; i++) G2.endTurn(s);
   assert.strictEqual(s.round, 5, 'round = 5 after 4 full rounds');
-  assert.ok(['heal', 'burst', 'speed', 'shield'].includes(G2.itemAt(s, 'L0.OP2')), 'a non-weapon item is available after 4 rounds');
+  assert.ok(['heal', 'burst', 'speed', 'shield', 'mine'].includes(G2.itemAt(s, 'L0.OP2')), 'a non-weapon item is available after 4 rounds');
   assert.strictEqual(G2.itemCountdown(s, 'L0.OP2'), 0, 'countdown 0 when ready');
 });
 
@@ -821,6 +821,10 @@ test('full bot game terminates', () => {
       if (a.type === 'shoot') {
         result = G2.shoot(s, s.turn, a.target, rng);
         assert.ok(result !== null, `bot shoot returned null (turn ${turns})`);
+      } else if (a.type === 'mine') {
+        assert.ok(G2.placeMine(s, s.turn), `bot mine rejected (turn ${turns})`);
+      } else if (a.type === 'jump') {
+        assert.ok(G2.jump(s, s.turn, a.to), `bot jump rejected (turn ${turns})`);
       } else {
         result = G2.move(s, s.turn, a.to);
         assert.ok(result !== false, `bot move returned false (turn ${turns})`);
@@ -884,6 +888,7 @@ function playBotTurn(G2, s, rng) {
     if (a.type === 'end') return taken;
     if (a.type === 'move') assert.ok(G2.move(s, pid, a.to), 'move accepted');
     else if (a.type === 'jump') assert.ok(G2.jump(s, pid, a.to), 'jump accepted');
+    else if (a.type === 'mine') assert.ok(G2.placeMine(s, pid), 'mine accepted');
     else assert.ok(G2.shoot(s, pid, a.target, rng), 'shoot accepted');
     if (s.over !== null) return taken;
   }
@@ -1016,6 +1021,10 @@ test('bot fuzz', () => {
         if (a.type === 'move') {
           assert.ok(G2.reachable(copy, pid)[a.to] !== undefined, 'move rejected: ' + JSON.stringify(a));
           G2.move(copy, pid, a.to);
+        } else if (a.type === 'jump') {
+          assert.ok(G2.jump(copy, pid, a.to), 'jump rejected: ' + JSON.stringify(a));
+        } else if (a.type === 'mine') {
+          assert.ok(G2.placeMine(copy, pid), 'mine rejected: ' + JSON.stringify(a));
         } else {
           assert.strictEqual(a.type, 'shoot', 'unknown action ' + JSON.stringify(a));
           assert.ok(G2.canShoot(copy, pid, a.target), 'shoot rejected: ' + JSON.stringify(a));
@@ -1460,14 +1469,14 @@ test('respawn never brings a weapon back', () => {
   for (let k = 0; k < 200; k++) {
     s.turn = 0; s.round = 1; s.actions = 1; s.freeMoves = 0;
     s.players[0].node = 'L0.P';
-    s.players[0].weapon = false; s.players[0].hp = 1; s.players[0].burst = 0; s.players[0].shield = false;
+    s.players[0].weapon = false; s.players[0].hp = 1; s.players[0].burst = 0; s.players[0].shield = false; s.players[0].mines = 0;
     s.items['L0.OP1'] = { type: k === 0 ? 'weapon' : s.items['L0.OP1'].type, readyAt: 1 };
     assert.strictEqual(G2.move(s, 0, 'L0.OP1'), true);
     const t = s.items['L0.OP1'].type;
-    assert.ok(['heal', 'burst', 'speed', 'shield'].includes(t), 'respawned as ' + t);
+    assert.ok(['heal', 'burst', 'speed', 'shield', 'mine'].includes(t), 'respawned as ' + t);
     seen.add(t);
   }
-  assert.strictEqual(seen.size, 4, 'all four non-weapon types appear on respawn');
+  assert.strictEqual(seen.size, 5, 'all five non-weapon types appear on respawn');
 });
 
 test('respawn type is deterministic per game seed', () => {
@@ -1605,8 +1614,8 @@ test('epic: tier and category distribution', () => {
     assert.ok(s.epics[0].landSeat >= 0 && s.epics[0].landSeat <= 3);
   }
   assert.ok(Math.abs(tiers.gold / 3000 - 0.3) < 0.04, 'gold ~30 %: ' + tiers.gold);
-  assert.strictEqual(Object.keys(cats).length, 7);
-  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 7) < 0.04, c + ' ~1/7');
+  assert.strictEqual(Object.keys(cats).length, 8);
+  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 8) < 0.04, c + ' ~1/8');
 });
 
 test('epic: landing on an occupied node grants it to the occupant', () => {
@@ -2131,4 +2140,286 @@ test('bot jumps when it helps', () => {
   assert.ok(G2.distances(s.map, 'L1.C1')['L3.O4'] > 1);
   const a = G2.botAction(s, 0);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), { type: 'jump', to: 'L3.O4' });
+});
+
+// --- mines (akna) ---
+// 4 humans (multiplayer end rule), no items/epics, P0 to move in round 3 with 6 actions.
+function mineState(G2) {
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })));
+  s.items = {}; s.epics = []; s.fx = [];
+  ['L0.P', 'R0.P', 'L2.P', 'R2.P'].forEach((n, i) => { s.players[i].node = n; });
+  s.round = 3; s.turn = 0; s.actions = 6; s.freeMoves = 0;
+  return s;
+}
+const plain = x => JSON.parse(JSON.stringify(x));
+// path L0.P -> L1.P: L0.P, L0.O5, L0.C5, L0.C4, L0.C3, L0.O3, L1.P
+
+test('mine: newGame fields, respawn pool and cap, initial slots unchanged', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  assert.deepStrictEqual(plain(s.mines), []);
+  for (const p of s.players) assert.strictEqual(p.mines, 0);
+  assert.ok(Array.from(G2.RESPAWN_TYPES).includes('mine'));
+  assert.strictEqual(G2.ITEM_CAPS.mine, 4);
+  const types = Object.values(s.items).map(i => i.type);
+  assert.strictEqual(types.filter(t => t === 'mine').length, 0, 'no mine among the initial 16');
+  for (const t of ['heal', 'burst', 'speed', 'shield']) assert.strictEqual(types.filter(x => x === t).length, 3);
+  // cap: 4 mine items elsewhere -> never a mine; 3 elsewhere -> mines still come
+  const ids = Array.from(s.map.itemIds);
+  const fill = n => { s.items = {}; ids.slice(0, 8).forEach((id, k) => { s.items[id] = { type: k < n ? 'mine' : 'speed', readyAt: 1 }; }); };
+  fill(4);
+  for (let k = 0; k < 300; k++) assert.notStrictEqual(G2.nextItemType(s, ids[7]), 'mine');
+  fill(3);
+  let seen = 0;
+  for (let k = 0; k < 300; k++) if (G2.nextItemType(s, ids[7]) === 'mine') seen++;
+  assert.ok(seen > 0, 'mine in the pool below the cap');
+});
+
+test('mine: item pickup gives 3 charges, only below the cap', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.items['L0.O5'] = { type: 'mine', readyAt: 1 };
+  assert.strictEqual(G2.canTake(s, 0, 'mine'), true);
+  assert.ok(G2.move(s, 0, 'L0.O5'));
+  assert.strictEqual(s.players[0].mines, 3);
+  assert.strictEqual(s.items['L0.O5'].readyAt, 7, 'taken: respawns');
+  assert.strictEqual(G2.canTake(s, 0, 'mine'), false, 'full at 3');
+  s.items['L0.C5'] = { type: 'mine', readyAt: 1 };
+  assert.ok(G2.move(s, 0, 'L0.C5'));
+  assert.strictEqual(s.items['L0.C5'].readyAt, 1, 'left in place when full');
+  s.players[0].mines = 1;
+  s.items['L0.C4'] = { type: 'mine', readyAt: 1 };
+  assert.ok(G2.move(s, 0, 'L0.C4'));
+  assert.strictEqual(s.players[0].mines, 3, 'refills to 3, never above');
+});
+
+test('mine: placing costs 1 action and a charge, one per node, needs turn / actions / charges', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  assert.strictEqual(G2.placeMine(s, 0), false, 'no charges');
+  s.players[0].mines = 3;
+  assert.strictEqual(G2.placeMine(s, 1), false, 'not your turn');
+  assert.strictEqual(G2.placeMine(s, 0), true);
+  assert.strictEqual(s.actions, 5);
+  assert.strictEqual(s.players[0].mines, 2);
+  assert.deepStrictEqual(plain(s.mines), [{ owner: 0, node: 'L0.P', until: 8, hidden: false }]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'mineSet', pid: 0, node: 'L0.P', hidden: false }]);
+  assert.strictEqual(G2.canPlaceMine(s, 0), false, 'already a mine here');
+  assert.strictEqual(G2.placeMine(s, 0), false);
+  s.freeMoves = 1;
+  assert.ok(G2.move(s, 0, 'L0.O5'));   // own mine never triggers (start node is not entered anyway)
+  s.actions = 0;
+  assert.strictEqual(G2.placeMine(s, 0), false, 'free moves cannot pay');
+  s.over = 'end'; s.actions = 3;
+  assert.strictEqual(G2.placeMine(s, 0), false, 'game over');
+});
+
+test('mine: at most 3 normal mines of a player on the board', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[0].mines = 3; s.actions = 20;
+  for (const n of ['L0.O5', 'L0.C5', 'L0.C4']) { assert.ok(G2.move(s, 0, n)); assert.ok(G2.placeMine(s, 0)); }
+  s.players[0].mines = 3;
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.strictEqual(G2.canPlaceMine(s, 0), false, 'limit 3');
+  s.mines.splice(0, 1);   // one gone -> room again
+  assert.strictEqual(G2.placeMine(s, 0), true);
+});
+
+test('mine: goes off for others, not the owner; 1 damage, the move stops there, only walked steps paid', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.mines = [{ owner: 1, node: 'L0.C4', until: 8, hidden: false }];
+  s.items['L0.C3'] = { type: 'burst', readyAt: 1 };   // beyond the mine: not reached
+  s.items['L0.C4'] = { type: 'heal', readyAt: 1 };    // on the mine node: taken after the blast
+  s.items['L0.O5'] = { type: 'speed', readyAt: 1 };   // before it: taken
+  assert.ok(G2.move(s, 0, 'L1.P'));
+  assert.strictEqual(s.players[0].node, 'L0.C4', 'stopped on the mine');
+  assert.strictEqual(s.players[0].hp, 5, '5 - 1 + heal');
+  assert.strictEqual(s.actions, 6 - 3, 'only the 3 steps walked are paid');
+  assert.strictEqual(s.freeMoves, 1, 'speed pickup before the mine');
+  assert.strictEqual(s.items['L0.C3'].readyAt, 1, 'burst untouched');
+  assert.deepStrictEqual(plain(s.mines), []);
+  const fx = plain(G2.drainFx(s));
+  assert.deepStrictEqual(fx, [{ type: 'mineHit', pid: 0, owner: 1, node: 'L0.C4', damage: 1, shielded: false, hidden: false }]);
+  // the owner walks over its own mine
+  const s2 = mineState(G2);
+  s2.mines = [{ owner: 0, node: 'L0.C4', until: 8, hidden: false }];
+  assert.ok(G2.move(s2, 0, 'L1.P'));
+  assert.strictEqual(s2.players[0].node, 'L1.P');
+  assert.strictEqual(s2.mines.length, 1);
+  assert.strictEqual(s2.players[0].hp, 5);
+});
+
+test('mine: damage is always 1 and shields absorb it like a hit', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[0].burst = 3;   // no effect on mines
+  s.mines = [{ owner: 1, node: 'L0.O5', until: 8, hidden: false }];
+  G2.move(s, 0, 'L0.C5');
+  assert.strictEqual(s.players[0].hp, 4);
+  // normal shield
+  const s2 = mineState(G2);
+  s2.players[0].shield = true;
+  s2.mines = [{ owner: 1, node: 'L0.O5', until: 8, hidden: false }];
+  G2.move(s2, 0, 'L0.C5');
+  assert.strictEqual(s2.players[0].hp, 5);
+  assert.strictEqual(s2.players[0].shield, false, 'shield used up');
+  assert.strictEqual(s2.players[0].node, 'L0.O5', 'still stops');
+  assert.strictEqual(plain(G2.drainFx(s2))[0].shielded, true);
+  // epic shield absorbs before the normal one
+  const s3 = mineState(G2);
+  s3.players[0].shield = true;
+  s3.players[0].epic = { cat: 'shield', tier: 'silver', until: 11, ticks: 0, left: 3 };
+  s3.mines = [{ owner: 1, node: 'L0.O5', until: 8, hidden: false }];
+  G2.move(s3, 0, 'L0.C5');
+  assert.strictEqual(s3.players[0].hp, 5);
+  assert.strictEqual(s3.players[0].shield, true, 'normal shield kept');
+  assert.strictEqual(s3.players[0].epic.left, 2);
+  assert.deepStrictEqual(plain(G2.drainFx(s3)).map(f => f.type), ['epicAbsorb', 'mineHit']);
+});
+
+test('mine: a kill by mine ends the mover\'s actions and checks the end', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[0].hp = 1;
+  s.players[2].alive = false; s.players[3].alive = false;
+  s.mines = [{ owner: 1, node: 'L0.O5', until: 8, hidden: false }];
+  assert.ok(G2.move(s, 0, 'L0.C5'));
+  assert.strictEqual(s.players[0].alive, false);
+  assert.strictEqual(s.actions, 0);
+  assert.strictEqual(s.freeMoves, 0);
+  assert.strictEqual(s.over, 'end');
+  assert.strictEqual(s.winner, 1);
+});
+
+test('mine: under a standing figure it stays armed, the mover passes over', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[1].node = 'L0.C4';
+  s.mines = [{ owner: 1, node: 'L0.C4', until: 8, hidden: false }];
+  assert.ok(G2.move(s, 0, 'L1.P'));
+  assert.strictEqual(s.players[0].node, 'L1.P');
+  assert.strictEqual(s.mines.length, 1);
+});
+
+test('mine: jumping onto one sets it off', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[0].epic = { cat: 'jump', tier: 'gold', until: 11, ticks: 0, left: null };
+  const to = Array.from(G2.jumpTargets(s, 0))[0];
+  s.mines = [{ owner: 2, node: to, until: 8, hidden: true }];
+  s.items[to] = { type: 'heal', readyAt: 1 };
+  assert.ok(G2.jump(s, 0, to));
+  assert.strictEqual(s.players[0].hp, 5, '-1 then heal');
+  assert.strictEqual(s.mines.length, 0);
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'mineHit', pid: 0, owner: 2, node: to, damage: 1, shielded: false, hidden: true }]);
+});
+
+test('mine: an untriggered one disappears 5 rounds after placing', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[0].mines = 1;
+  G2.placeMine(s, 0);   // round 3 -> until 8
+  G2.drainFx(s);
+  while (s.round < 7 || s.turn !== 3) G2.endTurn(s);
+  assert.strictEqual(s.mines.length, 1, 'still there in round 7');
+  assert.ok(G2.mineAt(s, 'L0.P'));
+  G2.endTurn(s);   // round 8
+  assert.strictEqual(s.round, 8);
+  assert.strictEqual(s.mines.length, 0);
+  assert.deepStrictEqual(plain(G2.drainFx(s)).filter(f => f.type === 'mineGone'), [{ type: 'mineGone', owner: 0, node: 'L0.P', hidden: false }]);
+});
+
+test('mine epic: silver 2 / gold 4 hidden mines, used before charges, not counted in the limit, then it ends', () => {
+  const G2 = load();
+  assert.ok(Array.from(G2.EPIC_CATS).includes('mine'));
+  for (const [tier, uses] of [['silver', 2], ['gold', 4]]) {
+    const s = mineState(G2);
+    s.actions = 30;
+    s.players[0].mines = 3;
+    s.epics = [epicEntry('L0.O5', 'mine', tier)];
+    assert.ok(G2.move(s, 0, 'L0.O5'));
+    assert.strictEqual(s.players[0].epic.left, uses);
+    G2.drainFx(s);
+    const path = ['L0.C5', 'L0.C4', 'L0.C3', 'L0.O3', 'L1.P', 'L1.O5', 'L1.C5', 'L1.C4'];
+    let k = 0;
+    for (; k < uses; k++) {
+      assert.ok(G2.move(s, 0, path[k]));
+      assert.ok(G2.placeMine(s, 0));
+      assert.strictEqual(s.mines.at(-1).hidden, true);
+      assert.strictEqual(s.players[0].mines, 3, 'no charge used');
+    }
+    assert.strictEqual(s.players[0].epic, null, 'used up: the epic ends');
+    const fx = plain(G2.drainFx(s));
+    assert.strictEqual(fx.filter(f => f.type === 'mineSet' && f.hidden).length, uses);
+    assert.deepStrictEqual(fx.at(-1), { type: 'epicExpire', pid: 0, cat: 'mine', tier: tier });
+    // normal charges now: 3 more despite the hidden ones on the board
+    for (let j = 0; j < 3; j++) {
+      assert.ok(G2.move(s, 0, path[k + j]));
+      assert.ok(G2.placeMine(s, 0), 'normal mine ' + j);
+      assert.strictEqual(s.mines.at(-1).hidden, false);
+    }
+    assert.strictEqual(s.players[0].mines, 0);
+  }
+});
+
+test('mine: state survives a JSON round trip and still goes off', () => {
+  const G2 = load();
+  const s = mineState(G2);
+  s.players[1].mines = 2;
+  s.mines = [{ owner: 1, node: 'L0.C4', until: 8, hidden: true }];
+  const c = JSON.parse(JSON.stringify(Object.assign({}, s, { map: null })));
+  c.map = s.map;
+  assert.deepStrictEqual(plain(c.mines), plain(s.mines));
+  assert.strictEqual(c.players[1].mines, 2);
+  assert.ok(G2.move(c, 0, 'L1.P'));
+  assert.strictEqual(c.players[0].node, 'L0.C4');
+  assert.strictEqual(c.players[0].hp, 4);
+});
+
+test('bot: values mine items, avoids public enemy mines, ignores hidden ones, places mines', () => {
+  const G2 = load();
+  const w = G2.BOT_WEIGHTS.hunter;
+  assert.ok(G2.botItemValue(w, 'mine', { mines: 0 }) > 0);
+  assert.strictEqual(G2.botItemValue(w, 'mine', { mines: 3 }), 0);
+  // avoid: every move the bot picks must not cross a public enemy mine
+  for (const prof of G2.PROFILES) {
+    const s = mineState(G2);
+    s.players[0].profile = prof;
+    const free = Object.keys(s.map.nodes).filter(id => !s.players.some(p => p.node === id));
+    s.mines = free.filter((_, k) => k % 3 === 0).map(node => ({ owner: 1, node, until: 8, hidden: false }));
+    const mined = new Set(s.mines.map(m => m.node));
+    for (let step = 0; step < 10; step++) {
+      const a = G2.botAction(s, 0);
+      if (a.type !== 'move') break;
+      const path = Array.from(G2.shortestPath(s.map, s.players[0].node, a.to)).slice(1);
+      assert.ok(!path.some(n => mined.has(n)), prof + ': path avoids a known mine');
+      G2.move(s, 0, a.to);
+    }
+  }
+  // no hidden info: another player's hidden mines never change the decision
+  for (const prof of G2.PROFILES) {
+    const a = mineState(G2), b = mineState(G2);
+    a.players[0].profile = b.players[0].profile = prof;
+    b.mines = Object.keys(b.map.nodes).filter(id => id !== 'L0.P').map(node => ({ owner: 1, node, until: 8, hidden: true }));
+    assert.deepStrictEqual(G2.botAction(a, 0), G2.botAction(b, 0), prof);
+  }
+  // places a mine with an action to spare on a likely path (near an item slot / enemy)
+  let placed = false;
+  for (const prof of G2.PROFILES) {
+    const c = mineState(G2);
+    c.players[0].profile = prof; c.players[0].mines = 3;
+    c.players[1].node = 'L0.C3';   // enemy close by
+    c.actions = 3;
+    for (let step = 0; step < 10; step++) {
+      const a = G2.botAction(c, 0);
+      if (a.type === 'end') break;
+      if (a.type === 'mine') { placed = true; assert.ok(G2.placeMine(c, 0)); }
+      else if (a.type === 'move') assert.ok(G2.move(c, 0, a.to));
+      else if (a.type === 'shoot') assert.ok(G2.shoot(c, 0, a.target, G2.makeRng(1)));
+      if (c.over !== null) break;
+    }
+  }
+  assert.ok(placed, 'some profile drops a mine with a spare action');
 });

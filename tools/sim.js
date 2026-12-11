@@ -58,7 +58,8 @@ function playGame(seed, kinds, times) {
       const dt = Number(process.hrtime.bigint() - t0) / 1e6;
       (kind === 'legacy' ? times.legacy : times.bot).push(dt);
       if (a.type === 'end') break;
-      const ok = a.type === 'move' ? ctx.move(s, pid, a.to) : a.type === 'jump' ? ctx.jump(s, pid, a.to) : ctx.shoot(s, pid, a.target, rng);
+      const ok = a.type === 'move' ? ctx.move(s, pid, a.to) : a.type === 'jump' ? ctx.jump(s, pid, a.to) :
+        a.type === 'mine' ? ctx.placeMine(s, pid) : ctx.shoot(s, pid, a.target, rng);
       if (!ok) { failures++; break; }            // rejected action: counted, turn ends
       if (s.over !== null) break;
     }

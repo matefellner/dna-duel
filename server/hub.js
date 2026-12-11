@@ -289,7 +289,10 @@ function createHub({ rules, rng, log } = {}) {
       const room = rooms.get(conn.roomCode);
       if (room) {
         sendRoom(room);
-        if (room.game) sendTo(cid, room.game.stateMsg([]));
+        if (room.game) {
+          const idx = room.seats.findIndex(s => s.cid === cid);
+          sendTo(cid, room.game.stateMsg([], idx >= 0 && idx < GAME_SEATS ? idx : -1));
+        }
         return;
       }
       conn.roomCode = null;
@@ -374,7 +377,7 @@ function createHub({ rules, rng, log } = {}) {
       room.abandonTimer = null;
       fixHost(room);
       sendRoom(room);
-      sendTo(cid, room.game.stateMsg([]));
+      sendTo(cid, room.game.stateMsg([], -1));   // spectator
       broadcastLobby();
       return;
     }
@@ -604,14 +607,14 @@ function createHub({ rules, rng, log } = {}) {
     room.winner   = null;
     const game = createGame({
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
-      broadcast: msg => {
+      broadcast: msgFor => {
         for (let i = 0; i < room.seats.length; i++) {
           const s = room.seats[i];
           // During playing: send to all seats (match + spectators).
           // After match ends: only send to match seats (idx < GAME_SEATS) to avoid
           // leaking the finished game's state to newcomers who joined afterwards.
           if (s.cid && s.connected && (room.status === 'playing' || i < GAME_SEATS)) {
-            sendTo(s.cid, msg);
+            sendTo(s.cid, msgFor(i < GAME_SEATS ? i : -1));   // per recipient (hidden mines)
           }
         }
       },
@@ -676,7 +679,7 @@ function createHub({ rules, rng, log } = {}) {
     if (t === 'leave')  { handleLeave(cid);        return; }
 
     if (t === 'start')  { handleStart(cid);        return; }
-    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump') { handleIntent(cid, obj); return; }
+    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine') { handleIntent(cid, obj); return; }
 
     sendInvalid(cid);
   }
