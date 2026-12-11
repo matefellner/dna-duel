@@ -319,6 +319,7 @@ function newGame(seq, rng, seats) {
     epicSeed: epicSeed,   // drives epic items: node, tier, category, landing seat
     epics: [],
     shots: 0,             // shots fired in the current turn (silver burst epic)
+    jumped: false,        // jump epic already used in the current turn
     fx: []
   };
 }
@@ -354,7 +355,8 @@ function seedDraw(state, key) {
 var EPIC_EVERY = 15;
 var EPIC_WARN = 6;
 var EPIC_ROUNDS = 8;
-var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo'];
+var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump'];
+var EPIC_JUMP_R = { silver: 200, gold: 320 };   // jump radius in map x/y units (rows are 200 apart)
 var EPIC_GOLD_P = 0.3;
 var EPIC_SHIELD_HITS = 3;
 var FX_CAP = 100;   // undrained fx records kept at most (oldest dropped)
@@ -501,6 +503,7 @@ function rollActions(state, rng) {
   p.speed = newSpeed;
   expireEpics(state);
   state.shots = 0;
+  state.jumped = false;
   var ep = epicOf(state, state.turn);
   state.freeMoves = p.speed.length + epicBonus(ep, 'speed');
   if (ep) {
@@ -706,12 +709,75 @@ function endTurn(state) {
       state.actions = 0;
       state.freeMoves = 0;
       state.shots = 0;
+      state.jumped = false;
       expireEpics(state);
       if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
       landEpics(state);
       return;
     }
   }
+}
+
+// pickupAt(state, pid, nodeId) — pid visits nodeId: takes a ready item it can use (heal only if
+// hp < MAX_HP, weapon only if none, …; the rest stay) and any epic lying there (always taken,
+// replaces the held one; a speed epic's free moves apply at once).
+function pickupAt(state, pid, nodeId) {
+  var player = state.players[pid];
+  var itype = itemAt(state, nodeId);
+  if (itype !== null && canTake(state, pid, itype)) {
+    if (itype === 'heal')        player.hp += 1;
+    else if (itype === 'weapon') player.weapon = true;
+    else if (itype === 'burst')  player.burst = Math.min(9, player.burst + 3);
+    else if (itype === 'speed')  {
+      player.speed.push(5);
+      state.freeMoves = (state.freeMoves || 0) + 1;
+    }
+    else if (itype === 'shield') player.shield = true;
+    state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
+    state.items[nodeId].type = nextItemType(state, nodeId);
+  }
+  var ep = epicAt(state, nodeId);
+  if (ep) {
+    giveEpic(state, pid, ep);
+    removeEpicEntry(state, ep);
+    state.freeMoves = (state.freeMoves || 0) + epicBonus(ep, 'speed');
+    pushFx(state, { type: 'epicPick', pid: pid, node: nodeId, cat: ep.cat, tier: ep.tier });
+  }
+}
+
+// jumpTargets(state, pid) -> [nodeId] — legal jump targets: pid's turn, game not over, holds an
+// active jump epic, has not jumped this turn, actions >= 1; every unoccupied node whose map x/y is
+// within EPIC_JUMP_R[tier] of the current node (straight line, bonds ignored). [] if none.
+function jumpTargets(state, pid) {
+  var out = [];
+  if (state.over !== null || state.turn !== pid || state.jumped || state.actions < 1) return out;
+  var p = state.players[pid];
+  var ep = epicOf(state, pid);
+  if (!p.alive || !ep || ep.cat !== 'jump') return out;
+  var R = EPIC_JUMP_R[ep.tier] || 0;
+  var from = state.map.nodes[p.node];
+  for (var id in state.map.nodes) {
+    if (id === p.node) continue;
+    var n = state.map.nodes[id];
+    var dx = n.x - from.x, dy = n.y - from.y;
+    if (dx * dx + dy * dy <= R * R && !occupied(state, id)) out.push(id);
+  }
+  return out;
+}
+
+// jump(state, pid, toId) -> boolean — jump epic action: false (no change) unless toId is in
+// jumpTargets; costs 1 action (not a free move), at most once per own turn; picks up only what is
+// on the landing node.
+function jump(state, pid, toId) {
+  if (jumpTargets(state, pid).indexOf(toId) < 0) return false;
+  var player = state.players[pid];
+  var from = player.node;
+  state.actions -= 1;
+  state.jumped = true;
+  player.node = toId;
+  pickupAt(state, pid, toId);
+  state.log.push('P' + pid + ' jumped ' + from + ' -> ' + toId);
+  return true;
 }
 
 // move(state, pid, toId) -> boolean
@@ -739,30 +805,7 @@ function move(state, pid, toId) {
   state.actions -= (cost - fromFree);
 
   // Apply item pickups on every node visited after the start
-  for (var i = 1; i < path.length; i++) {
-    var nodeId = path[i];
-    var itype = itemAt(state, nodeId);
-    if (itype !== null && canTake(state, pid, itype)) {
-      if (itype === 'heal')        player.hp += 1;
-      else if (itype === 'weapon') player.weapon = true;
-      else if (itype === 'burst')  player.burst = Math.min(9, player.burst + 3);
-      else if (itype === 'speed')  {
-        player.speed.push(5);
-        state.freeMoves = (state.freeMoves || 0) + 1;
-      }
-      else if (itype === 'shield') player.shield = true;
-      state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
-      state.items[nodeId].type = nextItemType(state, nodeId);
-    }
-    // epic item lying here: always taken (replaces the held one); speed epic's free moves apply at once
-    var ep = epicAt(state, nodeId);
-    if (ep) {
-      giveEpic(state, pid, ep);
-      removeEpicEntry(state, ep);
-      state.freeMoves = (state.freeMoves || 0) + epicBonus(ep, 'speed');
-      pushFx(state, { type: 'epicPick', pid: pid, node: nodeId, cat: ep.cat, tier: ep.tier });
-    }
-  }
+  for (var i = 1; i < path.length; i++) pickupAt(state, pid, path[i]);
 
   player.node = toId;
   state.log.push('P' + pid + ' moved to ' + toId + ' (cost ' + cost + ')');
@@ -899,12 +942,13 @@ function botExpDmg(sh, D, def, tShield) {
 }
 
 // value multiplier of an epic over the profile's weight for the matching normal item
-var BOT_EPIC_TIER = { silver: 1.5, gold: 2.5 };
+var BOT_EPIC_TIER = { silver: 1.0, gold: 1.6 };
 
-// botEpicValue(w, ep, me) — value of taking epic ep ({cat, tier}); camo is valued like a shield.
+// botEpicValue(w, ep, me) — value of taking epic ep ({cat, tier}); camo is valued like a shield,
+// jump like a speed item.
 // Replacing a held epic costs half of the held one's value.
 function botEpicValue(w, ep, me) {
-  var c = Math.max(0.6, ep.cat === 'camo' ? w.items.shield : w.items[ep.cat] || 0);
+  var c = Math.max(0.6, ep.cat === 'camo' ? w.items.shield : ep.cat === 'jump' ? w.items.speed : w.items[ep.cat] || 0);
   var v = c * (BOT_EPIC_TIER[ep.tier] || 1);
   if (me && me.epic) v -= 0.5 * botEpicValue(w, me.epic, null);
   return Math.max(0, v);
@@ -1041,7 +1085,8 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
   return score + w.near * bestNear;
 }
 
-// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'end' }
+// botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'end' }
+// ('jump' only while holding an active jump epic; apply it with jump(state, pid, to)).
 // Pure: decides only, does not modify state. Profile = state.players[pid].profile || 'hunter'.
 function botAction(state, pid) {
   var player = state.players[pid];
@@ -1113,6 +1158,10 @@ function botAction(state, pid) {
   function walk(to) {
     var path = [];
     for (var x = to; x !== player.node; x = prev[x]) path.unshift(x);
+    return walkPath(path);
+  }
+  // simulate pickups on the nodes of `path` (a jump passes just its landing node)
+  function walkPath(path) {
     var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, epic: me0.epic };
     var val = 0, taken = {};
     for (var p = 0; p < path.length; p++) {
@@ -1169,6 +1218,15 @@ function botAction(state, pid) {
     var actLeft = state.actions - Math.max(0, cx - free);
     var sx = botShots(ctx, xi, Math.floor(actLeft / 2), wx.me);
     consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid });
+  }
+  // (c) jump epic: jump to J (1 action), then shoot from J with what is left (free moves not planned)
+  var jts = jumpTargets(state, pid);
+  for (var jt = 0; jt < jts.length; jt++) {
+    var ji = geo.idx[jts[jt]];
+    if (ji === undefined) continue;
+    var wj = walkPath([jts[jt]]);
+    var sj = botShots(ctx, ji, Math.floor((state.actions - 1) / 2), wj.me);
+    consider(sj.val + wj.items + botEndValue(ctx, ji, wj.me, sj.target, sj.kill, wj.taken) - 0.03, { type: 'jump', to: jts[jt] });
   }
 
   var act = best.act;

@@ -880,6 +880,7 @@ function playBotTurn(G2, s, rng) {
     taken.push(a);
     if (a.type === 'end') return taken;
     if (a.type === 'move') assert.ok(G2.move(s, pid, a.to), 'move accepted');
+    else if (a.type === 'jump') assert.ok(G2.jump(s, pid, a.to), 'jump accepted');
     else assert.ok(G2.shoot(s, pid, a.target, rng), 'shoot accepted');
     if (s.over !== null) return taken;
   }
@@ -1601,8 +1602,8 @@ test('epic: tier and category distribution', () => {
     assert.ok(s.epics[0].landSeat >= 0 && s.epics[0].landSeat <= 3);
   }
   assert.ok(Math.abs(tiers.gold / 3000 - 0.3) < 0.04, 'gold ~30 %: ' + tiers.gold);
-  assert.strictEqual(Object.keys(cats).length, 6);
-  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 6) < 0.04, c + ' ~1/6');
+  assert.strictEqual(Object.keys(cats).length, 7);
+  for (const c in cats) assert.ok(Math.abs(cats[c] / 3000 - 1 / 7) < 0.04, c + ' ~1/7');
 });
 
 test('epic: landing on an occupied node grants it to the occupant', () => {
@@ -1984,4 +1985,94 @@ test('bot fuzz with epics on the board and held', () => {
     }
   }
   assert.ok(epicFx > 0, 'epics happened');
+});
+
+// --- jump epic: straight-line radius 200 (silver) / 320 (gold), 1 action, once per own turn ---
+
+test('jump: targets within the straight-line radius, bonds ignored', () => {
+  const G2 = load();
+  const s = duel(G2, 'L1.C1', 'R3.P');
+  assert.deepStrictEqual(Array.from(G2.jumpTargets(s, 0)), [], 'no epic: no jump');
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'silver' });
+  const t = Array.from(G2.jumpTargets(s, 0));
+  assert.ok(t.includes('L0.C1'), 'exactly 200 away: in');
+  assert.ok(t.includes('L2.B'), '197 away (3 bonds) : in');
+  assert.ok(!t.includes('L0.C3'), '214.7 away: out');
+  assert.ok(!t.includes('L1.C1'), 'not the own node');
+  const from = s.map.nodes['L1.C1'];
+  for (const id of t) {
+    const n = s.map.nodes[id];
+    assert.ok(Math.hypot(n.x - from.x, n.y - from.y) <= 200, id);
+  }
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+  const g = Array.from(G2.jumpTargets(s, 0));
+  assert.ok(g.includes('L3.O4'), 'exactly 320: in');
+  assert.ok(g.includes('R1.B') && g.includes('L0.C3'));
+  assert.ok(!g.includes('L0.P'), '322.2: out');
+});
+
+test('jump: occupied nodes, turn, actions and the once-per-turn limit', () => {
+  const G2 = load();
+  const s = duel(G2, 'L1.C1', 'L0.C1');   // P1 on a node 200 away
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'silver' });
+  assert.ok(!Array.from(G2.jumpTargets(s, 0)).includes('L0.C1'), 'occupied: out');
+  assert.strictEqual(G2.jump(s, 0, 'L0.C1'), false);
+  assert.strictEqual(G2.jump(s, 0, 'L0.C3'), false, 'out of radius');
+  assert.strictEqual(G2.jump(s, 1, 'L2.C1'), false, 'not your turn');
+  s.actions = 0; s.freeMoves = 2;
+  assert.strictEqual(G2.jump(s, 0, 'L2.C1'), false, 'free moves do not pay for a jump');
+  s.actions = 3;
+  assert.strictEqual(G2.jump(s, 0, 'L2.C1'), true);
+  assert.deepStrictEqual([s.players[0].node, s.actions, s.freeMoves, s.jumped], ['L2.C1', 2, 2, true]);
+  assert.deepStrictEqual(Array.from(G2.jumpTargets(s, 0)), [], 'once per turn');
+  assert.strictEqual(G2.jump(s, 0, 'L1.C1'), false);
+  // next own turn: jump again
+  G2.endTurn(s); s.turn = 0; G2.rollActions(s, ROLL3);
+  assert.strictEqual(s.jumped, false);
+  assert.strictEqual(G2.jump(s, 0, 'L1.C1'), true);
+});
+
+test('jump: expires with the epic', () => {
+  const G2 = load();
+  const s = duel(G2, 'L1.C1', 'R3.P');
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });   // until 23
+  s.round = 22;
+  assert.ok(G2.jumpTargets(s, 0).length > 0);
+  s.round = 23;
+  assert.strictEqual(G2.jumpTargets(s, 0).length, 0);
+  assert.strictEqual(G2.jump(s, 0, 'L2.C1'), false);
+});
+
+test('jump: picks up only the landing node\'s item and epic', () => {
+  const G2 = load();
+  const s = duel(G2, 'L1.C1', 'R3.P');
+  s.players[0].hp = 3;
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+  // a heal on L1.OP2 (285 away) and burst on L1.OP1; landing on L1.OP2 must not take L1.OP1's item
+  s.items['L1.OP1'] = { type: 'burst', readyAt: 1 };
+  s.items['L1.OP2'] = { type: 'heal', readyAt: 1 };
+  assert.strictEqual(G2.jump(s, 0, 'L1.OP2'), true);
+  assert.strictEqual(s.players[0].hp, 4, 'heal taken');
+  assert.strictEqual(s.players[0].burst, 0, 'nothing else taken');
+  assert.strictEqual(s.items['L1.OP2'].readyAt, 15 + G2.RESPAWN_ROUNDS);
+  // epic on the landing node: taken (replaces the jump epic); one on the straight line in between: not
+  const s2 = duel(G2, 'L1.C1', 'R3.P');
+  G2.giveEpic(s2, 0, { cat: 'jump', tier: 'gold' });
+  s2.epics = [epicEntry('L1.O3', 'weapon', 'silver'), epicEntry('L2.B', 'camo', 'gold')];
+  assert.strictEqual(G2.jump(s2, 0, 'L2.B'), true);
+  assert.deepStrictEqual([s2.players[0].epic.cat, s2.players[0].epic.tier], ['camo', 'gold']);
+  assert.deepStrictEqual(Array.from(s2.epics).map(e => e.node), ['L1.O3']);
+});
+
+test('bot jumps when it helps', () => {
+  const G2 = load();
+  // gold jump with 1 action: the epic is out of walking reach but within the jump radius
+  const s = duel(G2, 'L1.C1', 'R3.P');
+  s.players[0].profile = 'sniper';
+  s.actions = 1;
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+  s.epics = [epicEntry('L3.O4', 'weapon', 'gold')];   // 320 away in a straight line, far by bonds
+  assert.ok(G2.distances(s.map, 'L1.C1')['L3.O4'] > 1);
+  const a = G2.botAction(s, 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), { type: 'jump', to: 'L3.O4' });
 });
