@@ -355,6 +355,7 @@ function seedDraw(state, key) {
 var EPIC_EVERY = 15;
 var EPIC_WARN = 6;
 var EPIC_ROUNDS = 8;
+var EPIC_BOARD_ROUNDS = 10;   // an unpicked epic vanishes from the board in round landRound + 10
 var EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump'];
 var EPIC_JUMP_R = { silver: 200, gold: 320 };   // jump radius in map x/y units (rows are 200 apart)
 var EPIC_GOLD_P = 0.3;
@@ -381,11 +382,26 @@ function epicOf(state, pid) {
   return e && state.round < e.until ? e : null;
 }
 
-// epicAt(state, nodeId) -> the epic lying on nodeId (landed, not picked up) or null.
+// epicAt(state, nodeId) -> the epic lying on nodeId (landed, not picked up, not vanished) or null.
 function epicAt(state, nodeId) {
   var list = state.epics || [];
-  for (var i = 0; i < list.length; i++) if (list[i].landed && list[i].node === nodeId) return list[i];
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i];
+    if (e.landed && e.node === nodeId && state.round < e.landRound + EPIC_BOARD_ROUNDS) return e;
+  }
   return null;
+}
+
+// vanishEpics(state) — unpicked epics leave the board in round landRound + EPIC_BOARD_ROUNDS (fx 'epicVanish').
+function vanishEpics(state) {
+  var list = state.epics || [];
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i];
+    if (e.landed && state.round >= e.landRound + EPIC_BOARD_ROUNDS) {
+      list.splice(i--, 1);
+      pushFx(state, { type: 'epicVanish', node: e.node, cat: e.cat, tier: e.tier });
+    }
+  }
 }
 
 // epicBonus(ep, cat) -> 1 (silver) / 2 (gold) if ep is of category cat, else 0.
@@ -654,7 +670,13 @@ function shoot(state, sid, tid, rng) {
       var G = baseAt(state, sid) === 'G' ? 1 : 0;
       damage = (1 + G) * (burstActive || epicBurst ? 2 : 1);
       target.hp -= damage;
-      if (target.hp <= 0) { target.alive = false; target.epic = null; }
+      if (target.hp <= 0) {
+        target.alive = false;
+        if (target.epic) {
+          pushFx(state, { type: 'epicExpire', pid: tid, cat: target.epic.cat, tier: target.epic.tier, died: true });
+          target.epic = null;
+        }
+      }
     }
   }
   if (burstActive) shooter.burst--;
@@ -711,6 +733,7 @@ function endTurn(state) {
       state.shots = 0;
       state.jumped = false;
       expireEpics(state);
+      vanishEpics(state);
       if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
       landEpics(state);
       return;
@@ -785,10 +808,11 @@ function jump(state, pid, toId) {
 //   - game is over
 //   - not pid's turn
 //   - toId not in reachable
-// Otherwise follows shortestPath, picks up items on every node after start,
+// Otherwise follows shortestPath, picks up items and epics on every node after start (pickupAt),
 // subtracts cost from actions, logs, returns true.
 // Pickup rules: heal taken only if hp < MAX_HP (hp+1); weapon only if !weapon.
-// Items that don't apply stay in place.
+// Items that don't apply stay in place. An epic lying on a visited node is always taken
+// (replaces the held one, fx 'epicPick').
 function move(state, pid, toId) {
   if (state.over !== null) return false;
   if (state.turn !== pid) return false;
@@ -1134,7 +1158,8 @@ function botAction(state, pid) {
   var boardEpics = state.epics || [];
   for (var be = 0; be < boardEpics.length; be++) {
     var bep = boardEpics[be];
-    if (bep.landed && geo.idx[bep.node] !== undefined) itemNodes.push({ i: geo.idx[bep.node], type: { cat: bep.cat, tier: bep.tier } });
+    // skip epics gone before our next turn (vanish in round landRound + EPIC_BOARD_ROUNDS)
+    if (bep.landed && state.round + 1 < bep.landRound + EPIC_BOARD_ROUNDS && geo.idx[bep.node] !== undefined) itemNodes.push({ i: geo.idx[bep.node], type: { cat: bep.cat, tier: bep.tier } });
   }
   var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
               firstShot: !(state.shots > 0) };

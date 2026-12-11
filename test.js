@@ -1622,7 +1622,7 @@ test('epic: landing on an occupied node grants it to the occupant', () => {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(fx)), [{ type: 'epicLand', node: 'L0.C1', cat: 'weapon', tier: 'gold', pid: 1 }]);
 });
 
-test('epic: lies on the board until someone moves through, never expires there', () => {
+test('epic: lies on the board until someone moves through', () => {
   const G2 = load();
   const s = G2.newGame('ACTG', G2.makeRng(1));
   s.players[0].node = 'L0.P';
@@ -1632,12 +1632,12 @@ test('epic: lies on the board until someone moves through, never expires there',
   G2.endTurn(s);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))), [{ type: 'epicLand', node: 'L0.O5', cat: 'camo', tier: 'silver', pid: null }]);
   assert.strictEqual(G2.epicAt(s, 'L0.O5').cat, 'camo');
-  s.round = 60;   // much later: still there
+  s.round = 24;   // last round before it vanishes: still there, and can be taken
   assert.ok(G2.epicAt(s, 'L0.O5'));
   s.turn = 0; s.actions = 2; s.freeMoves = 0;
   assert.strictEqual(G2.move(s, 0, 'L0.C5'), true);   // L0.P -> L0.O5 -> L0.C5
   assert.strictEqual(s.players[0].epic.cat, 'camo');
-  assert.strictEqual(s.players[0].epic.until, 68);
+  assert.strictEqual(s.players[0].epic.until, 32);
   assert.strictEqual(s.epics.length, 0);
   assert.strictEqual(G2.epicAt(s, 'L0.O5'), null);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))), [{ type: 'epicPick', pid: 0, node: 'L0.O5', cat: 'camo', tier: 'silver' }]);
@@ -1856,9 +1856,62 @@ test('epic: dead holder loses it', () => {
   const s = duel(G2, 'L0.C1', 'L0.C2');
   s.players[1].hp = 1;
   G2.giveEpic(s, 1, { cat: 'weapon', tier: 'gold' });
+  G2.drainFx(s);
   G2.shoot(s, 0, 1, ROLL6);
   assert.strictEqual(s.players[1].alive, false);
   assert.strictEqual(s.players[1].epic, null);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(G2.drainFx(s))),
+    [{ type: 'epicExpire', pid: 1, cat: 'weapon', tier: 'gold', died: true }]);
+  // no epic held: no fx on death
+  const s2 = duel(G2, 'L0.C1', 'L0.C2');
+  s2.players[1].hp = 1;
+  G2.shoot(s2, 0, 1, ROLL6);
+  assert.strictEqual(G2.drainFx(s2).length, 0);
+});
+
+test('epic: an unpicked one vanishes in round landRound + 10, not before', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1));
+  s.players.forEach(p => { p.node = 'R3.P'; });
+  s.players[0].node = 'L0.P';
+  s.round = 15; s.turn = 0;
+  s.epics = [epicEntry('L0.O5', 'burst', 'gold', { landRound: 15, landSeat: 2, landed: true })];
+  const log = advanceTo(G2, s, 25, 1);
+  const at = log.filter(x => x.fx.some(f => f.type === 'epicVanish'));
+  assert.strictEqual(at.length, 1, 'vanishes once');
+  assert.deepStrictEqual([at[0].round, at[0].turn], [25, 0], 'at the start of round 25');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(at[0].fx.find(f => f.type === 'epicVanish'))),
+    { type: 'epicVanish', node: 'L0.O5', cat: 'burst', tier: 'gold' });
+  assert.ok(Array.from(s.epics).every(e => e.node !== 'L0.O5'), 'removed (round 24 scheduled a new pending one)');
+  assert.strictEqual(G2.epicAt(s, 'L0.O5'), null);
+  // round 24 it was still there (and epicAt ignores it from round 25 even before the sweep)
+  const s2 = G2.newGame('ACTG', G2.makeRng(1));
+  s2.epics = [epicEntry('L0.O5', 'burst', 'gold', { landRound: 15 })];
+  s2.round = 24; assert.ok(G2.epicAt(s2, 'L0.O5'));
+  s2.round = 25; assert.strictEqual(G2.epicAt(s2, 'L0.O5'), null);
+  s2.turn = 0; s2.actions = 2; s2.players[0].node = 'L0.P';
+  assert.strictEqual(G2.move(s2, 0, 'L0.C5'), true);
+  assert.strictEqual(s2.players[0].epic, null, 'a vanished epic cannot be picked up');
+  // a pending one does not vanish early, and a picked-up one emits no vanish
+  const s3 = G2.newGame('ACTG', G2.makeRng(1));
+  s3.players.forEach(p => { p.node = 'R3.P'; });
+  s3.round = 9; s3.turn = 3;
+  s3.epics = [epicEntry('L0.O5', 'camo', 'silver', { landRound: 15, landSeat: 0, landed: false })];
+  const log3 = advanceTo(G2, s3, 24, 3);
+  assert.ok(log3.every(x => x.fx.every(f => f.type !== 'epicVanish')));
+  assert.ok(G2.epicAt(s3, 'L0.O5'), 'still there in round 24');
+});
+
+test('bot ignores an epic that vanishes before its next turn', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const near = corridorState({}, prof);
+    near.round = 24;
+    near.epics = [epicEntry('n5', 'weapon', 'gold', { landRound: 15 })];   // out of reach this turn, gone in 25
+    const none = corridorState({}, prof);
+    none.round = 24;
+    assert.deepStrictEqual(G2.botAction(near, 1), G2.botAction(none, 1), prof);
+  }
 });
 
 test('epic: deterministic per seed, state survives a JSON round trip', () => {
