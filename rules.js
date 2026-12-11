@@ -358,8 +358,8 @@ function seedDraw(state, key) {
 // state.epics: [{ node, cat, tier, landRound, landSeat, landed }] — pending (warned) and on-board ones.
 // player.epic: { cat, tier, until, ticks, left } | null — active while state.round < until.
 // state.fx: JSON-plain event records for the UIs (drain with drainFx).
-var EPIC_EVERY = 15;
-var EPIC_WARN = 6;
+var EPIC_EVERY = 8;
+var EPIC_WARN = 4;
 var EPIC_ROUNDS = 8;
 var EPIC_BOARD_ROUNDS = 10;   // an unpicked epic vanishes from the board in round landRound + 10
 // 'sword' is gold only (kept last: a silver roll draws among the first 8)

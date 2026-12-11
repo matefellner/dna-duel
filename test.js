@@ -1549,24 +1549,24 @@ test('epic: newGame fields', () => {
   assert.ok(s.players.every(p => p.epic === null), 'no epic held');
 });
 
-test('epic: warn in round 9, land in round 15, next warn in round 24', () => {
+test('epic: warn in round 4, land in round 8, next warn in round 12', () => {
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const G2 = load();
     const s = G2.newGame('ACTG', G2.makeRng(seed));
-    const log = advanceTo(G2, s, 31, 0);
+    const log = advanceTo(G2, s, 17, 0);
     const warns = [], lands = [];
     for (const step of log) for (const f of step.fx) {
       if (f.type === 'epicWarn') warns.push({ step, f });
       if (f.type === 'epicLand') lands.push({ step, f });
     }
-    assert.strictEqual(warns.length, 2, 'two warnings by round 31');
-    assert.deepStrictEqual([warns[0].step.round, warns[0].step.turn, warns[0].f.landRound], [9, 0, 15]);
-    assert.deepStrictEqual([warns[1].step.round, warns[1].step.turn, warns[1].f.landRound], [24, 0, 30]);
-    assert.strictEqual(lands.length, 2, 'two landings by round 31');
+    assert.strictEqual(warns.length, 2, 'two warnings by round 17');
+    assert.deepStrictEqual([warns[0].step.round, warns[0].step.turn, warns[0].f.landRound], [4, 0, 8]);
+    assert.deepStrictEqual([warns[1].step.round, warns[1].step.turn, warns[1].f.landRound], [12, 0, 16]);
+    assert.strictEqual(lands.length, 2, 'two landings by round 17');
     // first turn of the landing round whose seat >= landSeat (all seats alive here)
     const seat0 = Array.from(log).find(x => x.fx.some(f => f.type === 'epicLand'));
-    assert.strictEqual(seat0.round, 15);
-    assert.strictEqual(lands[1].step.round, 30);
+    assert.strictEqual(seat0.round, 8);
+    assert.strictEqual(lands[1].step.round, 16);
     for (const w of warns) {
       assert.ok(['silver', 'gold'].includes(w.f.tier));
       assert.ok(Array.from(G2.EPIC_CATS).includes(w.f.cat));
