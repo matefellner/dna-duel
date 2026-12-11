@@ -8,7 +8,7 @@
 // openTutorial(returnFocusEl, onClose) -> close()   — one dialog at a time; Esc / × / backdrop close it.
 
 import { el, drawRoom, drawP, drawAtom, drawFigToken, drawItem, drawCountdown, drawBadge, ROOM_W,
-  drawEpic, drawEpicWarn, drawEpicItem, drawEpicBadge, drawMine, EPIC_CATS, figColor } from './board.js';
+  drawEpic, drawEpicWarn, drawEpicItem, drawEpicBadge, drawMine, EPIC_CATS, figColor, drawZombieToken } from './board.js';
 
 function tSvg(w, h) { return el('svg', { viewBox: '0 0 ' + w + ' ' + h, 'class': 'tut-svg', 'aria-hidden': 'true', focusable: 'false' }); }
 function tText(g, x, y, txt, cls) { return el('text', { x, y, 'class': 'tut-lbl ' + (cls || '') }, g, txt); }
@@ -255,6 +255,39 @@ return [
       tText(s, 465, 108, lbls[2], 'mid muted');
       tText(s, 565, 108, lbls[3], 'mid muted');
       tText(s, 460, 150, lbls[4], 'mid big');
+      return s;
+    }
+  },
+  {
+    title: tr('tut9_title'),
+    text: tr('tut9_text').split('|'),
+    pic() {
+      const lbls = tr('tut9_lbl').split('|');
+      const s = tSvg(600, 175);
+      // co-op: a zombie rolls 4, walks 2 bonds to the player, the 2 steps left are hits; it stays on the player
+      const xs = [60, 160, 260], y = 82;
+      tBond(s, [xs[0], y], [xs[1], y]); tBond(s, [xs[1], y], [xs[2], y]);
+      drawAtom(s, xs[0], y, ''); drawAtom(s, xs[1], y, '');
+      el('polyline', { points: xs.map(x => x + ',' + y).join(' '), 'class': 'hover-path' }, s);
+      [1, 2].forEach(j => {
+        const mx = (xs[j - 1] + xs[j]) / 2;
+        el('circle', { cx: mx, cy: y - 22, r: 11, 'class': 'tut-num' }, s);
+        tText(s, mx, y - 21.5, String(j), 'mid');
+      });
+      tFig(s, 0, xs[2], y, null, figLabel);
+      const z = el('g', { 'class': 'zombie', transform: 'translate(' + xs[0] + ' ' + y + ')' }, s);
+      drawZombieToken(z, 6, 6);
+      const zh = el('g', { 'class': 'zombie', transform: 'translate(' + (xs[2] + 36) + ' ' + (y - 22) + ') scale(0.62)' }, s);
+      drawZombieToken(zh);
+      tText(s, xs[0], y + 46, lbls[0], 'mid muted');
+      tText(s, (xs[0] + xs[1]) / 2, y - 44, lbls[1], 'mid muted');
+      tText(s, (xs[1] + xs[2]) / 2, y + 30, lbls[2], 'mid muted');
+      tText(s, xs[2] + 105, y, lbls[3], 'mid big hit');
+      const d = el('g', { transform: 'translate(500 ' + y + ')' }, s);
+      el('circle', { r: 16, 'class': 'drop-halo' }, d);
+      drawItem(d, 'heal', 0, 0);
+      tText(s, 500, y + 40, lbls[4], 'mid muted');
+      tText(s, 300, 160, lbls[5], 'mid');
       return s;
     }
   }

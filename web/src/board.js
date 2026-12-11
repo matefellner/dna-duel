@@ -16,6 +16,9 @@
 // rings on nodes and figures): a click strikes (a strike move via onNode, in place via onStrike), Shift+click
 // on an enemy still shoots. Outside strike mode an enemy click shoots and its node is no walk target.
 // t(key, params?) is the i18n translation function; falls back to English text if omitted.
+// Co-op: zombies (state.zombies) are drawn as their own tokens with an HP bar; a click on one shoots it
+// (onFig('z7')) or, in strike mode, strikes it (onNode / onStrike('z7')); allies are never targets.
+// Zombie drops (state.drops) lie on the board with a vanish countdown.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
 
@@ -28,6 +31,9 @@ const RING_ORDER = ['C4', 'O4', 'C1', 'C2', 'C3'];
 export const STEP_MS = 150;   // figure animation per bond
 export const SHOT_MS = 750;   // shot animation hold
 export const JUMP_MS = 420;   // jump epic hop
+export const Z_STEP_MS = 90;  // zombie walk per bond (a zombie beat is 500 ms on the server)
+export const Z_HIT_MS = 170;  // one zombie attack
+export const ZOMBIE_R = 15;   // zombie body radius (players are 24)
 const FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
 const FIG_R = 24;             // figure body radius (atoms are 13, P is 17)
 // ITEMS: type → colour only; display text fetched via t('item_TYPE_title') etc.
@@ -172,6 +178,21 @@ export function drawFigToken(g, pid, label) {
   el('circle', { r: FIG_R, 'class': 'body', fill: figColor(pid) }, token);   // dark outer outline (CSS)
   el('circle', { r: FIG_R - 3.5, 'class': 'inner' }, token);                   // light inner ring
   el('text', { y: 0.5 }, token, label);
+  return token;
+}
+// Zombie token centred on 0,0: a sickly green head with red eyes and a jagged mouth, HP bar below.
+export function drawZombieToken(g, hp, maxHp) {
+  const token = el('g', { filter: 'url(#fig-shadow)' }, g);
+  el('circle', { r: ZOMBIE_R, 'class': 'z-body' }, token);
+  el('path', { d: 'M-9 -7 L-2 -4 M9 -7 L2 -4', 'class': 'z-brow' }, token);
+  el('circle', { cx: -5, cy: -1, r: 2.7, 'class': 'z-eye' }, token);
+  el('circle', { cx: 5, cy: -1, r: 2.7, 'class': 'z-eye' }, token);
+  el('path', { d: 'M-7 7 L-4.5 4.5 L-2 7 L0.5 4.5 L3 7 L5.5 4.5 L7 6.5', 'class': 'z-mouth' }, token);
+  if (hp !== undefined) {
+    const max = maxHp || 6, w = 4.2, gap = 0.9, tot = max * w + (max - 1) * gap, x0 = -tot / 2, y = ZOMBIE_R + 3.5;
+    el('rect', { x: x0 - 1.3, y: y - 1.3, width: tot + 2.6, height: 5.6, rx: 2, 'class': 'z-hp-bg' }, g);
+    for (let i = 0; i < max; i++) el('rect', { x: x0 + i * (w + gap), y, width: w, height: 3, 'class': 'z-hp' + (i < hp ? ' on' : '') }, g);
+  }
   return token;
 }
 export function drawItem(g, type, x, y) {
@@ -332,6 +353,7 @@ export function createBoard(svg, opts) {
   let figEls = [];
   let itemEls = {};
   let epicEls = {};
+  let zEls = {};           // zombie id -> token group
   const waits = new Set(); // pending sleeps / tweens: resolved at destroy so awaiting code unblocks
 
   // svg skeleton (index.html has these in the markup)
@@ -340,7 +362,7 @@ export function createBoard(svg, opts) {
   const defs = el('defs', {}, svg);
   defs.innerHTML = SVG_DEFS;   // static markup, no player data
   const L = {};
-  ['sugar', 'bonds', 'nodes', 'items', 'mines', 'path', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
+  ['sugar', 'bonds', 'nodes', 'items', 'drops', 'mines', 'path', 'zombies', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
 
   const tip = document.createElement('div');
   tip.className = 'tip';
@@ -372,6 +394,70 @@ export function createBoard(svg, opts) {
   }
   function placeFigs() {
     S.players.forEach(p => { if (p.alive) setFig(p.id, figPlace(p.id)); });
+    placeZombies();
+  }
+  // ---- zombies (co-op): several may share a node, also with a player (then they stand around the figure)
+  const Z_AROUND = [-90, 180, 0, -150, -30, 150, 30, 90];   // degrees around a figure, clear of its corner badges
+  const Z_AROUND_BASE = [180, 0, 150, 30, -160, -20, 120, 60];
+  function isZ(tid) { return typeof tid === 'string' && tid[0] === 'z'; }
+  function zById(tid) { const id = +String(tid).replace(/^z/, ''); return (S.zombies || []).find(z => z.id === id) || null; }
+  function zPlace(z) {
+    const pos = figPos(z.node);
+    const here = S.zombies.filter(q => q.node === z.node);
+    const i = here.indexOf(z), n = here.length;
+    const fig = S.players.some(p => p.alive && p.node === z.node);
+    if (!fig && n === 1) return { x: pos.x, y: pos.y, k: 1 };
+    if (!fig && n === 2) return { x: pos.x + (i ? 13 : -13), y: pos.y, k: 0.8 };
+    if (fig) {
+      const around = nodes[z.node].kind === 'base' ? Z_AROUND_BASE : Z_AROUND;   // a base room: beside the figure, below its texts
+      const a = (n <= around.length ? around[i] : -90 + i * 360 / n) * Math.PI / 180, R = 36;
+      return { x: pos.x + R * Math.cos(a), y: pos.y + R * Math.sin(a), k: 0.62 };
+    }
+    const a = -Math.PI / 2 + i * 2 * Math.PI / n, R = 9 + 2.5 * n;
+    return { x: pos.x + R * Math.cos(a), y: pos.y + R * Math.sin(a), k: Math.max(0.42, 0.8 - 0.04 * n) };
+  }
+  function setEl(g, pos) {
+    g.setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')' + (pos.k && pos.k !== 1 ? ' scale(' + pos.k + ')' : ''));
+  }
+  function placeZombies() {
+    (S.zombies || []).forEach(z => { if (zEls[z.id]) setEl(zEls[z.id], zPlace(z)); });
+  }
+  function renderZombies() {
+    clear(L.zombies);
+    zEls = {};
+    (S.zombies || []).forEach(z => {
+      const g = el('g', { 'class': 'zombie', 'data-zid': z.id }, L.zombies);
+      el('circle', { r: ZOMBIE_R + 6, 'class': 'ring' }, g);
+      drawZombieToken(g, Math.max(0, z.hp), G.ZOMBIE_HP || 6);
+      g.addEventListener('mouseenter', e => { if (!touchPtr) onZombieHover(z.id, e); });
+      g.addEventListener('mousemove', e => { if (!touchPtr) moveTip(e); });
+      g.addEventListener('mouseleave', () => { if (!touchPtr) clearHover(); });
+      g.addEventListener('click', e => onZombieClick(z.id, e));
+      zEls[z.id] = g;
+      setEl(g, zPlace(z));
+    });
+  }
+  // shot / strike target position and element: a player pid or a zombie id 'z7'
+  function targetPlace(tid) { if (isZ(tid)) { const z = zById(tid); return z ? zPlace(z) : null; } return S.players[tid] ? figPlace(tid) : null; }
+  function targetEl(tid) { if (isZ(tid)) { const z = zById(tid); return z ? zEls[z.id] : null; } return figEls[tid] || null; }
+  // Zombie drops: small item icons in a node corner with the rounds until they vanish.
+  function dropLeft(d) { return d.round === undefined ? null : d.round + (G.DROP_GONE_ROUNDS || 10) - S.round; }
+  function renderDrops() {
+    clear(L.drops);
+    const by = {};
+    (S.drops || []).forEach(d => { (by[d.node] = by[d.node] || []).push(d); });
+    Object.keys(by).forEach(id => {
+      const n = nodes[id];
+      if (!n) return;
+      by[id].forEach((d, i) => {
+        const x = n.kind === 'base' ? n.x + 30 - i * 15 : n.x - 19 - i * 15, y = n.kind === 'base' ? n.y - 38 : n.y + 20;
+        const g = el('g', { 'class': 'drop', 'pointer-events': 'none', transform: 'translate(' + x + ' ' + y + ') scale(0.75)' }, L.drops);
+        el('circle', { r: 16, 'class': 'drop-halo' }, g);
+        drawItem(g, d.type, 0, 0);
+        const left = dropLeft(d);
+        if (left !== null) drawBubble(g, 14, -14, String(Math.max(0, left)), 'vanish');
+      });
+    });
   }
   function strikeMode() { return !jumpMode() && !!(opts.strikeMode && opts.strikeMode()); }
   // strike moves offered now (strike mode only) / possible at all (for the "turn on strike mode" hint)
@@ -571,17 +657,27 @@ export function createBoard(svg, opts) {
       figEls[p.id].classList.toggle('target', other && !strikeMode() && G.canShoot(S, me, p.id));
       figEls[p.id].classList.toggle('strike', other && (k[p.node] !== undefined || canStrikeHere(p.id)));
     });
+    (S.zombies || []).forEach(z => {
+      const g = zEls[z.id], tid = 'z' + z.id;
+      if (!g) return;
+      g.classList.toggle('target', act && !strikeMode() && G.canShoot(S, me, tid));
+      g.classList.toggle('strike', act && (k[z.node] !== undefined || canStrikeHere(tid)));
+    });
     if (!act) clear(L.path);
   }
 
   function render(state, mySeat) {
     if (destroyed) return;
     const players = state.players.map(p => Object.assign({}, p, { speed: (p.speed || []).slice() }));
-    S = Object.assign({}, state, { map, players });
+    const zombies = (state.zombies || []).map(z => Object.assign({}, z));
+    const drops = (state.drops || []).map(d => Object.assign({}, d));
+    S = Object.assign({}, state, { map, players, zombies, drops });
     if (mySeat !== me || figEls.length !== players.length) { me = mySeat; buildFigs(); }
     clear(L.fx);
     renderFigs();
+    renderZombies();
     renderItems();
+    renderDrops();
     renderMines();
     renderInteractive();
   }
@@ -672,6 +768,14 @@ export function createBoard(svg, opts) {
         lines.push([tr('tip_epic_vanish', { n: Math.max(0, e.landRound + (G.EPIC_BOARD_ROUNDS || 10) - S.round) })]);
       }
     });
+    const zs = (S.zombies || []).filter(z => z.node === id);
+    if (zs.length) lines.push([['warn', tr('tip_node_zombies', { n: zs.length })]]);
+    (S.drops || []).forEach(d => {
+      if (d.node !== id) return;
+      const left = dropLeft(d);
+      lines.push([['b', tr('tip_drop', { name: tr('item_' + d.type + '_name') }) + ':'], ' ' + tr('item_' + d.type + '_desc') +
+        (left !== null ? ' ' + tr('tip_drop_vanish', { n: Math.max(0, left) }) : '')]);
+    });
     visibleMines().forEach(m => {
       if (m.node !== id) return;
       const n = m.until - S.round;
@@ -746,7 +850,8 @@ export function createBoard(svg, opts) {
     if (bl.length) lines.push([tr('tip_fig_bonus', { bonuses: bl.map(x => x.chip).join(' · ') })]);
     const b = G.baseAt(S, pid);
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
-    if (pid !== me && canAct()) {
+    if (S.mode === 'coop' && pid !== me) lines.push([tr('tip_ally')]);
+    if (pid !== me && canAct() && S.mode !== 'coop') {
       const sk = strikeSet()[p.node];
       if (sk !== undefined) {
         lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
@@ -788,6 +893,58 @@ export function createBoard(svg, opts) {
     opts.onFig(pid);
   }
 
+  // Zombie tooltip: HP; on the own turn the strike / shot / walk the click would do.
+  function onZombieHover(zid, e) {
+    if (!S || destroyed) return;
+    const z = zById(zid);
+    if (!z) return;
+    const tid = 'z' + z.id;
+    clear(L.path);
+    const lines = [[['b', tr('zombie_name', { n: z.id })], ' — ' + tr('z_hp', { n: Math.max(0, z.hp), max: G.ZOMBIE_HP || 6 })]];
+    const zs = S.zombies.filter(q => q.node === z.node);
+    if (zs.length > 1) lines.push([tr('tip_node_zombies', { n: zs.length })]);
+    if (canAct()) {
+      const sk = strikeSet()[z.node];
+      if (sk !== undefined) {
+        lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
+        if (zs.length > 1 && zs[0] !== z) lines.push([tr('tip_strike_oldest')]);
+        const spath = G.movePath(S, me, z.node);
+        strikeWarn(spath, lines);
+        el('polyline', { points: spath.map(nid => { const q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
+      } else if (canStrikeHere(tid)) lines.push([['b', tr('tip_strike_here', { dmg: G.SWORD_DMG || 2, left: S.actions - 1 })]]);
+      const striking = sk !== undefined || canStrikeHere(tid);
+      if (striking && G.canShoot(S, me, tid)) lines.push([tr('tip_strike_shift')]);
+      else if (!strikeMode() && (strikeAll()[z.node] !== undefined || canStrikeAny(tid))) lines.push([tr('tip_strike_hint')]);
+      const d = G.distances(map, S.players[me].node)[z.node];
+      lines.push([tr('tip_dist', { d, range: G.range(S, me) })]);
+      lines.push([tr('tip_hit_chance').split('{pct}')[0], ['b', Math.round(G.hitChance(S, me, tid) * 100) + '%'], tr('tip_hit_chance').split('{pct}')[1] || '']);
+      if (G.canShoot(S, me, tid)) {
+        if (!strikeMode()) lines.push([tr('tip_shoot')]);
+        const a = figPlace(me), b = zPlace(z);
+        el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'aim' }, L.path);
+      } else {
+        const r = walkable()[z.node];
+        if (r !== undefined && !strikeMode()) lines.push([tr('tip_z_walk', { cost: r })]);
+        else lines.push([['warn', S.actions < 2 ? tr('tip_no_actions') : tr('tip_out_of_range')]]);
+      }
+    }
+    showTip(lines, e);
+  }
+  // Click on a zombie: shoot it; strike mode: strike it; not shootable: walk onto its node if reachable.
+  function onZombieClick(zid, e) {
+    if (!canAct()) return;
+    const z = zById(zid);
+    if (!z) return;
+    const tid = 'z' + z.id;
+    if (strikeMode() && !(e && e.shiftKey)) {
+      if (strikeSet()[z.node] !== undefined) { clearHover(); opts.onNode(z.node); }
+      else if (canStrikeHere(tid) && opts.onStrike) { clearHover(); opts.onStrike(tid); }
+      return;
+    }
+    if (G.canShoot(S, me, tid)) { clearHover(); opts.onFig(tid); return; }
+    onNodeClick(z.node);
+  }
+
   // ---------------------------------------------------------------- touch
   // Touch / pen only (mouse input is untouched): a tap acts on the nearest actionable node or figure
   // within TAP_PX CSS px (closest centre, minus the target's own radius, wins), so phone-scale atoms are
@@ -818,6 +975,13 @@ export function createBoard(svg, opts) {
       if (actionable && (p.id === me || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
       const q = figPlace(p.id);
       out.push({ x: q.x, y: q.y, r: FIG_R * q.k, act: e => onFigClick(p.id, e), hover: e => onFigHover(p.id, e) });
+    });
+    (S.zombies || []).forEach(z => {
+      const zg = zEls[z.id];
+      if (!zg) return;
+      if (actionable && !(zg.classList.contains('target') || zg.classList.contains('strike'))) return;
+      const q = zPlace(z);
+      out.push({ x: q.x, y: q.y, r: ZOMBIE_R * q.k, act: e => onZombieClick(z.id, e), hover: e => onZombieHover(z.id, e) });
     });
     return out;
   }
@@ -868,8 +1032,9 @@ export function createBoard(svg, opts) {
   document.addEventListener('pointerdown', onDocDown, true);
 
   // ---------------------------------------------------------------- animations
-  function tween(pid, from, to, ms) {
-    const figEl = figEls[pid]; // bind element once at tween start
+  function tween(pid, from, to, ms) { return tweenEl(figEls[pid], from, to, ms); }
+  function tweenEl(figEl, from, to, ms) {   // bind element once at tween start; scale from.k -> to.k
+    const k0 = from.k || 1, k1 = to.k || 1;
     return new Promise(resolve => {
       const w = { done: resolve };
       let t0 = null;
@@ -877,7 +1042,8 @@ export function createBoard(svg, opts) {
         if (destroyed) return;
         if (t0 === null) t0 = t;
         const k = Math.min(1, (t - t0) / ms);
-        figEl.setAttribute('transform', 'translate(' + (from.x + (to.x - from.x) * k) + ' ' + (from.y + (to.y - from.y) * k) + ')');
+        const sc = k0 === 1 && k1 === 1 ? '' : ' scale(' + (k0 + (k1 - k0) * k).toFixed(3) + ')';
+        figEl.setAttribute('transform', 'translate(' + (from.x + (to.x - from.x) * k) + ' ' + (from.y + (to.y - from.y) * k) + ')' + sc);
         if (k < 1) w.raf = requestAnimationFrame(frame);
         else { waits.delete(w); resolve(); }
       }
@@ -923,19 +1089,22 @@ export function createBoard(svg, opts) {
 
   // Sword strike: a slash across the target, "SWORD −2" / shield text; ev.kills hides the target.
   async function playSwordHit(ev) {
-    const t = S.players[ev.target];
-    if (!t || !figEls[ev.target]) return;
-    const b = figPlace(ev.target);
+    const zt = isZ(ev.target) ? zById(ev.target) : null;
+    const t = zt || S.players[ev.target];
+    const fg = targetEl(ev.target);
+    if (!t || !fg) return;
+    const b = targetPlace(ev.target);
+    const R = zt ? ZOMBIE_R * (b.k || 1) : FIG_R;
     const slash = el('path', { d: 'M' + (b.x - 20) + ' ' + (b.y + 20) + 'L' + (b.x + 20) + ' ' + (b.y - 20), 'class': 'sword-slash', stroke: figColor(ev.pid) }, L.fx);
-    const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+    const txt = el('text', { x: b.x, y: b.y - R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
       ev.shielded ? tr('shot_sword_shielded') : tr('shot_sword', { dmg: ev.damage }));
-    const fg = figEls[ev.target];
     if (!ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
     await sleep(SHOT_MS);
     if (destroyed) return;
     slash.remove();
     txt.remove();
     fg.classList.remove('flash');
+    if (zt) { zt.hp -= ev.damage || 0; renderZombies(); renderInteractive(); return; }
     if (ev.kills) { t.alive = false; fg.style.display = 'none'; placeFigs(); }
   }
   // Sword over on a shared node: the holder slides to the nearest free node.
@@ -1004,12 +1173,15 @@ export function createBoard(svg, opts) {
 
   // Shot line + roll text, held for SHOT_MS; ev.kills hides the target afterwards.
   async function playShot(ev) {
-    const a = figPlace(ev.pid), b = figPlace(ev.target);
+    const a = figPlace(ev.pid), b = targetPlace(ev.target);
+    const fg = targetEl(ev.target);
+    if (!b || !fg) return;
+    const zt = isZ(ev.target) ? zById(ev.target) : null;
+    const R = zt ? ZOMBIE_R * (b.k || 1) : FIG_R;
     const line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(ev.pid) }, L.fx);
     const dbl = ev.burst || ev.epicBurst ? tr('shot_burst') : '';
-    const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : ev.hit ? 'hit' : 'miss') }, L.fx,
+    const txt = el('text', { x: b.x, y: b.y - R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : ev.hit ? 'hit' : 'miss') }, L.fx,
       ev.roll + ' · ' + (ev.shielded ? tr(ev.epicShield ? 'shot_epic_shielded' : 'shot_shielded') : ev.hit ? tr('shot_hit', { dmg: ev.damage, burst: dbl }) : tr('shot_miss')));
-    const fg = figEls[ev.target];
     if (ev.hit && !ev.shielded) {
       fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');
     }
@@ -1018,7 +1190,81 @@ export function createBoard(svg, opts) {
     line.remove();
     txt.remove();
     fg.classList.remove('flash');
+    if (zt) { if (ev.hit) { zt.hp -= ev.damage || 0; renderZombies(); renderInteractive(); } return; }
     if (ev.kills) { S.players[ev.target].alive = false; fg.style.display = 'none'; }
+  }
+
+  // ---- zombie phase / co-op animations (the next render() redraws everything from the state)
+  async function playZombieMove(ev) {
+    const z = zById(ev.id), g = z && zEls[z.id];
+    const path = ev.path || [];
+    if (!z || !g || path.length < 2) return;
+    g.classList.add('walking');
+    for (let i = 1; i < path.length; i++) {
+      if (!nodes[path[i - 1]] || !nodes[path[i]]) break;
+      const to = figPos(path[i]);
+      await tweenEl(g, i === 1 ? zPlace(z) : Object.assign(figPos(path[i - 1]), { k: 0.85 }), { x: to.x, y: to.y, k: 0.85 }, Z_STEP_MS);
+      if (destroyed) return;
+    }
+    g.classList.remove('walking');
+    z.node = path[path.length - 1];
+    placeZombies();
+  }
+  async function playZombieHit(ev) {
+    const p = S.players[ev.pid], fg = figEls[ev.pid];
+    if (!p || !fg) return;
+    const b = figPlace(ev.pid);
+    const z = zById(ev.id), zg = z && zEls[z.id];
+    if (zg) { zg.classList.remove('bite'); void zg.getBoundingClientRect(); zg.classList.add('bite'); }
+    const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? tr('shot_z_shielded') : tr('shot_z_hit', { dmg: ev.damage }));
+    if (!ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(Z_HIT_MS);
+    if (destroyed) return;
+    txt.remove();
+    if (zg) zg.classList.remove('bite');
+    if (ev.killed) { fg.classList.remove('flash'); p.alive = false; fg.style.display = 'none'; placeFigs(); }
+  }
+  async function playZombieMine(ev) {
+    const n = nodes[ev.node];
+    if (!n) return;
+    L.mines.querySelectorAll('[data-node]').forEach(m => { if (m.getAttribute('data-node') === ev.node) m.remove(); });
+    const z = zById(ev.id);
+    const p = z ? zPlace(z) : figPos(ev.node);
+    const ring = el('circle', { cx: p.x, cy: p.y, r: 26, 'class': 'mine-blast' }, L.fx);
+    const txt = el('text', { x: p.x, y: p.y - ZOMBIE_R - 14, 'class': 'shot-text hit' }, L.fx, tr('shot_mine', { dmg: ev.damage }));
+    if (z) { z.hp -= ev.damage || 0; renderZombies(); }
+    await sleep(380);
+    if (destroyed) return;
+    ring.remove();
+    txt.remove();
+  }
+  async function playZombieDie(ev) {
+    const z = zById(ev.id), g = z && zEls[z.id];
+    if (g) g.classList.add('dying');
+    await sleep(360);
+    if (destroyed) return;
+    if (z) S.zombies.splice(S.zombies.indexOf(z), 1);
+    if (ev.drop) S.drops.push({ node: ev.node, type: ev.drop, round: S.round });   // a standing player's dropPick follows
+    renderZombies();
+    renderDrops();
+    renderInteractive();
+  }
+  async function playZombieSpawn(ev) {
+    const n = nodes[ev.node];
+    if (!n || zById(ev.id)) return;
+    const p = figPos(ev.node);
+    const ring = el('circle', { cx: p.x, cy: p.y, r: 22, 'class': 'z-spawn-ring' }, L.fx);
+    S.zombies.push({ id: ev.id, node: ev.node, hp: G.ZOMBIE_HP || 6 });
+    renderZombies();
+    if (zEls[ev.id]) zEls[ev.id].classList.add('spawn');
+    await sleep(240);
+    if (destroyed) return;
+    ring.remove();
+  }
+  function removeDrop(node, type) {
+    const i = S.drops.findIndex(d => d.node === node && d.type === type);
+    if (i >= 0) { S.drops.splice(i, 1); renderDrops(); }
   }
 
   function play(ev) {
@@ -1032,6 +1278,12 @@ export function createBoard(svg, opts) {
     if (ev.type === 'mineHit') return playMineHit(ev);
     if (ev.type === 'mineSet') return playMineSet(ev);
     if (ev.type === 'epicLand') return playEpicLand(ev);
+    if (ev.type === 'zombieMove') return playZombieMove(ev);
+    if (ev.type === 'zombieHit') return playZombieHit(ev);
+    if (ev.type === 'zombieMine') return playZombieMine(ev);
+    if (ev.type === 'zombieDie') return playZombieDie(ev);
+    if (ev.type === 'zombieSpawn') return playZombieSpawn(ev);
+    if (ev.type === 'dropPick' || ev.type === 'dropGone') { removeDrop(ev.node, ev.item); return Promise.resolve(); }
     if (ev.type === 'turn') {
       // active ring moves to the new player right away
       S.turn = ev.pid;

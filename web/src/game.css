@@ -436,3 +436,41 @@ main.game-main {
   .actbar > .buttons button { min-height: 44px; white-space: nowrap; padding: 8px 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .actbar > .buttons:empty { display: none; }
 }
+
+/* --- co-op: zombies, drops, status, result --- */
+.zombie { cursor: default; }
+.zombie .z-body { fill: var(--zombie); stroke: var(--zombie-edge); stroke-width: 2.6; }
+.zombie .z-eye { fill: var(--zombie-eye); stroke: var(--zombie-edge); stroke-width: .8; }
+.zombie .z-brow, .zombie .z-mouth { fill: none; stroke: var(--zombie-edge); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.zombie .z-hp-bg { fill: var(--zombie-edge); }
+.zombie .z-hp { fill: var(--panel-border); }
+.zombie .z-hp.on { fill: #84cc16; }
+.zombie .ring { fill: none; stroke-width: 2.6; opacity: 0; }
+.zombie.target { cursor: crosshair; }
+.zombie.target .ring { opacity: .9; stroke: var(--hit); stroke-dasharray: 3 3; }
+.zombie.strike { cursor: pointer; }
+.zombie.strike .ring { opacity: 1; stroke: var(--gold1); stroke-dasharray: 7 4; }
+.zombie.flash .z-body { animation: flash .5s ease-out 2; }
+.zombie.bite > g { animation: zbite .17s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes zbite { 50% { transform: scale(1.25); } }
+.zombie.dying { animation: zdie .36s ease-in forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes zdie { to { opacity: 0; } }
+.zombie.spawn > g { animation: zspawn .3s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes zspawn { from { transform: scale(.2); opacity: 0; } to { transform: none; opacity: 1; } }
+.z-spawn-ring { fill: none; stroke: var(--zombie-ink); stroke-width: 4; pointer-events: none; animation: blast .5s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.drop-halo { fill: var(--zombie-soft); stroke: var(--zombie-ink); stroke-width: 2; stroke-dasharray: 4 3; }
+.board-wrap.zphase .board-svg { filter: saturate(.75); }
+
+.coop-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.coop-stats b { color: var(--text); }
+.coop-stats .zcount b { color: var(--zombie-ink); }
+.status.zphase { color: var(--zombie-ink); font-weight: 700; }
+.kills { font-size: 11.5px; color: var(--muted); white-space: nowrap; margin-left: 6px; }
+.coop-result { list-style: none; padding: 0; margin: 8px 0; text-align: left; font-size: 14px; }
+.coop-result li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.coop-record { font-size: 14px; margin: 6px 0; }
+.coop-record.new { color: var(--zombie-ink); font-weight: 800; }
+.ov-mode { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.end-banner .mode-switch button { padding: 4px 10px; font-size: 12px; }
+.overlay .mode-switch button { flex: none; border-radius: 0; padding: 6px 14px; font-size: 14px; background: transparent; color: var(--text); }
+.overlay .mode-switch button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }

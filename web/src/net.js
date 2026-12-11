@@ -80,9 +80,14 @@ export function joinRoom(code) {
   return send({ t: 'join', code });
 }
 
-export function createRoom(isPublic) {
+export function createRoom(isPublic, mode) {
   leftCode = null;
-  return send({ t: 'create', public: isPublic });
+  return send({ t: 'create', public: isPublic, mode: mode === 'coop' ? 'coop' : 'versus' });
+}
+
+// Host only, room not playing: switch the next match's mode ('versus' | 'coop').
+export function setRoomMode(mode) {
+  return send({ t: 'mode', mode });
 }
 
 export function clearError() {

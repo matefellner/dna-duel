@@ -1,10 +1,11 @@
 import { useState, useEffect, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate } from './net.js';
-import Theme, { LangSwitch, Title } from './Theme.jsx';
+import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import { useLang } from './i18n.js';
 import Demo from './Demo.jsx';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
+const MODE_KEY = 'dnaMp.mode';   // last mode picked for a new room
 
 function errorMsg(code, t) {
   const key = 'error_' + code;
@@ -20,6 +21,8 @@ export default function Lobby({ navigate }) {
   const [nameError, setNameError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [codeInput, setCodeInput] = useState('');
+  const [mode, setMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === 'coop' ? 'coop' : 'versus'; } catch { return 'versus'; } });
+  function pickMode(m) { setMode(m); try { localStorage.setItem(MODE_KEY, m); } catch {} }
 
   function submitName(e) {
     e && e.preventDefault();
@@ -40,7 +43,7 @@ export default function Lobby({ navigate }) {
   function createRoom(isPublic) {
     if (!net.me) { submitName(); return; }
     clearError();
-    netCreate(isPublic);
+    netCreate(isPublic, mode);
     setShowCreate(false);
   }
 
@@ -119,6 +122,7 @@ export default function Lobby({ navigate }) {
               </button>
               {showCreate && (
                 <div className="create-menu" role="menu">
+                  <ModeSwitch mode={mode} onPick={pickMode} />
                   <button className="btn btn-sm" role="menuitem" onClick={() => createRoom(true)}>
                     {t('btn_public')}
                   </button>
@@ -179,7 +183,7 @@ export default function Lobby({ navigate }) {
               <tbody>
                 {rooms.map(r => (
                   <tr key={r.code}>
-                    <td className="room-code">{r.code}</td>
+                    <td className="room-code">{r.code}<ModeBadge mode={r.mode} /></td>
                     <td>{r.host}</td>
                     <td>{t('room_waiting_count', { n: r.humans, max: r.max })}</td>
                     <td>
@@ -213,7 +217,7 @@ export default function Lobby({ navigate }) {
               <tbody>
                 {active.map(r => (
                   <tr key={r.code}>
-                    <td className="room-code">{r.code}</td>
+                    <td className="room-code">{r.code}<ModeBadge mode={r.mode} /></td>
                     <td>{r.host}</td>
                     <td>{t('active_players', { humans: r.humans, bots: r.bots })}</td>
                     <td>{r.round}</td>

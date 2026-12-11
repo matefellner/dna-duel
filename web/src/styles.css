@@ -7,6 +7,7 @@
   --btn: #2b2f3a; --btn-text: #ffffff;
   --shadow: 0 6px 24px rgba(60, 45, 20, .12);
   --f0: #ec2f8c; --f1: #0ea5b7; --f2: #ff6d1a; --f3: #7cc414;
+  --zombie: #8fae5a; --zombie-edge: #2f3d1a; --zombie-ink: #3f6212; --zombie-soft: rgba(132, 204, 22, .14); --zombie-eye: #b91c1c;
 }
 :root[data-theme="dark"] {
   --bg: #0e1120; --bg2: #1b2038;
@@ -16,6 +17,7 @@
   --btn: #e7e9f2; --btn-text: #12152a;
   --shadow: 0 6px 24px rgba(0, 0, 0, .35);
   --f0: #ff3d9a; --f1: #14bccf; --f2: #ff7a2e; --f3: #8fd61f;
+  --zombie: #7d9a4a; --zombie-edge: #0b1006; --zombie-ink: #bef264; --zombie-soft: rgba(132, 204, 22, .16); --zombie-eye: #ff4d4d;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -248,3 +250,20 @@ main.room-loading, main.room-notice, main.room-name-prompt {
   main.room-waiting, main.room-loading, main.room-notice, main.room-name-prompt { padding: 14px 10px; }
   .waiting-actions { flex-wrap: wrap; }
 }
+
+/* ---- Game mode (versus / co-op) ---- */
+.mode-badge {
+  display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--panel-border); color: var(--muted); vertical-align: middle;
+}
+.mode-badge.coop { color: var(--zombie-ink); border-color: var(--zombie-ink); background: var(--zombie-soft); }
+h1 small .mode-badge { margin-left: 8px; font-size: 10px; }
+.room-table .mode-badge { margin-left: 6px; }
+.mode-switch { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }
+.mode-switch button { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; cursor: pointer; }
+.mode-switch button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+.mode-switch button:disabled { cursor: default; opacity: .6; }
+.mode-switch button:focus-visible { outline: 2.5px solid var(--reach); outline-offset: -2px; }
+.create-menu .mode-switch { margin-bottom: 4px; }
+.mode-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mode-row .mode-desc { font-size: 13px; }

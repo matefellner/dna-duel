@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom } from './net.js';
-import Theme, { LangSwitch, Title } from './Theme.jsx';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom, setRoomMode } from './net.js';
+import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import Game from './Game.jsx';
 import { useLang } from './i18n.js';
 
@@ -192,7 +192,7 @@ export default function Room({ code, navigate }) {
   return (
     <div className="page">
       <header>
-        <Title sub={code} />
+        <Title sub={<>{code}<ModeBadge mode={room.mode} /></>} />
         <div className="hdr-right">
           <LangSwitch />
           <Theme />
@@ -211,9 +211,19 @@ export default function Room({ code, navigate }) {
             </button>
           </div>
 
+          <div className="mode-row">
+            {isHost
+              ? <ModeSwitch mode={room.mode} onPick={m => { clearError(); setRoomMode(m); }} />
+              : <ModeBadge mode={room.mode} />}
+            <span className="muted mode-desc">{t(room.mode === 'coop' ? 'mode_coop_desc' : 'mode_versus_desc')}</span>
+          </div>
+
           {ended && (() => {
             const w = room.winner;
-            const winnerLine = w === null || w === undefined
+            const res = room.result;
+            const winnerLine = res
+              ? t('coop_end_title', { n: res.rounds })
+              : w === null || w === undefined
               ? t('end_bots_win')
               : t('end_other_win', { name: room.seats[w]?.name || String(w + 1) });
             return <p className="muted">{winnerLine} · {t('room_ended_hint')}</p>;
