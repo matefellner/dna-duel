@@ -715,7 +715,11 @@ export function createBoard(svg, opts) {
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
     if (pid !== me && canAct()) {
       const sk = strikeSet()[p.node];
-      if (sk !== undefined) lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
+      if (sk !== undefined) {
+        lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
+        const pts = G.movePath(S, me, p.node).map(nid => { const q = nodePos(nid); return q.x + ',' + q.y; }).join(' ');
+        el('polyline', { points: pts, 'class': 'hover-path strike-path' }, L.path);
+      }
       else if (canStrikeHere(pid)) lines.push([['b', tr('tip_strike_here', { dmg: G.SWORD_DMG || 2, left: S.actions - 1 })]]);
       if ((sk !== undefined || canStrikeHere(pid)) && G.canShoot(S, me, pid)) lines.push([tr('tip_strike_shift')]);
       const d = G.distances(map, S.players[me].node)[p.node];

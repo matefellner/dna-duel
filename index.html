@@ -376,6 +376,14 @@ aside {
 .node.jump .hitarea { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
 .node.jump:hover .hitarea { stroke-width: 3.5; fill: var(--reach-fill); }
 .jump-aim { stroke-dasharray: 3 7; }
+/* --- sword epic: strike targets (gold, dashed) --- */
+.node.strike { cursor: pointer; }
+.node.strike .hitarea { fill: rgba(224, 166, 20, .18); stroke: var(--gold1); stroke-width: 3; stroke-dasharray: 7 4; }
+.fig.strike { cursor: pointer; }
+.fig.strike .ring { opacity: 1; stroke: var(--gold1); stroke-dasharray: 7 4; animation: none; }
+.hover-path.strike-path { stroke: var(--gold1); }
+.sword-slash { stroke-width: 6; stroke-linecap: round; fill: none; pointer-events: none; animation: slash .6s ease-out forwards; }
+@keyframes slash { from { opacity: 1; stroke-width: 8; } to { opacity: .15; stroke-width: 2; } }
 .jump-trail { stroke-width: 3; stroke-dasharray: 2 8; stroke-linecap: round; opacity: .7; pointer-events: none; }
 .tut-jump { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
 .tut-hop { fill: none; stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
@@ -443,6 +451,7 @@ aside {
     <div class="buttons" id="act-btns" hidden>
       <button type="button" id="btn-jump" class="toggle" aria-pressed="false" hidden disabled></button>
       <button type="button" id="btn-mine" hidden disabled></button>
+      <button type="button" id="btn-strike" hidden disabled></button>
     </div>
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
@@ -648,6 +657,7 @@ aside {
       epic_cat_camo: 'álca',
       epic_cat_jump: 'ugrás',
       epic_cat_mine: 'rejtett akna',
+      epic_cat_sword: 'kard',
       epic_heal_silver: '+1 élet minden 2. saját köröd elején (legfeljebb 5)',
       epic_heal_gold: '+1 élet minden saját köröd elején (legfeljebb 5)',
       epic_weapon_silver: '+1 lőtáv',
@@ -664,6 +674,8 @@ aside {
       epic_jump_gold: 'körönként 1 ugrás légvonalban, nagy sugarú körön belül (320), 1 akció',
       epic_mine_silver: '2 rejtett akna töltet nélkül; csak te látod őket',
       epic_mine_gold: '4 rejtett akna töltet nélkül; csak te látod őket',
+      epic_sword_silver: 'nincs ezüst kard (csak arany)',
+      epic_sword_gold: 'lépj rá egy ellenfélre: 2 sebzés dobás nélkül, és rajta maradsz; ott helyben is lecsaphatsz (1 akció); körönként 1 csapás',
       bonus_epic_chip: '{tier} {cat}',
       bonus_epic_chip_own: '{tier} {cat} · {n} kör',
       bonus_epic_uses: ' ({n} maradt)',
@@ -679,8 +691,13 @@ aside {
       tip_mine_own_hidden: 'A rejtett aknád: csak te látod; {n} kör múlva eltűnik',
       tip_jump: 'Kattints az ugráshoz (1 akció), marad {left} akció',
       tip_jump_out: 'Ugrás módban csak a szaggatott karikás mezőkre ugorhatsz',
+      tip_strike: 'Kardcsapás: {cost} lépés, {dmg} sebzés dobás nélkül, marad {left} akció',
+      tip_strike_here: 'Kattints a kardcsapáshoz helyben: {dmg} sebzés, 1 akció, marad {left}',
+      tip_strike_shift: 'Shift+kattintás: lövés helyette',
       shot_mine: 'AKNA −{dmg}',
       shot_mine_shielded: 'AKNA · PAJZS',
+      shot_sword: 'KARD −{dmg}',
+      shot_sword_shielded: 'KARD · PAJZS',
       shot_epic_shielded: 'EPIKUS PAJZS',
       dice_pair: '{a}+{b}={sum}',
       log_roll_dice: 'dobás {roll} → {n} akció',
@@ -689,6 +706,8 @@ aside {
       btn_jump_title: 'Ugrás mód be/ki (J): csak az ugrás-célpontok látszanak',
       btn_mine: 'Akna ×{n}',
       btn_mine_title: 'Akna lerakása a meződre (Szóköz), 1 akció',
+      btn_strike: 'Kard',
+      btn_strike_title: 'Kardcsapás a veled egy mezőn álló ellenfélre, 1 akció',
       key_space: 'Szóköz',
       log_jump: '{name} ugrott → {node}',
       log_jump_you: 'Ugrottál → {node}',
@@ -720,12 +739,20 @@ aside {
       log_mine_dmg: '−{dmg}',
       log_mine_shielded: 'a pajzs elnyelte (pajzs elveszett)',
       log_mine_epic_shielded: 'az epikus pajzs elnyelte',
+      log_sword_hit: '{name} kardcsapása: {target} — {outcome}',
+      log_sword_hit_you: 'Kardcsapásod: {target} — {outcome}',
+      log_sword_hit_on_you: '{name} karddal lecsapott rád — {outcome}',
+      log_sword_dmg: '−{dmg}',
+      log_sword_shielded: 'a pajzs elnyelte (pajzs elveszett)',
+      log_sword_epic_shielded: 'az epikus pajzs elnyelte',
+      log_sword_step: '{name} lelépett a közös mezőről → {node}',
+      log_sword_step_you: 'Leléptél a közös mezőről → {node}',
       log_shot_epic_shielded_outcome: 'TALÁLT, de az epikus pajzs elnyelte',
       log_epic_burst_suffix: ' [epikus ×2]',
       tut7_title: 'Epikus tárgyak',
-      tut7_text: '<b>15 körönként</b> egy epikus tárgy érkezik (15., 30., 45. kör…). <b>6 körrel előtte</b> mindenki látja a helyét: visszaszámláló gyűrű, a szint kerete és a kategória ikonja.|Két szint: <b>ezüst</b> (70%) és <b>arany</b> (30%), 8 kategória. Aki a landoláskor ott áll, azonnal megkapja; különben ott marad, amíg valaki rá nem lép vagy át nem megy rajta.|A fel nem vett tárgy <b>10 kör</b> múlva eltűnik a pályáról.|Felvétel után <b>8 körig</b> tart; egyszerre egy lehet nálad, az új lecseréli a régit. A hátralévő köreidet <b>csak te látod</b> (a jelvényen és a panelen), a többiek csak a jelvényt.',
+      tut7_text: '<b>15 körönként</b> egy epikus tárgy érkezik (15., 30., 45. kör…). <b>6 körrel előtte</b> mindenki látja a helyét: visszaszámláló gyűrű, a szint kerete és a kategória ikonja.|Két szint: <b>ezüst</b> (70%) és <b>arany</b> (30%), 9 kategória (a kard csak arany). Aki a landoláskor ott áll, azonnal megkapja; különben ott marad, amíg valaki rá nem lép vagy át nem megy rajta.|A fel nem vett tárgy <b>10 kör</b> múlva eltűnik a pályáról.|Felvétel után <b>8 körig</b> tart; egyszerre egy lehet nálad, az új lecseréli a régit. A hátralévő köreidet <b>csak te látod</b> (a jelvényen és a panelen), a többiek csak a jelvényt.',
       tut7_lbl: 'érkezik: még 4 kör|a pályán: 7 körig|nálad: még 5 kör|másnál: szám nélkül',
-      tut7_rows: 'ezüst: +1 élet minden 2. saját körben · arany: minden saját körben (max 5)|ezüst: +1 lőtáv · arany: +2 lőtáv|ezüst: a kör első lövése dupla sebzés · arany: minden lövés dupla|ezüst: +1 ingyen lépés körönként · arany: +2|ezüst: elnyeli az első 3 találatot · arany: mindet (nincs −1 akció)|ezüst: védő +1 · arany: védő +2 — nehezebb eltalálni|körönként 1 ugrás légvonalban, kötésektől függetlenül, 1 akció · ezüst: kis sugár · arany: nagy sugár|ezüst: 2 · arany: 4 rejtett akna, töltet nélkül; csak te látod őket',
+      tut7_rows: 'ezüst: +1 élet minden 2. saját körben · arany: minden saját körben (max 5)|ezüst: +1 lőtáv · arany: +2 lőtáv|ezüst: a kör első lövése dupla sebzés · arany: minden lövés dupla|ezüst: +1 ingyen lépés körönként · arany: +2|ezüst: elnyeli az első 3 találatot · arany: mindet (nincs −1 akció)|ezüst: védő +1 · arany: védő +2 — nehezebb eltalálni|körönként 1 ugrás légvonalban, kötésektől függetlenül, 1 akció · ezüst: kis sugár · arany: nagy sugár|ezüst: 2 · arany: 4 rejtett akna, töltet nélkül; csak te látod őket|csak arany: lépj rá egy ellenfélre — 2 sebzés dobás nélkül, rajta maradsz, és helyben újra lecsaphatsz (1 akció); körönként 1 csapás',
       tut8_title: 'Ugrás, akna',
       tut8_text: '<b>Ugrás</b> (ugrás epikus tárggyal): körönként egyszer, 1 akcióért légvonalban ugorhatsz egy szabad mezőre a sugáron belül. A célpontokat szaggatott karika jelöli; ha egy mező gyalog is elérhető, az <b>Ugrás</b> gombbal (J) válts ugrás módba. Csak a célmező tárgyát veszed fel.|<b>Akna</b>: az akna tárgy 3 töltetet ad. <b>Szóköz</b> vagy az <b>Akna</b> gomb: lerakod a meződre (1 akció), aztán továbbmehetsz. Egyszerre legfeljebb 3 aknád lehet a pályán; 5 kör múlva eltűnik.|Aki más aknájára lép (vagy ugrik), <b>1 sebzést</b> kap (a pajzs elnyeli) és ott megáll. A saját aknád rád nem hat. A normál akna mindenkinek látszik, a gazdája színes karikájával; a <b>rejtett aknát</b> (epikus) csak a gazdája látja.',
       tut8_lbl: 'ugrás: légvonalban|más aknája|rejtett aknád|akna tárgy|Szóköz = akna'
@@ -869,6 +896,7 @@ aside {
       epic_cat_camo: 'camo',
       epic_cat_jump: 'jump',
       epic_cat_mine: 'hidden mines',
+      epic_cat_sword: 'sword',
       epic_heal_silver: '+1 HP at the start of every 2nd own turn (max 5)',
       epic_heal_gold: '+1 HP at the start of every own turn (max 5)',
       epic_weapon_silver: '+1 range',
@@ -885,6 +913,8 @@ aside {
       epic_jump_gold: '1 straight-line jump per own turn within a large radius (320), 1 action',
       epic_mine_silver: '2 hidden mines without charges; only you can see them',
       epic_mine_gold: '4 hidden mines without charges; only you can see them',
+      epic_sword_silver: 'no silver sword (gold only)',
+      epic_sword_gold: 'step onto an enemy: 2 damage, no roll, and you stay on it; strike again in place there (1 action); 1 strike per turn',
       bonus_epic_chip: '{tier} {cat}',
       bonus_epic_chip_own: '{tier} {cat} · {n} rd',
       bonus_epic_uses: ' ({n} left)',
@@ -900,8 +930,13 @@ aside {
       tip_mine_own_hidden: 'Your hidden mine: only you see it; gone in {n} round(s)',
       tip_jump: 'Click to jump here (1 action), {left} action(s) left',
       tip_jump_out: 'In jump mode you can only jump to the dashed-ring nodes',
+      tip_strike: 'Sword strike: {cost} step(s), {dmg} damage, no roll, {left} action(s) left',
+      tip_strike_here: 'Click to strike in place: {dmg} damage, 1 action, {left} left',
+      tip_strike_shift: 'Shift+click: shoot instead',
       shot_mine: 'MINE −{dmg}',
       shot_mine_shielded: 'MINE · SHIELD',
+      shot_sword: 'SWORD −{dmg}',
+      shot_sword_shielded: 'SWORD · SHIELD',
       shot_epic_shielded: 'EPIC SHIELD',
       dice_pair: '{a}+{b}={sum}',
       log_roll_dice: 'roll {roll} → {n} action(s)',
@@ -910,6 +945,8 @@ aside {
       btn_jump_title: 'Toggle jump mode (J): only the jump targets are shown',
       btn_mine: 'Mine ×{n}',
       btn_mine_title: 'Drop a mine on your node (Space), 1 action',
+      btn_strike: 'Strike',
+      btn_strike_title: 'Sword strike on the enemy sharing your node, 1 action',
       key_space: 'Space',
       log_jump: '{name} jumped → {node}',
       log_jump_you: 'You jumped → {node}',
@@ -941,12 +978,20 @@ aside {
       log_mine_dmg: '−{dmg}',
       log_mine_shielded: 'the shield absorbed it (shield lost)',
       log_mine_epic_shielded: 'the epic shield absorbed it',
+      log_sword_hit: '{name} struck {target} with the sword — {outcome}',
+      log_sword_hit_you: 'You struck {target} with the sword — {outcome}',
+      log_sword_hit_on_you: '{name} struck you with the sword — {outcome}',
+      log_sword_dmg: '−{dmg}',
+      log_sword_shielded: 'the shield absorbed it (shield lost)',
+      log_sword_epic_shielded: 'the epic shield absorbed it',
+      log_sword_step: '{name} stepped off the shared node → {node}',
+      log_sword_step_you: 'You stepped off the shared node → {node}',
       log_shot_epic_shielded_outcome: 'HIT, but the epic shield absorbed it',
       log_epic_burst_suffix: ' [epic ×2]',
       tut7_title: 'Epic items',
-      tut7_text: 'An epic item arrives <b>every 15 rounds</b> (round 15, 30, 45…). <b>6 rounds earlier</b> everyone sees where: a countdown ring, the tier frame and the category icon.|Two tiers: <b>silver</b> (70%) and <b>gold</b> (30%), 8 categories. Whoever stands on the node when it lands gets it at once; otherwise it lies there until someone steps on or through it.|An unclaimed epic <b>vanishes after 10 rounds</b>.|Once picked up it lasts <b>8 rounds</b>; you hold one at a time, a new one replaces the old. <b>Only you see</b> your rounds left (on the badge and in the panel); others see just the badge.',
+      tut7_text: 'An epic item arrives <b>every 15 rounds</b> (round 15, 30, 45…). <b>6 rounds earlier</b> everyone sees where: a countdown ring, the tier frame and the category icon.|Two tiers: <b>silver</b> (70%) and <b>gold</b> (30%), 9 categories (the sword comes in gold only). Whoever stands on the node when it lands gets it at once; otherwise it lies there until someone steps on or through it.|An unclaimed epic <b>vanishes after 10 rounds</b>.|Once picked up it lasts <b>8 rounds</b>; you hold one at a time, a new one replaces the old. <b>Only you see</b> your rounds left (on the badge and in the panel); others see just the badge.',
       tut7_lbl: 'incoming: 4 rounds|on the board: 7 rounds|yours: 5 rounds left|someone else: no number',
-      tut7_rows: 'silver: +1 HP every 2nd own turn · gold: every own turn (max 5)|silver: +1 range · gold: +2 range|silver: first shot of each turn deals double · gold: every shot double|silver: +1 free move per turn · gold: +2|silver: absorbs the first 3 hits · gold: all of them (no −1 action)|silver: defence +1 · gold: defence +2 — harder to hit|1 straight-line jump per turn, ignoring bonds, 1 action · silver: small radius · gold: large radius|silver: 2 · gold: 4 hidden mines, no charges needed; only you see them',
+      tut7_rows: 'silver: +1 HP every 2nd own turn · gold: every own turn (max 5)|silver: +1 range · gold: +2 range|silver: first shot of each turn deals double · gold: every shot double|silver: +1 free move per turn · gold: +2|silver: absorbs the first 3 hits · gold: all of them (no −1 action)|silver: defence +1 · gold: defence +2 — harder to hit|1 straight-line jump per turn, ignoring bonds, 1 action · silver: small radius · gold: large radius|silver: 2 · gold: 4 hidden mines, no charges needed; only you see them|gold only: step onto an enemy — 2 damage, no roll; you stay on it and may strike again in place (1 action); 1 strike per turn',
       tut8_title: 'Jump, mines',
       tut8_text: '<b>Jump</b> (with a jump epic): once per turn, for 1 action, jump in a straight line to any free node within the radius. Targets have a dashed ring; if a node is also walkable, switch to jump mode with the <b>Jump</b> button (J). Only the landing node\'s item is picked up.|<b>Mines</b>: the mine item gives 3 charges. <b>Space</b> or the <b>Mine</b> button drops one on your node (1 action); then you may move on. At most 3 of your mines on the board at once; each one goes away after 5 rounds.|Whoever steps (or jumps) onto someone else\'s mine takes <b>1 damage</b> (a shield absorbs it) and stops there. Your own mines never hurt you. Normal mines are visible to all, ringed in the owner\'s colour; a <b>hidden mine</b> (epic) is seen only by its owner.',
       tut8_lbl: 'jump: straight line|someone\'s mine|your hidden mine|mine item|Space = mine'
@@ -1069,6 +1114,10 @@ aside {
     } else if (cat === 'jump') {   // hop arc with an arrow head
       el('path', { d: 'M' + P(-8, 6) + 'Q' + P(0, -14) + ' ' + P(8, 6) + 'M' + P(3.5, 4.5) + 'L' + P(8, 6) + 'L' + P(9, 1), 'class': 'eg-line', 'stroke-width': (2.2 * k).toFixed(2) }, g);
     } else if (cat === 'mine') drawMine(g, x, y, 0.72 * k);
+    else if (cat === 'sword') {   // diagonal blade with a cross-guard and pommel
+      el('path', { d: 'M' + P(-6.5, 6.5) + 'L' + P(7.5, -7.5) + 'M' + P(-7.5, 2) + 'L' + P(-2, 7.5), 'class': 'eg-line', 'stroke-width': (2.4 * k).toFixed(2) }, g);
+      el('circle', { cx: (x - 8.2 * k).toFixed(2), cy: (y + 8.2 * k).toFixed(2), r: (1.9 * k).toFixed(2), 'class': 'eg-fill' }, g);
+    }
   }
   // Tier-framed epic token (k = 1: radius 15). Silver / gold disc + category glyph.
   function drawEpic(g, cat, tier, x, y, k) {
@@ -1303,6 +1352,13 @@ aside {
       case 'epicVanish': return t('log_epic_vanish', tierCat(ev, { node: describeNode(ev.node) }));
       case 'mineSet': return t(you(ev.hidden ? 'log_mine_set_hidden' : 'log_mine_set', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
       case 'mineGone': return t(you(ev.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', ev.owner), { name: pname(ev.owner), node: describeNode(ev.node) });
+      case 'swordHit': {
+        var so = !ev.shielded ? t('log_sword_dmg', { dmg: ev.damage })
+          : ev.epicShield ? t('log_sword_epic_shielded') : t('log_sword_shielded');
+        var sk = ev.pid === ME ? 'log_sword_hit_you' : ev.target === ME ? 'log_sword_hit_on_you' : 'log_sword_hit';
+        return t(sk, { name: pname(ev.pid), target: pname(ev.target), outcome: so });
+      }
+      case 'swordStep': return t(you('log_sword_step', ev.pid), { name: pname(ev.pid), node: describeNode(ev.to) });
       case 'mineHit': {
         var mo = !ev.shielded ? t('log_mine_dmg', { dmg: ev.damage })
           : ev.epicShield ? t('log_mine_epic_shielded') : t('log_mine_shielded');
@@ -1340,8 +1396,8 @@ aside {
           dmg: hit ? +m[4] : 0, burst: !!m[5], epicBurst: !!m[6], epicShield: !!m[8], cls: hit && !shielded ? 'hit' : '' });
         continue;
       }
-      // jumps and mines are logged from the engine fx (handleFx), which also knows hidden mines
-      if (/^P\d+ (jumped |mined |hit P\d+'s mine )/.test(s)) continue;
+      // jumps, mines and sword strikes are logged from the engine fx (handleFx), which also knows hidden mines
+      if (/^P\d+ (jumped |mined |hit P\d+'s mine |struck P|stepped off )/.test(s)) continue;
       m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
       if (m) { pushEvent({ type: 'move', pid: +m[1], to: m[2], cost: +m[3], cls: '' }); continue; }
       pushEvent({ type: 'raw', text: s, cls: 'sys' });
@@ -1354,6 +1410,14 @@ aside {
   function figPos(id) {
     var n = ui.state.map.nodes[id];
     return n.kind === 'base' ? { x: n.x, y: n.y + 36 } : { x: n.x, y: n.y };
+  }
+  // Two figures on one node (sword): drawn side by side, a bit smaller (lower pid on the left).
+  var SHARE_DX = 17, SHARE_K = 0.78;
+  function figPlace(pid) {
+    var s = ui.state, p = s.players[pid], pos = figPos(p.node);
+    var here = s.players.filter(function (q) { return q.alive && q.node === p.node; }).map(function (q) { return q.id; });
+    if (here.length < 2) return { x: pos.x, y: pos.y, k: 1 };
+    return { x: pos.x + (here.indexOf(pid) ? SHARE_DX : -SHARE_DX), y: pos.y, k: SHARE_K };
   }
 
   // ---------------------------------------------------------------- board build
@@ -1429,12 +1493,14 @@ aside {
       g.addEventListener('mouseenter', function (e) { onFigHover(p.id, e); });
       g.addEventListener('mousemove', moveTip);
       g.addEventListener('mouseleave', clearHover);
-      g.addEventListener('click', function () { onFigClick(p.id); });
+      g.addEventListener('click', function (e) { onFigClick(p.id, e); });
       return g;
     });
   }
 
-  function setFig(pid, pos) { ui.figEls[pid].setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')'); }
+  function setFig(pid, pos) {
+    ui.figEls[pid].setAttribute('transform', 'translate(' + pos.x + ' ' + pos.y + ')' + (pos.k && pos.k !== 1 ? ' scale(' + pos.k + ')' : ''));
+  }
 
   // ---------------------------------------------------------------- render
   function humanCanAct() {
@@ -1447,9 +1513,10 @@ aside {
     s.players.forEach(function (p) {
       var g = ui.figEls[p.id];
       g.style.display = p.alive ? '' : 'none';
-      setFig(p.id, figPos(p.node));
+      setFig(p.id, figPlace(p.id));
       g.classList.toggle('active', s.over === null && s.turn === p.id);
       g.classList.toggle('target', p.id !== 0 && humanCanAct() && canShoot(s, 0, p.id));
+      g.classList.toggle('strike', p.id !== 0 && p.alive && (strikeSet()[p.node] !== undefined || canStrikeHere(p.id)));
       renderBadges(p);
     });
     renderItems();
@@ -1545,14 +1612,20 @@ aside {
   }
   // Walkable nodes; none in jump mode (then every highlighted node is a jump target).
   function walkable() { return humanCanAct() && !ui.jumpMode ? reachable(ui.state, ME) : {}; }
+  // Sword epic: nodes a strike move can end on (part of walkable), and the in-place strike.
+  function strikeSet() { return humanCanAct() && !ui.jumpMode ? strikeTargets(ui.state, ME) : {}; }
+  function canStrikeHere(pid) { return humanCanAct() && canSwordStrike(ui.state, ME, pid); }
 
   function renderReach() {
     var r = walkable();
     var j = jumpSet();
+    var k = strikeSet();
     Object.keys(ui.nodeEls).forEach(function (id) {
-      var walk = r[id] !== undefined;
+      var strike = k[id] !== undefined;
+      var walk = r[id] !== undefined && !strike;
       ui.nodeEls[id].classList.toggle('reach', walk);
-      ui.nodeEls[id].classList.toggle('jump', !walk && !!j[id]);
+      ui.nodeEls[id].classList.toggle('strike', strike);
+      ui.nodeEls[id].classList.toggle('jump', !walk && !strike && !!j[id]);
     });
   }
 
@@ -1583,7 +1656,13 @@ aside {
     bm.innerHTML = '';
     bm.appendChild(document.createTextNode(t('btn_mine', { n: n })));
     var km = document.createElement('kbd'); km.textContent = t('key_space'); bm.appendChild(km);
-    $('act-btns').hidden = bj.hidden && bm.hidden;   // own row, so End turn / New game keep their width
+    var hasSword = !!(ep && ep.cat === 'sword');
+    var bs = $('btn-strike');
+    bs.hidden = !hasSword;
+    bs.disabled = !hasSword || !strikeHereTarget();
+    bs.title = t('btn_strike_title');
+    bs.textContent = t('btn_strike');
+    $('act-btns').hidden = bj.hidden && bm.hidden && bs.hidden;   // own row, so End turn / New game keep their width
   }
 
   function renderPanel() {
@@ -1742,12 +1821,20 @@ aside {
     var lines = nodeInfo(id);
     if (humanCanAct()) {
       var r = walkable();
-      if (r[id] === undefined && jumpSet()[id]) {
+      var sk = strikeSet();
+      if (sk[id] !== undefined) {
+        var spath = movePath(s, ME, id);
+        el('polyline', { points: spath.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
+        var sfree = Math.min(sk[id], s.freeMoves || 0);
+        lines.push('<b>' + t('tip_strike', { cost: sk[id], dmg: SWORD_DMG, left: s.actions - (sk[id] - sfree) }) + '</b>');
+        var svm = visibleMines();
+        if (spath.slice(1, -1).some(function (nid) { return svm.some(function (m) { return m.node === nid && m.owner !== ME; }); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
+      } else if (r[id] === undefined && jumpSet()[id]) {
         var ja = figPos(s.players[ME].node), jb = nodePos(id);
         el('line', { x1: ja.x, y1: ja.y, x2: jb.x, y2: jb.y, 'class': 'aim jump-aim' }, L.path);
         lines.push(t('tip_jump', { left: s.actions - 1 }));
       } else if (r[id] !== undefined) {
-        var path = shortestPath(s.map, s.players[0].node, id);
+        var path = movePath(s, ME, id);
         var pts = path.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         var freeUse = Math.min(r[id], s.freeMoves || 0);
@@ -1784,13 +1871,20 @@ aside {
     var b = baseAt(s, pid);
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
     if (pid !== 0 && humanCanAct()) {
+      var fsk = strikeSet()[p.node];
+      if (fsk !== undefined) {
+        lines.push('<b>' + t('tip_strike', { cost: fsk, dmg: SWORD_DMG, left: s.actions - (fsk - Math.min(fsk, s.freeMoves || 0)) }) + '</b>');
+        el('polyline', { points: movePath(s, ME, p.node).map(function (nid) { var q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
+      }
+      else if (canStrikeHere(pid)) lines.push('<b>' + t('tip_strike_here', { dmg: SWORD_DMG, left: s.actions - 1 }) + '</b>');
+      if ((fsk !== undefined || canStrikeHere(pid)) && canShoot(s, 0, pid)) lines.push(t('tip_strike_shift'));
       var d = distances(s.map, s.players[0].node)[p.node];
       var rg = range(s, 0);
       lines.push(t('tip_dist', { d: d, range: rg }));
       lines.push(t('tip_hit_chance', { pct: Math.round(hitChance(s, 0, pid) * 100) }));
       if (canShoot(s, 0, pid)) {
         lines.push(t('tip_shoot'));
-        var ap = figPos(s.players[0].node), tp = figPos(p.node);
+        var ap = figPlace(0), tp = figPlace(pid);
         el('line', { x1: ap.x, y1: ap.y, x2: tp.x, y2: tp.y, 'class': 'aim' }, L.path);
       } else if (s.actions < 2) {
         lines.push('<span class="warn">' + t('tip_no_actions') + '</span>');
@@ -1801,8 +1895,13 @@ aside {
     showTip(lines.join('<br>'), e);
   }
 
-  function onFigClick(pid) {
-    if (tut.open || !humanCanAct()) return;
+  // Click on an enemy: a sword strike when one is possible (walk onto it / in place), else a shot.
+  // Shift+click always shoots.
+  function onFigClick(pid, e) {
+    if (tut.open || !humanCanAct() || pid === ME) return;
+    var shift = !!(e && e.shiftKey) && canShoot(ui.state, 0, pid);
+    if (!shift && strikeSet()[ui.state.players[pid].node] !== undefined) { humanMove(ui.state.players[pid].node); return; }
+    if (!shift && canStrikeHere(pid)) { humanStrike(pid); return; }
     if (!canShoot(ui.state, 0, pid)) return;
     humanShoot(pid);
   }
@@ -1827,7 +1926,8 @@ aside {
   // Applies an engine move, then animates the figure along the path it took.
   async function doMove(pid, to, gen) {
     var s = ui.state, p = s.players[pid];
-    var path = shortestPath(s.map, p.node, to);
+    var path = movePath(s, pid, to);   // a sword strike walks around the other figures
+    var startPos = figPlace(pid);
     var before = {};
     s.map.itemIds.forEach(function (nid) { before[nid] = itemAt(s, nid); });
     if (!move(s, pid, to)) return false;
@@ -1841,7 +1941,7 @@ aside {
     renderPanel();
     clearHover();
     for (var i = 1; i < path.length; i++) {
-      await tween(pid, figPos(path[i - 1]), figPos(path[i]), STEP_MS);
+      await tween(pid, i === 1 ? startPos : figPos(path[i - 1]), figPos(path[i]), STEP_MS);
       if (gen !== ui.gen) return false;
       takeEpicEl(path[i]);   // visiting takes an epic
     }
@@ -1900,6 +2000,20 @@ aside {
     return true;
   }
 
+  // Applies an in-place sword strike (1 action) on the figure sharing pid's node.
+  async function doStrike(pid, tid, gen) {
+    var s = ui.state;
+    if (!swordStrike(s, pid, tid)) return false;
+    syncLog();
+    var anims = handleFx(drainFx(s));
+    renderPanel();
+    clearHover();
+    await playAnims(anims, gen);
+    if (gen !== ui.gen) return false;
+    render();
+    return true;
+  }
+
   // Applies an engine mine placement (1 action); the next render draws it from the state.
   async function doMine(pid, gen) {
     var s = ui.state;
@@ -1942,6 +2056,18 @@ aside {
           anims.push({ type: 'mineHit', pid: ev.pid, node: ev.node, damage: ev.damage, shielded: !!ev.shielded, kills: dead });
           break;
         }
+        case 'swordHit': {
+          var sdead = !s.players[ev.target].alive;
+          pushEvent({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded,
+            epicShield: !!ui.absorbed[ev.target], cls: ev.shielded ? '' : 'hit' });
+          delete ui.absorbed[ev.target];
+          if (sdead) pushEvent({ type: 'elim', pid: ev.target, cls: 'big' });
+          anims.push({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded, kills: sdead });
+          break;
+        }
+        case 'swordStep':
+          pushEvent({ type: 'swordStep', pid: ev.pid, to: ev.to, cls: 'sys' });
+          anims.push(ev); break;
       }
     });
     return anims;
@@ -1951,6 +2077,8 @@ aside {
     for (var i = 0; i < anims.length; i++) {
       if (gen !== ui.gen) return;
       if (anims[i].type === 'mineHit') await playMineHit(anims[i], gen);
+      else if (anims[i].type === 'swordHit') await playSwordHit(anims[i], gen);
+      else if (anims[i].type === 'swordStep') await playSwordStep(anims[i], gen);
       else if (anims[i].type === 'epicLand') await playEpicLand(anims[i], gen);
     }
   }
@@ -1973,6 +2101,29 @@ aside {
     if (fg) fg.classList.remove('flash');
     if (ev.kills && fg) fg.style.display = 'none';
   }
+  // Sword strike: a slash across the target, "SWORD −2" / shield text; the victim flashes.
+  async function playSwordHit(ev, gen) {
+    var fg = ui.figEls[ev.target];
+    if (!fg) return;
+    var b = figPlace(ev.target);
+    var slash = el('path', { d: 'M' + (b.x - 20) + ' ' + (b.y + 20) + 'L' + (b.x + 20) + ' ' + (b.y - 20), 'class': 'sword-slash', stroke: figColor(ev.pid) }, L.fx);
+    var txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? t('shot_sword_shielded') : t('shot_sword', { dmg: ev.damage }));
+    if (!ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(SHOT_MS);
+    if (slash.parentNode) slash.parentNode.removeChild(slash);
+    if (txt.parentNode) txt.parentNode.removeChild(txt);
+    if (gen !== ui.gen) return;
+    fg.classList.remove('flash');
+    if (ev.kills) fg.style.display = 'none';
+  }
+  // Sword over on a shared node: the holder slides to the nearest free node (the state already has it there).
+  async function playSwordStep(ev, gen) {
+    if (!ui.figEls[ev.pid] || !ui.state.map.nodes[ev.from]) return;
+    await tween(ev.pid, figPos(ev.from), figPos(ev.to), STEP_MS * 2);
+    if (gen !== ui.gen) return;
+    ui.state.players.forEach(function (q) { if (q.alive) setFig(q.id, figPlace(q.id)); });
+  }
   // An epic lands: a pulse at the node.
   async function playEpicLand(ev, gen) {
     var n = ui.state.map.nodes[ev.node];
@@ -1988,7 +2139,7 @@ aside {
   // Applies an engine shot, then draws the line + roll text and holds it.
   async function doShot(sid, tid, gen) {
     var s = ui.state;
-    var a = figPos(s.players[sid].node), b = figPos(s.players[tid].node);
+    var a = figPlace(sid), b = figPlace(tid);
     var res = shoot(s, sid, tid, ui.rng);
     if (!res) return null;
     syncLog();
@@ -2061,6 +2212,17 @@ aside {
   function humanMove(id) { humanAct(function (gen) { return doMove(ME, id, gen); }); }
   function humanShoot(tid) { humanAct(function (gen) { return doShot(ME, tid, gen); }); }
   function humanJump(id) { ui.jumpMode = false; humanAct(function (gen) { return doJump(ME, id, gen); }); }
+  // "Strike" button / click on the co-located enemy: in-place sword strike.
+  function strikeHereTarget() {
+    var s = ui.state;
+    if (!humanCanAct()) return null;
+    for (var i = 0; i < s.players.length; i++) if (i !== ME && canSwordStrike(s, ME, i)) return { id: i };
+    return null;
+  }
+  function humanStrike(tid) {
+    if (tut.open || !humanCanAct() || !canSwordStrike(ui.state, ME, tid)) return;
+    humanAct(function (gen) { return doStrike(ME, tid, gen); });
+  }
   // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides).
   function humanMine() {
     if (tut.open || !humanCanAct() || !canPlaceMine(ui.state, ME)) return;
@@ -2090,7 +2252,7 @@ aside {
     render();
   }
 
-  // Applies botAction's choices (move / shoot / jump / mine) until it ends the turn.
+  // Applies botAction's choices (move / shoot / jump / mine / strike) until it ends the turn.
   async function runBot(pid, gen) {
     var s = ui.state;
     for (var guard = 0; guard < 40; guard++) {
@@ -2103,6 +2265,7 @@ aside {
       else if (act.type === 'shoot') ok = await doShot(pid, act.target, gen);
       else if (act.type === 'jump') ok = await doJump(pid, act.to, gen);
       else if (act.type === 'mine') ok = await doMine(pid, gen);
+      else if (act.type === 'strike') ok = await doStrike(pid, act.target, gen);
       else { console.warn('botAction unknown', act); break; }
       if (gen !== ui.gen) return;
       if (!ok) { console.warn('botAction illegal ' + act.type, pid, act); break; }
@@ -2376,13 +2539,13 @@ aside {
           tText(s, 355, 118, lbls[2], 'mid muted');
           tText(s, 500, 118, lbls[3], 'mid muted');
           wrap.appendChild(s);
-          // the 8 categories: silver / gold effect
+          // the 9 categories: silver / gold effect (the sword is gold only)
           var rows = t('tut7_rows').split('|');
           var d = document.createElement('div');
           d.className = 'tut-items tut-epics';
           EPIC_CATS.forEach(function (cat, idx) {
             var svg = el('svg', { viewBox: '-17 -17 34 34', 'aria-hidden': 'true', focusable: 'false' });
-            drawEpic(svg, cat, idx % 2 ? 'gold' : 'silver', 0, 0, 1);
+            drawEpic(svg, cat, cat === 'sword' || idx % 2 ? 'gold' : 'silver', 0, 0, 1);
             var name = document.createElement('b'); name.textContent = t('epic_cat_' + cat);
             var desc = document.createElement('span'); desc.innerHTML = rows[idx];
             d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
@@ -2570,6 +2733,7 @@ aside {
   });
   $('btn-jump').addEventListener('click', toggleJump);
   $('btn-mine').addEventListener('click', humanMine);
+  $('btn-strike').addEventListener('click', function () { var tg = strikeHereTarget(); if (tg) humanStrike(tg.id); });
   // Keys: Space = mine, J = jump toggle, Esc = leave jump mode. Space never activates a focused
   // button here (it would end the turn by accident); Enter still does.
   function skipKey(e) {
