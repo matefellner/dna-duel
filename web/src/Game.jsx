@@ -228,6 +228,7 @@ export default function Game({ room, code, onLeave }) {
     });
     // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides, the server too).
     L.mine = () => { if (canAct() && G.canPlaceMine && G.canPlaceMine(shown, L.me)) intent({ t: 'mine' }); };
+    L.canMine = () => canAct() && !!G.canPlaceMine && G.canPlaceMine(shown, L.me);
     boardRef.current = board;
 
     function pushLog(entries) {
@@ -345,6 +346,7 @@ export default function Game({ room, code, onLeave }) {
           const prev = shown;
           const fresh = apply(item);
           const events = annotate(Array.isArray(item.msg.events) ? item.msg.events : [], st, fresh ? null : prev);
+          absorbed = {};   // clear per-message so a shot's epicAbsorb never taints a later mineHit
           if (!prev || fresh) board.render(st, L.me);   // nothing on the board to animate from yet
           for (const ev of events) {
             if (!alive) return;
@@ -446,11 +448,17 @@ export default function Game({ room, code, onLeave }) {
     };
     function down(e) {
       if (skip(e)) return;
-      if (isSpace(e)) { e.preventDefault(); if (!e.repeat && live.current.mine) live.current.mine(); }
-      else if ((e.key === 'j' || e.key === 'J') && !e.repeat) { if (live.current.toggleJump) live.current.toggleJump(); }
+      if (isSpace(e)) {
+        // Only intercept Space for mine placement when it is possible. Otherwise let it
+        // fall through so focused buttons (Leave, theme, language, end-screen) still activate.
+        const canMineNow = live.current.canMine && live.current.canMine();
+        if (canMineNow) { e.preventDefault(); if (!e.repeat && live.current.mine) live.current.mine(); }
+      } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) { if (live.current.toggleJump) live.current.toggleJump(); }
       else if (e.key === 'Escape' && live.current.jumpMode) { live.current.jumpMode = false; setJumpMode(false); }
     }
-    function up(e) { if (isSpace(e) && !skip(e)) e.preventDefault(); }
+    function up(e) {
+      if (isSpace(e) && !skip(e) && live.current.canMine && live.current.canMine()) e.preventDefault();
+    }
     document.addEventListener('keydown', down);
     document.addEventListener('keyup', up);
     return () => { document.removeEventListener('keydown', down); document.removeEventListener('keyup', up); };

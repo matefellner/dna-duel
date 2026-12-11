@@ -42,7 +42,7 @@
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
   --heal: #ff5468; --weapon: #3a3f4d; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee; --speed-ink: #062a33;
   --shield: #b9c3d1; --shield-shine: #ffffff; --shield-edge: #05060c; --shield-ring: #b9c3d1;
-  --mine: #0b0d16; --mine-light: #ff4d6d; --mine-disc: #5a2330;
+  --mine: #cfd5e2; --mine-light: #ff4d6d; --mine-disc: #5a2330;
   --silver0: #f4f6f9; --silver1: #8d98a8; --silver-edge: #d5dbe3;
   --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #ffd84a; --epic-ink: #1f2430;
   --btn: #e7e9f2; --btn-text: #12152a;
@@ -197,9 +197,9 @@ main.game-main {
 .bchip-epic.gold   { background: linear-gradient(135deg, var(--gold0), var(--gold1)); color: var(--epic-ink); border-color: var(--gold-edge); }
 .bchip svg.big { width: 16px; height: 16px; }
 
-.buttons { display: flex; gap: 8px; }
+.buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 .buttons button, .overlay button {
-  flex: 1; border: 0; border-radius: 10px; padding: 9px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: 8px 10px; font: inherit; font-weight: 600; cursor: pointer;
   background: var(--btn); color: var(--btn-text);
 }
 .buttons button.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }

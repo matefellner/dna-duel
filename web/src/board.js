@@ -498,8 +498,13 @@ export function createBoard(svg, opts) {
   function drawPlacedMine(m) {
     const n = nodes[m.node];
     if (!n) return;
-    const crowded = G.itemAt(S, m.node) !== null || (S.epics || []).some(e => e.node === m.node);
-    const x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    const isBase = n.kind === 'base';
+    const figHere = S.players.some(p => p.alive && p.node === m.node);
+    const crowded = G.itemAt(S, m.node) !== null || (S.epics || []).some(e => e.node === m.node) || figHere || isBase;
+    // On a base room: mines would cover text; offset to lower-right corner.
+    // Under a figure: shift same direction so the mine pokes out next to the figure.
+    const baseOffY = isBase ? 36 : 0;
+    const x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + baseOffY + 14 : n.y, k = crowded ? 0.65 : 0.9;
     const g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
     el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
     drawMine(g, x, y, k);
@@ -644,6 +649,10 @@ export function createBoard(svg, opts) {
         const freeUse = Math.min(r[id], S.freeMoves || 0);
         const free = freeUse ? tr('tip_move_free', { n: freeUse }) : '';
         lines.push([tr('tip_move', { cost: r[id], free, left: S.actions - (r[id] - freeUse) })]);
+        // Warn if the path crosses a visible enemy mine (the walk will stop there).
+        const vm = visibleMines();
+        const hasMineOnPath = path.slice(1).some(nid => vm.some(m => m.node === nid && m.owner !== me));
+        if (hasMineOnPath) lines.push([['warn', tr('tip_move_mine')]]);
       } else if (jumpMode()) {
         if (id !== S.players[me].node) lines.push([['warn', tr('tip_jump_out')]]);
       } else if (id !== S.players[me].node) {

@@ -235,7 +235,7 @@ return [
     text: tr('tut8_text').split('|'),
     pic() {
       const lbls = tr('tut8_lbl').split('|');
-      const s = tSvg(580, 170);
+      const s = tSvg(620, 170);
       // jump: straight line over the bonds to a dashed-ring target
       const a = [70, 110], b = [230, 60];
       tBond(s, a, [130, 140]); tBond(s, [130, 140], [190, 120]); tBond(s, [190, 120], b);
@@ -244,17 +244,17 @@ return [
       el('path', { d: 'M' + a[0] + ' ' + a[1] + 'Q' + 150 + ' ' + 10 + ' ' + b[0] + ' ' + b[1], 'class': 'tut-hop' }, s);
       tFig(s, 0, a[0], a[1], null, figLabel);
       tText(s, 150, 160, lbls[0], 'mid muted');
-      // mines: normal (owner colour ring) and own hidden one
-      [[370, figColor(2), false], [460, figColor(0), true]].forEach(m => {
+      // mines: normal (owner colour ring) and own hidden one; spaced to avoid label overlap
+      [[370, figColor(2), false], [465, figColor(0), true]].forEach(m => {
         const g = el('g', { 'class': 'mine' + (m[2] ? ' mine-hidden' : '') }, s);
         el('circle', { cx: m[0], cy: 70, r: 13, 'class': 'mine-ring', stroke: m[1] }, g);
         drawMine(g, m[0], 70, 1);
       });
-      drawItem(s, 'mine', 540, 70);
+      drawItem(s, 'mine', 565, 70);
       tText(s, 370, 108, lbls[1], 'mid muted');
-      tText(s, 460, 108, lbls[2], 'mid muted');
-      tText(s, 540, 108, lbls[3], 'mid muted');
-      tText(s, 455, 150, lbls[4], 'mid big');
+      tText(s, 465, 108, lbls[2], 'mid muted');
+      tText(s, 565, 108, lbls[3], 'mid muted');
+      tText(s, 460, 150, lbls[4], 'mid big');
       return s;
     }
   }

@@ -1255,6 +1255,38 @@ test('snapshot omits itemSeed, epicSeed, fx, and landSeat in epics', (t) => {
   assert.equal(injectedEpic.landSeat, undefined, 'landSeat stripped from epic in snapshot');
 });
 
+test('server redraws epicSeed from its own rng after newGame', (t) => {
+  // The hub/server calls state.epicSeed = Math.floor(rng() * 4294967296) right after newGame,
+  // so the epicSeed must differ from the value rules.newGame derived from itemSeed.
+  // We capture both values via a property setter on the state object returned by newGame.
+  let derivedEpicSeed = null;  // what rules.newGame set
+  let serverEpicSeed  = null;  // what the server then overwrote with
+  let seenCount = 0;
+  const recordRules = Object.assign({}, rules, {
+    newGame(seq, rng, players) {
+      const st = rules.newGame(seq, rng, players);
+      derivedEpicSeed = st.epicSeed;
+      let _epicSeed = st.epicSeed;
+      Object.defineProperty(st, 'epicSeed', {
+        configurable: true, enumerable: true,
+        get() { return _epicSeed; },
+        set(v) { _epicSeed = v; seenCount++; if (seenCount === 1) serverEpicSeed = v; }
+      });
+      return st;
+    }
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = createHub({ rules: recordRules, rng: rules.makeRng(999) });
+  const { fn: fn0, msgs: msgs0 } = mkSend();
+  const c0 = hub.open(fn0);
+  hub.message(c0, { t: 'hello', token: 'tok0', name: 'Alice' });
+  hub.message(c0, { t: 'create', public: true });
+  hub.message(c0, { t: 'start' });
+  assert.ok(derivedEpicSeed !== null, 'rules.newGame was called');
+  assert.ok(serverEpicSeed !== null, 'server set epicSeed after newGame');
+  assert.notStrictEqual(serverEpicSeed, derivedEpicSeed, 'server epicSeed differs from derived value');
+});
+
 test('shot event carries epicBurst and epicShield fields', (t) => {
   const { hub, ps } = startedGame(t, 1);
   const alice = ps[0];

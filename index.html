@@ -56,7 +56,7 @@
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
   --heal: #ff5468; --weapon: #3a3f4d; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee; --speed-ink: #062a33;
   --shield: #b9c3d1; --shield-shine: #ffffff; --shield-edge: #05060c; --shield-ring: #b9c3d1;
-  --mine: #0b0d16; --mine-light: #ff4d6d; --mine-disc: #5a2330;
+  --mine: #cfd5e2; --mine-light: #ff4d6d; --mine-disc: #5a2330;
   --silver0: #f4f6f9; --silver1: #8d98a8; --silver-edge: #d5dbe3;
   --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #ffd84a; --epic-ink: #1f2430;
   --btn: #e7e9f2; --btn-text: #12152a;
@@ -556,6 +556,7 @@ aside {
       tip_item_slot: 'Tárgyhely ({name}) — újratermelődik {n} kör múlva',
       tip_move: '→ {cost} lépés{free}, marad {left} akció',
       tip_move_free: ' ({n} ingyen)',
+      tip_move_mine: 'Figyelem: az úton idegen akna van — a lépés ott megáll',
       tip_occupied: 'Foglalt mező',
       tip_unreachable: 'Nem elérhető ({n} lépés)',
       tip_fig: '<b>{name}</b> — {hp} élet',
@@ -704,7 +705,7 @@ aside {
       log_epic_vanish: 'Eltűnt, senki nem vette fel: {tier} {cat} — {node}',
       log_mine_set: '{name}: akna lerakva — {node}',
       log_mine_set_you: 'Aknát raktál le — {node}',
-      log_mine_set_hidden: '{name}: rejtett akna lerakva — {node} (csak te látod)',
+      log_mine_set_hidden: '{name}: rejtett aknát rakott le — {node}',
       log_mine_set_hidden_you: 'Rejtett aknát raktál le — {node} (csak te látod)',
       log_mine_gone: '{name} aknája eltűnt — {node}',
       log_mine_gone_you: 'Az aknád eltűnt — {node}',
@@ -776,6 +777,7 @@ aside {
       tip_item_slot: 'Item slot ({name}) — respawns in {n} turn(s)',
       tip_move: '→ {cost} step(s){free}, {left} action(s) left',
       tip_move_free: ' ({n} free)',
+      tip_move_mine: 'Warning: the path crosses an enemy mine — you will stop there',
       tip_occupied: 'Occupied',
       tip_unreachable: 'Out of reach ({n} steps)',
       tip_fig: '<b>{name}</b> — {hp} HP',
@@ -924,7 +926,7 @@ aside {
       log_epic_vanish: 'Vanished unclaimed: {tier} {cat} — {node}',
       log_mine_set: '{name} laid a mine — {node}',
       log_mine_set_you: 'You laid a mine — {node}',
-      log_mine_set_hidden: '{name} laid a hidden mine — {node} (only you see it)',
+      log_mine_set_hidden: '{name} laid a hidden mine — {node}',
       log_mine_set_hidden_you: 'You laid a hidden mine — {node} (only you see it)',
       log_mine_gone: '{name}\'s mine expired — {node}',
       log_mine_gone_you: 'Your mine expired — {node}',
@@ -1519,8 +1521,13 @@ aside {
   function drawPlacedMine(m) {
     var s = ui.state, n = s.map.nodes[m.node];
     if (!n) return;
-    var crowded = itemAt(s, m.node) !== null || (s.epics || []).some(function (e) { return e.node === m.node; });
-    var x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    var isBase = n.kind === 'base';
+    var figHere = s.players.some(function (p) { return p.alive && p.node === m.node; });
+    var crowded = itemAt(s, m.node) !== null || (s.epics || []).some(function (e) { return e.node === m.node; }) || figHere || isBase;
+    // On a base room: mines would cover text; offset to lower-right corner.
+    // Under a figure: shift same direction so the mine pokes out next to the figure.
+    var baseOffY = isBase ? 36 : 0;
+    var x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + baseOffY + 14 : n.y, k = crowded ? 0.65 : 0.9;
     var g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
     el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
     drawMine(g, x, y, k);
@@ -1746,6 +1753,10 @@ aside {
         var freeUse = Math.min(r[id], s.freeMoves || 0);
         var freeStr = freeUse ? t('tip_move_free', { n: freeUse }) : '';
         lines.push(t('tip_move', { cost: r[id], free: freeStr, left: s.actions - (r[id] - freeUse) }));
+        // Warn if the path crosses a visible enemy mine (the walk will stop there).
+        var vm = visibleMines();
+        var hasMineOnPath = path.slice(1).some(function (nid) { return vm.some(function (m) { return m.node === nid && m.owner !== ME; }); });
+        if (hasMineOnPath) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
       } else if (ui.jumpMode) {
         if (id !== s.players[ME].node) lines.push('<span class="warn">' + t('tip_jump_out') + '</span>');
       } else if (id !== s.players[0].node) {
@@ -1872,8 +1883,8 @@ aside {
     if (!jump(s, pid, to)) return false;
     syncLog();
     pushEvent({ type: 'jump', pid: pid, to: to, cls: '' });
-    var anims = handleFx(drainFx(s));
     if (item !== null && itemAt(s, to) === null) pushEvent({ type: 'pickup', pid: pid, item: item, cls: 'sys' });
+    var anims = handleFx(drainFx(s));   // mineHit after pickup (matches server/web order)
     renderPanel();
     clearHover();
     var a = figPos(from), b = figPos(to);
@@ -2018,9 +2029,9 @@ aside {
     // Shield cost: rules.js already applied it; the UI only explains the difference.
     var hasShield = !!s.players[pid].shield;
     var shieldReduced = hasShield && n < roll;
+    handleFx(drainFx(s));   // epicHeal before the roll line (matches server/web event order)
     pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, dice: dice, cls: 'sys' });
     showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, dice: dice });
-    handleFx(drainFx(s));   // epicHeal (the heal epic ticks at the turn start)
     if (s.players[pid].isBot) {
       ui.busy = true;
       render();
@@ -2058,6 +2069,8 @@ aside {
   // J / "Jump" button: jump mode shows only the jump targets, so any click jumps.
   function toggleJump() {
     if (tut.open) return;
+    // Don't re-render during a bot animation or outside the human turn.
+    if (!humanCanAct() && !ui.jumpMode) return;
     ui.jumpMode = !ui.jumpMode && humanCanAct() && jumpTargets(ui.state, ME).length > 0;
     clearHover();
     render();
@@ -2383,7 +2396,7 @@ aside {
         text: t('tut8_text').split('|'),
         pic: function () {
           var lbls = t('tut8_lbl').split('|');
-          var s = tSvg(580, 170);
+          var s = tSvg(620, 170);
           // jump: straight line over the bonds to a dashed-ring target
           var a = [70, 110], b = [230, 60];
           tBond(s, a, [130, 140]); tBond(s, [130, 140], [190, 120]); tBond(s, [190, 120], b);
@@ -2393,16 +2406,17 @@ aside {
           tFig(s, 0, a[0], a[1]);
           tText(s, 150, 160, lbls[0], 'mid muted');
           // mines: someone else's (owner colour ring) and your own hidden one, then the mine item
-          [[370, figColor(2), false], [460, figColor(0), true]].forEach(function (m) {
+          // Spread positions to avoid label overlap at narrow viewports.
+          [[370, figColor(2), false], [465, figColor(0), true]].forEach(function (m) {
             var g = el('g', { 'class': 'mine' + (m[2] ? ' mine-hidden' : '') }, s);
             el('circle', { cx: m[0], cy: 70, r: 13, 'class': 'mine-ring', stroke: m[1] }, g);
             drawMine(g, m[0], 70, 1);
           });
-          drawItem(s, 'mine', 540, 70);
+          drawItem(s, 'mine', 565, 70);
           tText(s, 370, 108, lbls[1], 'mid muted');
-          tText(s, 460, 108, lbls[2], 'mid muted');
-          tText(s, 540, 108, lbls[3], 'mid muted');
-          tText(s, 455, 150, lbls[4], 'mid big');
+          tText(s, 465, 108, lbls[2], 'mid muted');
+          tText(s, 565, 108, lbls[3], 'mid muted');
+          tText(s, 460, 150, lbls[4], 'mid big');
           return s;
         }
       }
@@ -2566,11 +2580,17 @@ aside {
   function isSpace(e) { return e.code === 'Space' || e.key === ' '; }
   document.addEventListener('keydown', function (e) {
     if (skipKey(e)) return;
-    if (isSpace(e)) { e.preventDefault(); if (!e.repeat) humanMine(); }
-    else if ((e.key === 'j' || e.key === 'J') && !e.repeat) toggleJump();
+    if (isSpace(e)) {
+      // Only intercept Space for mine placement when it is possible. Otherwise let it
+      // fall through so focused buttons (Leave, theme, language, end-screen) still activate.
+      var canMineNow = humanCanAct() && canPlaceMine(ui.state, ME);
+      if (canMineNow) { e.preventDefault(); if (!e.repeat) humanMine(); }
+    } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) toggleJump();
     else if (e.key === 'Escape' && ui.jumpMode) { ui.jumpMode = false; clearHover(); render(); }
   });
-  document.addEventListener('keyup', function (e) { if (isSpace(e) && !skipKey(e)) e.preventDefault(); });
+  document.addEventListener('keyup', function (e) {
+    if (isSpace(e) && !skipKey(e) && humanCanAct() && canPlaceMine(ui.state, ME)) e.preventDefault();
+  });
   $('btn-new').addEventListener('click', newGameUI);
   $('ov-new').addEventListener('click', newGameUI);
 

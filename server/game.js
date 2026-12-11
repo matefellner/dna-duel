@@ -201,6 +201,10 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
 
   function start() {
     state = rules.newGame(seq, rng, seats.map(s => ({ name: s.name, human: s.human })));
+    // Redraw epicSeed from the server's own rng so it cannot be derived from itemSeed
+    // by an observer of item respawns (M1 security: epicSeed was deterministically derived
+    // from itemSeed in rules.newGame; server rng has advanced past the client's view).
+    state.epicSeed = Math.floor(rng() * 4294967296);
     beginTurn();
   }
 
