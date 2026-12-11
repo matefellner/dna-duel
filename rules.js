@@ -316,13 +316,19 @@ function newGame(seq, rng, seats) {
 
 // Respawned items are drawn from these (no weapon: only the 4 initial ones exist).
 var RESPAWN_TYPES = ['heal', 'burst', 'speed', 'shield'];
+// At most this many of a type on the board at once (ready or counting down); others unlimited.
+var ITEM_CAPS = { heal: 4, shield: 4 };
 
-// nextItemType(state) -> type; one mulberry32 step on state.itemSeed (deterministic per game).
-function nextItemType(state) {
+// nextItemType(state, slotId) -> type for slotId's respawn; one mulberry32 step on state.itemSeed
+// (deterministic per game). Types at their cap (counting every other slot) are left out.
+function nextItemType(state, slotId) {
+  var have = {};
+  for (var id in state.items) if (id !== slotId) have[state.items[id].type] = (have[state.items[id].type] || 0) + 1;
+  var pool = RESPAWN_TYPES.filter(function(t) { return !(t in ITEM_CAPS) || (have[t] || 0) < ITEM_CAPS[t]; });
   var seed = (state.itemSeed || 0) >>> 0;
   var x = makeRng(seed)();
   state.itemSeed = (seed + 0x6D2B79F5) >>> 0;
-  return RESPAWN_TYPES[Math.floor(x * RESPAWN_TYPES.length)];
+  return pool[Math.floor(x * pool.length)];
 }
 
 // itemAt(state, nodeId) -> type|null
@@ -584,7 +590,7 @@ function move(state, pid, toId) {
       }
       else if (itype === 'shield') player.shield = true;
       state.items[nodeId].readyAt = state.round + RESPAWN_ROUNDS;
-      state.items[nodeId].type = nextItemType(state);
+      state.items[nodeId].type = nextItemType(state, nodeId);
     }
   }
 

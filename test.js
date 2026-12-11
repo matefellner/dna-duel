@@ -1481,3 +1481,25 @@ test('respawn type is deterministic per game seed', () => {
   };
   assert.strictEqual(run(), run());
 });
+
+// --- caps: at most 4 heal and 4 shield on the board at once (ready or counting down) ---
+test('respawn keeps heal and shield at 4 or fewer', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(11));
+  const ids = Object.keys(s.items);
+  const count = type => ids.filter(id => s.items[id].type === type).length;
+  let sawFourHeal = false, sawFourShield = false;
+  for (let k = 0; k < 2000; k++) {
+    const id = ids[k % ids.length];
+    const pf = id.replace(/OP[12]$/, '');
+    s.turn = 0; s.round = 1; s.actions = 1; s.freeMoves = 0;
+    Object.assign(s.players[0], { node: pf + 'P', hp: 1, weapon: false, burst: 0, shield: false, speed: [] });
+    s.items[id].readyAt = 1;
+    assert.strictEqual(G2.move(s, 0, id), true);
+    assert.ok(count('heal') <= 4, 'heal ' + count('heal'));
+    assert.ok(count('shield') <= 4, 'shield ' + count('shield'));
+    if (count('heal') === 4) sawFourHeal = true;
+    if (count('shield') === 4) sawFourShield = true;
+  }
+  assert.ok(sawFourHeal && sawFourShield, 'caps are reached, not just never approached');
+});
