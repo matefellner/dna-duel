@@ -97,14 +97,13 @@ export function startDemo(board, { onPlayers } = {}) {
         let applied = false;
 
         if (act.type === 'move') {
-          const path = Array.from(G.movePath(state, pid, act.to));   // a sword strike walks around figures
+          const path = Array.from(G.walkedPath(state, pid, act.to));   // the nodes walked (mine / epic cuts)
           const before = path.slice(1).map(id => ({
             id,
             item: G.itemAt(state, id),
             readyAt: state.items[id] ? state.items[id].readyAt : null
           }));
           if (G.move(state, pid, act.to)) {
-            path.length = path.indexOf(state.players[pid].node) + 1;   // a mine stops the walk early
             const pickups = before
               .filter(b => b.item !== null && state.items[b.id].readyAt !== b.readyAt)
               .map(b => ({ id: b.id, item: b.item }));

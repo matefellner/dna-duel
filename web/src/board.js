@@ -6,12 +6,15 @@
 // animation). Engine functions are the classic globals from /rules.js; they are
 // only used for display (reach, hit chance, tooltips) — the server decides.
 //
-// createBoard(svg, { seq, t, onNode(id), onFig(pid), onJump(id)?, jumpMode()?, name(pid), canAct() })
+// createBoard(svg, { seq, t, onNode(id), onFig(pid), onJump(id)?, jumpMode()?, onStrike(pid)?, strikeMode()?, name(pid), canAct() })
 //   -> { render(state, me), refresh(), play(event) -> Promise, clearHover(), destroy() }
 // canAct() is the caller's input gate (own turn, not animating, no intent in flight);
 // refresh() re-applies reach/target highlights after that gate changes.
 // Jump epic: jump targets get a dashed ring; a click on one that is not walkable sends onJump(id).
 // jumpMode() true (the caller's "Jump" toggle) shows only the jump targets, so every click jumps.
+// Sword epic: strikeMode() true (the caller's "Strike" toggle, K) shows only the strike targets (gold dashed
+// rings on nodes and figures): a click strikes (a strike move via onNode, in place via onStrike), Shift+click
+// on an enemy still shoots. Outside strike mode an enemy click shoots and its node is no walk target.
 // t(key, params?) is the i18n translation function; falls back to English text if omitted.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
@@ -358,7 +361,9 @@ export function createBoard(svg, opts) {
     return n.kind === 'base' ? { x: n.x, y: n.y + 36 } : { x: n.x, y: n.y };
   }
   // Two figures on one node (sword): drawn side by side, a bit smaller (lower pid on the left).
-  const SHARE_DX = 17, SHARE_K = 0.78;
+  // Spaced so the badges of the two never touch (a corner badge reaches 43 units out at scale 1).
+  const SHARE_DX = 28, SHARE_K = 0.7;
+  const MINE_FIG_DY = 40;   // a mine under a standing figure is drawn this far above the node, outside the ring
   function figPlace(pid) {
     const p = S.players[pid], pos = figPos(p.node);
     const here = S.players.filter(q => q.alive && q.node === p.node).map(q => q.id);
@@ -368,9 +373,13 @@ export function createBoard(svg, opts) {
   function placeFigs() {
     S.players.forEach(p => { if (p.alive) setFig(p.id, figPlace(p.id)); });
   }
-  function strikeSet() { return canAct() && !jumpMode() && G.strikeTargets ? G.strikeTargets(S, me) : {}; }
+  function strikeMode() { return !jumpMode() && !!(opts.strikeMode && opts.strikeMode()); }
+  // strike moves offered now (strike mode only) / possible at all (for the "turn on strike mode" hint)
+  function strikeAll() { return canAct() && !jumpMode() && G.strikeTargets ? G.strikeTargets(S, me) : {}; }
+  function strikeSet() { return strikeMode() ? strikeAll() : {}; }
   // in-place sword strike: the enemy sharing our node
-  function canStrikeHere(pid) { return canAct() && !!G.canSwordStrike && G.canSwordStrike(S, me, pid); }
+  function canStrikeAny(pid) { return canAct() && !jumpMode() && !!G.canSwordStrike && G.canSwordStrike(S, me, pid); }
+  function canStrikeHere(pid) { return strikeMode() && canStrikeAny(pid); }
   function canAct() {
     return !destroyed && !!S && me >= 0 && S.over === null && S.turn === me && S.players[me].alive && opts.canAct();
   }
@@ -378,10 +387,17 @@ export function createBoard(svg, opts) {
   // { nodeId: true } of legal jump targets while input is open (empty without a jump epic)
   function jumpSet() {
     const out = {};
-    if (canAct() && G.jumpTargets && opts.onJump) G.jumpTargets(S, me).forEach(id => { out[id] = true; });
+    if (canAct() && !strikeMode() && G.jumpTargets && opts.onJump) G.jumpTargets(S, me).forEach(id => { out[id] = true; });
     return out;
   }
-  function walkable() { return canAct() && !jumpMode() ? G.reachable(S, me) : {}; }
+  // walk targets: strike mode = only the strike nodes; otherwise reachable without them (an enemy click shoots)
+  function walkable() {
+    if (!canAct() || jumpMode()) return {};
+    if (strikeMode()) return strikeSet();
+    const r = Object.assign({}, G.reachable(S, me));
+    Object.keys(strikeAll()).forEach(id => { delete r[id]; });
+    return r;
+  }
   // Mines the local viewer may see (the server already strips foreign hidden ones; the demo does not).
   function visibleMines() {
     return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || S.over !== null));
@@ -521,10 +537,14 @@ export function createBoard(svg, opts) {
     const isBase = n.kind === 'base';
     const figHere = S.players.some(p => p.alive && p.node === m.node);
     const crowded = G.itemAt(S, m.node) !== null || (S.epics || []).some(e => e.node === m.node) || figHere || isBase;
-    // On a base room: mines would cover text; offset to lower-right corner.
-    // Under a figure: shift same direction so the mine pokes out next to the figure.
-    const baseOffY = isBase ? 36 : 0;
-    const x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + baseOffY + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    // Base room: its upper-left corner (clear of the letter, the texts and the figures standing low in it).
+    // A figure (or two sharing the node) on it: above the figure(s), clear of the body, ring and badges.
+    // Next to an item or epic: the lower-right corner.
+    let x = n.x, y = n.y;
+    const k = crowded ? 0.65 : 0.9;
+    if (isBase) { x = n.x - 32; y = n.y - 38; }
+    else if (figHere) y = n.y - MINE_FIG_DY;
+    else if (crowded) { x = n.x + 14; y = n.y + 14; }
     const g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
     el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
     drawMine(g, x, y, k);
@@ -548,7 +568,7 @@ export function createBoard(svg, opts) {
     });
     S.players.forEach(p => {
       const other = p.id !== me && act && p.alive;
-      figEls[p.id].classList.toggle('target', other && G.canShoot(S, me, p.id));
+      figEls[p.id].classList.toggle('target', other && !strikeMode() && G.canShoot(S, me, p.id));
       figEls[p.id].classList.toggle('strike', other && (k[p.node] !== undefined || canStrikeHere(p.id)));
     });
     if (!act) clear(L.path);
@@ -670,8 +690,7 @@ export function createBoard(svg, opts) {
         el('polyline', { points: pts, 'class': 'hover-path strike-path' }, L.path);
         const freeUse = Math.min(st[id], S.freeMoves || 0);
         lines.push([['b', tr('tip_strike', { cost: st[id], dmg: G.SWORD_DMG || 2, left: S.actions - (st[id] - freeUse) })]]);
-        const vm = visibleMines();
-        if (path.slice(1, -1).some(nid => vm.some(m => m.node === nid && m.owner !== me))) lines.push([['warn', tr('tip_move_mine')]]);
+        strikeWarn(path, lines);
       } else if (jumpOnly) {
         const a = figPos(S.players[me].node), b = nodePos(id);
         el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'aim jump-aim' }, L.path);
@@ -689,12 +708,21 @@ export function createBoard(svg, opts) {
         if (hasMineOnPath) lines.push([['warn', tr('tip_move_mine')]]);
       } else if (jumpMode()) {
         if (id !== S.players[me].node) lines.push([['warn', tr('tip_jump_out')]]);
+      } else if (strikeMode()) {
+        if (id !== S.players[me].node) lines.push([['warn', tr('tip_strike_out')]]);
       } else if (id !== S.players[me].node) {
         const d = G.distances(map, S.players[me].node)[id];
         lines.push([['warn', G.occupied(S, id) ? tr('tip_occupied') : tr('tip_unreachable', { n: d })]]);
       }
     }
     showTip(lines, e);
+  }
+
+  // strike path warnings: a visible enemy mine or an epic on the way ends the move before the strike
+  function strikeWarn(path, lines) {
+    const vm = visibleMines(), way = path.slice(1, -1);
+    if (way.some(nid => vm.some(m => m.node === nid && m.owner !== me))) lines.push([['warn', tr('tip_move_mine')]]);
+    if (G.epicAt && way.some(nid => G.epicAt(S, nid))) lines.push([['warn', tr('tip_strike_epic')]]);
   }
 
   function onNodeClick(id) {
@@ -717,16 +745,20 @@ export function createBoard(svg, opts) {
       const sk = strikeSet()[p.node];
       if (sk !== undefined) {
         lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
-        const pts = G.movePath(S, me, p.node).map(nid => { const q = nodePos(nid); return q.x + ',' + q.y; }).join(' ');
+        const spath = G.movePath(S, me, p.node);
+        strikeWarn(spath, lines);
+        const pts = spath.map(nid => { const q = nodePos(nid); return q.x + ',' + q.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path strike-path' }, L.path);
       }
       else if (canStrikeHere(pid)) lines.push([['b', tr('tip_strike_here', { dmg: G.SWORD_DMG || 2, left: S.actions - 1 })]]);
-      if ((sk !== undefined || canStrikeHere(pid)) && G.canShoot(S, me, pid)) lines.push([tr('tip_strike_shift')]);
+      const striking = sk !== undefined || canStrikeHere(pid);
+      if (striking && G.canShoot(S, me, pid)) lines.push([tr('tip_strike_shift')]);
+      else if (!strikeMode() && (strikeAll()[p.node] !== undefined || canStrikeAny(pid))) lines.push([tr('tip_strike_hint')]);
       const d = G.distances(map, S.players[me].node)[p.node];
       lines.push([tr('tip_dist', { d, range: G.range(S, me) })]);
       lines.push([tr('tip_hit_chance').split('{pct}')[0], ['b', Math.round(G.hitChance(S, me, pid) * 100) + '%'], tr('tip_hit_chance').split('{pct}')[1] || '']);
       if (G.canShoot(S, me, pid)) {
-        lines.push([tr('tip_shoot')]);
+        if (!strikeMode()) lines.push([tr('tip_shoot')]);
         const a = figPlace(me), tgt = figPlace(pid);
         el('line', { x1: a.x, y1: a.y, x2: tgt.x, y2: tgt.y, 'class': 'aim' }, L.path);
       } else if (S.actions < 2) {
@@ -738,13 +770,14 @@ export function createBoard(svg, opts) {
     showTip(lines, e);
   }
 
-  // Click on an enemy: a sword strike when one is possible (walk onto it / in place), else a shot.
-  // Shift+click always shoots.
+  // Click on an enemy: a shot. In strike mode a sword strike (walk onto it / in place); Shift+click shoots there.
   function onFigClick(pid, e) {
     if (!canAct() || pid === me) return;
-    const shift = !!(e && e.shiftKey) && G.canShoot(S, me, pid);
-    if (!shift && strikeSet()[S.players[pid].node] !== undefined) { clearHover(); opts.onNode(S.players[pid].node); return; }
-    if (!shift && canStrikeHere(pid) && opts.onStrike) { clearHover(); opts.onStrike(pid); return; }
+    if (strikeMode() && !(e && e.shiftKey)) {
+      if (strikeSet()[S.players[pid].node] !== undefined) { clearHover(); opts.onNode(S.players[pid].node); }
+      else if (canStrikeHere(pid) && opts.onStrike) { clearHover(); opts.onStrike(pid); }
+      return;
+    }
     if (!G.canShoot(S, me, pid)) return;
     clearHover();
     opts.onFig(pid);

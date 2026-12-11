@@ -1581,6 +1581,59 @@ test('sword: a move intent ending on an enemy strikes it (move event, then sword
   assert.equal(last(alice.msgs).code, 'invalid', 'one strike per turn');
 });
 
+// withSword plus a landed epic on node `at(path)` of the strike path (path = movePath to the victim)
+function withSwordEpic(at) {
+  const base = withSword(0, 1, twoAway);
+  let done = false;
+  return Object.assign({}, base, {
+    rollActions(state, rng) {
+      const r = base.rollActions(state, rng);
+      if (!done && state.turn === 0) {
+        done = true;
+        const path = Array.from(rules.movePath(state, 0, state.players[1].node));
+        state.epics = [{ node: at(path), cat: 'weapon', tier: 'silver', landRound: state.round, landSeat: 0, landed: true }];
+      }
+      return r;
+    }
+  });
+}
+
+test('sword: the move event carries the whole strike path when the sword is replaced on the target node', (t) => {
+  // an epic on the target node: strike, pickup, step off; the move path still ends on the victim's node
+  const g = gameRoom(t, 2, 7, withSwordEpic(path => path[path.length - 1]));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const before = lastOf(alice.msgs, 'state').state;
+  const to = before.players[1].node;
+  const full = Array.from(rules.movePath(Object.assign({}, before, { map: rules.buildMap('ACTG') }), 0, to));
+  g.hub.message(alice.cid, { t: 'move', to });
+  for (const who of [alice, bob]) {
+    const st = lastOf(who.msgs, 'state');
+    assert.deepEqual(st.events.map(e => e.type), ['move', 'swordHit', 'epicPick', 'swordStep']);
+    assert.deepEqual(st.events[0].path, full, 'whole strike path, not cut by the step-off');
+    assert.equal(st.events[3].from, to);
+    assert.notEqual(st.state.players[0].node, to, 'stepped off');
+    assert.equal(st.state.actions, 4);
+  }
+});
+
+test('sword: an epic on a strike\'s way ends the move there; the move event path stops on it', (t) => {
+  const g2 = gameRoom(t, 2, 7, withSwordEpic(path => path[1]));
+  g2.hub.message(g2.ps[0].cid, { t: 'start' });
+  const a2 = g2.ps[0];
+  const b2 = lastOf(a2.msgs, 'state').state;
+  const to2 = b2.players[1].node;
+  const mid = Array.from(rules.movePath(Object.assign({}, b2, { map: rules.buildMap('ACTG') }), 0, to2))[1];
+  g2.hub.message(a2.cid, { t: 'move', to: to2 });
+  const st2 = lastOf(a2.msgs, 'state');
+  assert.deepEqual(st2.events.map(e => e.type), ['move', 'epicPick']);
+  assert.deepEqual(st2.events[0].path, [b2.players[0].node, mid]);
+  assert.equal(st2.state.players[0].node, mid);
+  assert.equal(st2.state.players[1].hp, b2.players[1].hp, 'no strike');
+  assert.equal(st2.state.actions, 5);
+  assert.equal(st2.state.struck, false);
+});
+
 test('sword: in-place strike intent for 1 action; bad / repeated / sword-less strikes are invalid', (t) => {
   const g = gameRoom(t, 2, 7, withSword(0, 1, s => s.players[0].node, 3));
   g.hub.message(g.ps[0].cid, { t: 'start' });

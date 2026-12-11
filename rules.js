@@ -874,13 +874,26 @@ function strikeTargets(state, pid) {
   return out;
 }
 
-// movePath(state, pid, toId) -> [nodeId] | null — the path move() takes to toId before any mine cut:
+// movePath(state, pid, toId) -> [nodeId] | null — the path move() takes to toId before any cut (walkedPath):
 // the strike path for a strike target, else shortestPath.
 function movePath(state, pid, toId) {
   var from = state.players[pid].node;
   if (strikeTargets(state, pid)[toId] === undefined) return shortestPath(state.map, from, toId);
   var prev = strikeBfs(state, pid).prev, path = [];
   for (var x = toId; x !== null; x = prev[x]) path.unshift(x);
+  return path;
+}
+
+// walkedPath(state, pid, toId) -> [nodeId] | null — the nodes move() actually walks to toId: movePath cut at
+// the first node whose mine goes off for pid (mineTrap) and, for a strike move, at the first node on the way
+// with an epic lying there (taking it replaces the sword: no strike, the move ends on that node).
+function walkedPath(state, pid, toId) {
+  var path = movePath(state, pid, toId);
+  if (!path) return path;
+  var strike = figuresAt(state, toId, pid).length > 0;
+  for (var t = 1; t < path.length; t++) {
+    if (mineTrap(state, pid, path[t]) || (strike && t < path.length - 1 && epicAt(state, path[t]))) return path.slice(0, t + 1);
+  }
   return path;
 }
 
@@ -1075,8 +1088,9 @@ function jump(state, pid, toId) {
 // Mines: the first node of the path with a mine that goes off for pid (mineTrap) ends the move there;
 // only those steps are paid, the mine goes off (triggerMine), then that node's pickup (if still alive).
 // Sword: toId in strikeTargets = a strike move (movePath avoids the other figures); on arrival the figure
-// there is struck (strikeHit; decided at the start, even if a pickup on the way replaced the sword), then
-// the node's pickup, then swordCheck. A mine on the way stops the move before the target: no strike.
+// there is struck (strikeHit), then (game still on) the node's pickup, then swordCheck. A mine on the way
+// stops the move before the target: no strike. An epic on the way replaces the sword: the move ends on that
+// node (its pickup), no strike, only the steps walked are paid (walkedPath gives the walked nodes).
 // Pickup rules: heal taken only if hp < MAX_HP (hp+1); weapon only if !weapon.
 // Items that don't apply stay in place. An epic lying on a visited node is always taken
 // (replaces the held one, fx 'epicPick').
@@ -1089,11 +1103,10 @@ function move(state, pid, toId) {
   var player = state.players[pid];
   // ending on another figure's node is a sword strike (path around the other figures)
   var victims = figuresAt(state, toId, pid);
-  var path = movePath(state, pid, toId);
-  // a mine on the path stops the move there: only the steps walked are paid
-  var trapAt = -1;
-  for (var t = 1; t < path.length; t++) if (mineTrap(state, pid, path[t])) { trapAt = t; break; }
-  if (trapAt > 0) path = path.slice(0, trapAt + 1);
+  // a mine (or, for a strike move, an epic) on the way ends the move there: only the steps walked are paid
+  var path = walkedPath(state, pid, toId);
+  var end = path[path.length - 1];
+  var trapped = path.length > 1 && !!mineTrap(state, pid, end);
   var cost = path.length - 1;
 
   // Pay cost first (freeMoves before actions); pickup effects do not retroactively cover this move
@@ -1102,19 +1115,21 @@ function move(state, pid, toId) {
   state.actions -= (cost - fromFree);
 
   // Apply item pickups on every node visited after the start
-  var strike = trapAt < 0 && victims.length > 0;
-  for (var i = 1; i < path.length - (trapAt > 0 || strike ? 1 : 0); i++) pickupAt(state, pid, path[i]);
+  var strike = !trapped && end === toId && victims.length > 0;
+  for (var i = 1; i < path.length - (trapped || strike ? 1 : 0); i++) pickupAt(state, pid, path[i]);
 
-  player.node = path[path.length - 1];
+  player.node = end;
   state.log.push('P' + pid + ' moved to ' + player.node + ' (cost ' + cost + ')');
-  if (trapAt > 0) {
+  if (trapped) {
     triggerMine(state, pid, player.node);
     if (player.alive) pickupAt(state, pid, player.node);
   } else if (strike) {
-    // the strike, then the target node's pickup; if that replaced the sword, the holder steps off
+    // the strike, then (game still on) the target node's pickup; if that replaced the sword, the holder steps off
     strikeHit(state, pid, victims[0]);
-    pickupAt(state, pid, player.node);
-    swordCheck(state, pid);
+    if (state.over === null) {
+      pickupAt(state, pid, player.node);
+      swordCheck(state, pid);
+    }
   }
   return true;
 }
@@ -1603,7 +1618,8 @@ function botAction(state, pid) {
         cost = sbfs.dist[vnode];
         if (cost === undefined || cost > budget) continue;
         var spath = [], crossed = false;
-        for (var sx2 = sbfs.prev[vnode]; sx2 !== player.node; sx2 = sbfs.prev[sx2]) { if (trap[sx2]) crossed = true; spath.unshift(sx2); }
+        // an epic on the way would replace the sword before the strike (move() stops there): no strike plan
+        for (var sx2 = sbfs.prev[vnode]; sx2 !== player.node; sx2 = sbfs.prev[sx2]) { if (trap[sx2] || epicAt(state, sx2)) crossed = true; spath.unshift(sx2); }
         if (crossed) continue;
         wv = walkPath(spath);
         aLeft = state.actions - Math.max(0, cost - free);

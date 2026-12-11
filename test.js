@@ -2597,6 +2597,30 @@ test('sword: when it ends on a shared node the holder steps to the nearest free 
   assert.deepStrictEqual(plain(G2.drainFx(s4)).map(f => f.type), ['swordHit', 'epicPick', 'swordStep']);
 });
 
+test('sword: an epic on the way replaces the sword: the move ends there, no strike, steps walked paid', () => {
+  const G2 = load();
+  const s = swordState(G2);
+  s.epics = [epicEntry('L0.C2', 'weapon', 'silver')];
+  assert.deepStrictEqual(Array.from(G2.movePath(s, 0, 'L0.C3')), ['L0.C1', 'L0.C2', 'L0.C3']);
+  assert.deepStrictEqual(Array.from(G2.walkedPath(s, 0, 'L0.C3')), ['L0.C1', 'L0.C2'], 'cut at the epic');
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.deepStrictEqual([s.players[0].node, s.players[0].epic.cat, s.players[1].hp, s.struck, s.actions],
+    ['L0.C2', 'weapon', 5, false, 5]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)).map(f => f.type), ['epicPick']);
+  // a plain move is not cut by an epic on the way (it is picked up as usual)
+  const s2 = swordState(G2);
+  s2.epics = [epicEntry('L0.C2', 'weapon', 'silver')];
+  s2.players[1].node = 'L0.P';
+  assert.deepStrictEqual(Array.from(G2.walkedPath(s2, 0, 'L0.C3')), ['L0.C1', 'L0.C2', 'L0.C3']);
+  // the bot does not plan a strike through an epic
+  const s3 = swordState(G2);
+  s3.epics = [epicEntry('L0.C2', 'weapon', 'silver')];
+  s3.players[0].isBot = true; s3.players[0].profile = 'hunter';
+  s3.players[1].hp = 2; s3.actions = 2;
+  const a = plain(G2.botAction(s3, 0));
+  assert.ok(!(a.type === 'move' && a.to === 'L0.C3'), 'no strike move through the epic: ' + JSON.stringify(a));
+});
+
 test('sword: holder death leaves the target alone; the victim can die too', () => {
   const G2 = load();
   const s = swordState(G2);
@@ -2640,6 +2664,15 @@ test('sword: a killing strike ends the game; state survives a JSON round trip', 
   assert.strictEqual(c.players[1].alive, false);
   assert.strictEqual(c.over, 'win');
   assert.strictEqual(G2.move(c, 0, 'L0.C4'), false, 'over');
+  // after the winning strike nothing more runs: no pickup, no step-off
+  const s2 = swordState(G2);
+  s2.players[2].alive = false; s2.players[3].alive = false;
+  s2.players[1].hp = 2;
+  s2.epics = [epicEntry('L0.C3', 'weapon', 'silver')];
+  assert.ok(G2.move(s2, 0, 'L0.C3'));
+  assert.strictEqual(s2.over, 'win');
+  assert.deepStrictEqual([s2.players[0].node, s2.players[0].epic.cat, s2.epics.length], ['L0.C3', 'sword', 1]);
+  assert.deepStrictEqual(plain(G2.drainFx(s2)).map(f => f.type), ['swordHit']);
   // multiplayer: the last other figure falls to an in-place strike
   const m = mineState(G2);
   m.round = 15; m.players[2].alive = false; m.players[3].alive = false;

@@ -130,15 +130,15 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   // Returns true if the engine accepted the move.
   function doMove(pid, to) {
     if (typeof to !== 'string' || !hasOwn(rules.reachable(state, pid), to)) return false;
-    // movePath: a sword strike move walks around the other figures (fx swordHit follows the move event)
-    const path = Array.from(rules.movePath(state, pid, to));
+    // walkedPath: the nodes the move will walk (a sword strike walks around the other figures; a mine, or an
+    // epic on a strike's way, ends it early); fx swordHit / swordStep follow the move event
+    const path = Array.from(rules.walkedPath(state, pid, to));
     const before = path.slice(1).map(id => ({
       id,
       item: rules.itemAt(state, id),
       readyAt: state.items[id] ? state.items[id].readyAt : null
     }));
     if (!rules.move(state, pid, to)) return false;
-    path.length = path.indexOf(state.players[pid].node) + 1;   // a mine stops the walk early
     const pickups = before
       .filter(b => b.item !== null && state.items[b.id].readyAt !== b.readyAt)
       .map(b => ({ id: b.id, item: b.item }));

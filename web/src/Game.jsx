@@ -178,6 +178,7 @@ export default function Game({ room, code, onLeave }) {
   const [endHidden, setEndHidden] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [jumpMode, setJumpMode] = useState(false);   // "Jump" toggle: board shows only jump targets
+  const [strikeMode, setStrikeMode] = useState(false);   // "Strike" toggle (K): board shows only strike targets
 
   const svgRef = useRef(null);
   const rulesBtnRef = useRef(null);
@@ -190,6 +191,7 @@ export default function Game({ room, code, onLeave }) {
   live.current.tutOpen = tutOpen;
   live.current.t = t;
   live.current.jumpMode = jumpMode;
+  live.current.strikeMode = strikeMode;
 
   // ---------------------------------------------------------------- playback queue + board
   useEffect(() => {
@@ -229,16 +231,15 @@ export default function Game({ room, code, onLeave }) {
       name: pid => pn(pid, shown),
       canAct,
       jumpMode: () => !!L.jumpMode,
-      onNode: id => intent({ t: 'move', to: id }),
+      strikeMode: () => !!L.strikeMode,
+      onNode: id => { if (L.strikeMode) { L.strikeMode = false; setStrikeMode(false); } intent({ t: 'move', to: id }); },
       onFig: pid => intent({ t: 'shoot', target: pid }),
-      onStrike: pid => intent({ t: 'strike', target: pid }),
+      onStrike: pid => { L.strikeMode = false; setStrikeMode(false); intent({ t: 'strike', target: pid }); },
       onJump: id => { L.jumpMode = false; setJumpMode(false); intent({ t: 'jump', to: id }); }
     });
     // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides, the server too).
     L.mine = () => { if (canAct() && G.canPlaceMine && G.canPlaceMine(shown, L.me)) intent({ t: 'mine' }); };
     L.canMine = () => canAct() && !!G.canPlaceMine && G.canPlaceMine(shown, L.me);
-    // "Strike" button: in-place sword strike on the enemy sharing the own node.
-    L.strike = pid => { if (canAct() && G.canSwordStrike && G.canSwordStrike(shown, L.me, pid)) intent({ t: 'strike', target: pid }); };
     boardRef.current = board;
 
     function pushLog(entries) {
@@ -447,7 +448,6 @@ export default function Game({ room, code, onLeave }) {
       L.intent = null;
       L.gateChanged = null;
       L.mine = null;
-      L.strike = null;
     };
   }, [map]);   // not lang: a switch must not reset the session (log, pending, auto-end)
 
@@ -455,10 +455,10 @@ export default function Game({ room, code, onLeave }) {
   useEffect(() => { if (boardRef.current) boardRef.current.relabel(t); }, [lang]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-evaluate highlights whenever an input gate changes (tutorial, room status, seat).
-  useEffect(() => { if (live.current.gateChanged) live.current.gateChanged(); }, [tutOpen, room.status, me, busy, pending, jumpMode]);
+  useEffect(() => { if (live.current.gateChanged) live.current.gateChanged(); }, [tutOpen, room.status, me, busy, pending, jumpMode, strikeMode]);
 
-  // Keys: Space = mine, J = jump toggle, Esc = leave jump mode. Space never activates a focused
-  // button here (it would end the turn by accident); Enter still does.
+  // Keys: Space = mine (intercepted only while a mine can be placed; otherwise a focused button gets it),
+  // J = jump toggle, K = strike toggle, Esc = leave jump / strike mode.
   useEffect(() => {
     const isSpace = e => e.code === 'Space' || e.key === ' ';
     const skip = e => {
@@ -474,7 +474,9 @@ export default function Game({ room, code, onLeave }) {
         const canMineNow = live.current.canMine && live.current.canMine();
         if (canMineNow) { e.preventDefault(); if (!e.repeat && live.current.mine) live.current.mine(); }
       } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) { if (live.current.toggleJump) live.current.toggleJump(); }
+      else if ((e.key === 'k' || e.key === 'K') && !e.repeat) { if (live.current.toggleStrike) live.current.toggleStrike(); }
       else if (e.key === 'Escape' && live.current.jumpMode) { live.current.jumpMode = false; setJumpMode(false); }
+      else if (e.key === 'Escape' && live.current.strikeMode) { live.current.strikeMode = false; setStrikeMode(false); }
     }
     function up(e) {
       if (isSpace(e) && !skip(e) && live.current.canMine && live.current.canMine()) e.preventDefault();
@@ -529,6 +531,7 @@ export default function Game({ room, code, onLeave }) {
     const on = !live.current.jumpMode && myTurnOpen && jumpable.length > 0;
     live.current.jumpMode = on;
     setJumpMode(on);
+    if (on && live.current.strikeMode) { live.current.strikeMode = false; setStrikeMode(false); }
   }
   live.current.toggleJump = toggleJump;
   // Jump mode ends by itself when there is nothing left to jump to (jumped, turn over, epic gone).
@@ -536,11 +539,24 @@ export default function Game({ room, code, onLeave }) {
     if (jumpMode && !jumpable.length) { live.current.jumpMode = false; setJumpMode(false); }
   }, [jumpMode, jumpable.length]);
   function placeMine() { if (live.current.mine) live.current.mine(); }
-  // Sword epic: the in-place strike button (a strike move is a click on the enemy / its node).
+  // Sword epic: the "Strike" toggle (K). In strike mode the board offers only the strike targets (strike
+  // moves and the in-place strike); outside it a click on an enemy shoots.
   const hasSword = !!(myEpic && myEpic.cat === 'sword');
-  const strikeHere = hasSword && myTurnOpen && G.canSwordStrike
-    ? s.players.filter(p => p.id !== me && G.canSwordStrike(s, me, p.id)).map(p => p.id) : [];
-  function strikeNow() { if (strikeHere.length && live.current.strike) live.current.strike(strikeHere[0]); }
+  const strikeOpen = hasSword && canActFor(s, me, room.status !== 'playing');
+  const strikeable = strikeOpen && G.strikeTargets && G.canSwordStrike
+    ? Object.keys(G.strikeTargets(s, me)).length + s.players.filter(p => p.id !== me && G.canSwordStrike(s, me, p.id)).length : 0;
+  const strikeOn = strikeMode && strikeable > 0;
+  function toggleStrike() {
+    const on = !live.current.strikeMode && myTurnOpen && strikeable > 0;
+    live.current.strikeMode = on;
+    setStrikeMode(on);
+    if (on && live.current.jumpMode) { live.current.jumpMode = false; setJumpMode(false); }
+  }
+  live.current.toggleStrike = toggleStrike;
+  // Strike mode ends by itself when nothing is left to strike (struck, turn over, sword gone).
+  useEffect(() => {
+    if (strikeMode && !strikeable) { live.current.strikeMode = false; setStrikeMode(false); }
+  }, [strikeMode, strikeable]);
   const pname = pid => displayName(s && s.players[pid], room.seats[pid], pid, me, t);
   const logCtx = { t, map, me, seats: room.seats };
   const errMsg = errCode ? (t('error_' + errCode) === 'error_' + errCode ? t('error_unknown') : t('error_' + errCode)) : '';
@@ -562,7 +578,7 @@ export default function Game({ room, code, onLeave }) {
   let status = '';
   if (s) {
     if (isOver) status = endTitle + '.';
-    else if (s.turn === me) status = myTurnOpen ? (jumpOn ? t('status_jump_mode') : t('status_your_turn')) : t('status_your_turn_wait');
+    else if (s.turn === me) status = myTurnOpen ? (jumpOn ? t('status_jump_mode') : strikeOn ? t('status_strike_mode') : t('status_your_turn')) : t('status_your_turn_wait');
     else status = t('status_their_turn', { name: pname(s.turn) });
   }
   const secs = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
@@ -670,7 +686,8 @@ export default function Game({ room, code, onLeave }) {
                 onClick={toggleJump} title={t('btn_jump_title')}>{t('btn_jump')}<kbd>J</kbd></button>
             )}
             {!spectator && hasSword && (
-              <button type="button" disabled={!strikeHere.length} onClick={strikeNow} title={t('btn_strike_title')}>{t('btn_strike')}</button>
+              <button type="button" className="toggle" aria-pressed={strikeOn} disabled={!myTurnOpen || !strikeable}
+                onClick={toggleStrike} title={t('btn_strike_title')}>{t('btn_strike')}<kbd>K</kbd></button>
             )}
             {!spectator && mineCount > 0 && (
               <button type="button" disabled={!canMine} onClick={placeMine} title={t('btn_mine_title')}>

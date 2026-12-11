@@ -451,7 +451,7 @@ aside {
     <div class="buttons" id="act-btns" hidden>
       <button type="button" id="btn-jump" class="toggle" aria-pressed="false" hidden disabled></button>
       <button type="button" id="btn-mine" hidden disabled></button>
-      <button type="button" id="btn-strike" hidden disabled></button>
+      <button type="button" id="btn-strike" class="toggle" aria-pressed="false" hidden disabled></button>
     </div>
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
@@ -675,7 +675,7 @@ aside {
       epic_mine_silver: '2 rejtett akna töltet nélkül; csak te látod őket',
       epic_mine_gold: '4 rejtett akna töltet nélkül; csak te látod őket',
       epic_sword_silver: 'nincs ezüst kard (csak arany)',
-      epic_sword_gold: 'lépj rá egy ellenfélre: 2 sebzés dobás nélkül, és rajta maradsz; ott helyben is lecsaphatsz (1 akció); körönként 1 csapás',
+      epic_sword_gold: 'Kard módban (K) lépj rá egy ellenfélre: 2 sebzés dobás nélkül, és rajta maradsz; ott helyben is lecsaphatsz (1 akció); körönként 1 csapás',
       bonus_epic_chip: '{tier} {cat}',
       bonus_epic_chip_own: '{tier} {cat} · {n} kör',
       bonus_epic_uses: ' ({n} maradt)',
@@ -694,6 +694,10 @@ aside {
       tip_strike: 'Kardcsapás: {cost} lépés, {dmg} sebzés dobás nélkül, marad {left} akció',
       tip_strike_here: 'Kattints a kardcsapáshoz helyben: {dmg} sebzés, 1 akció, marad {left}',
       tip_strike_shift: 'Shift+kattintás: lövés helyette',
+      tip_strike_epic: 'Figyelem: az úton epikus tárgy van — felveszed, a kard elvész, és a lépés ott megáll',
+      tip_strike_hint: 'Kardcsapás: kapcsold be a Kard módot (K vagy a Kard gomb)',
+      tip_strike_out: 'Kard módban csak az arany karikás ellenfélre csaphatsz le',
+      status_strike_mode: 'Kard: kattints egy arany karikás ellenfélre (K / Esc: vissza).',
       shot_mine: 'AKNA −{dmg}',
       shot_mine_shielded: 'AKNA · PAJZS',
       shot_sword: 'KARD −{dmg}',
@@ -707,7 +711,7 @@ aside {
       btn_mine: 'Akna ×{n}',
       btn_mine_title: 'Akna lerakása a meződre (Szóköz), 1 akció',
       btn_strike: 'Kard',
-      btn_strike_title: 'Kardcsapás a veled egy mezőn álló ellenfélre, 1 akció',
+      btn_strike_title: 'Kard mód be/ki (K): a lecsapható ellenfelek arany karikát kapnak, a kattintás lecsap',
       key_space: 'Szóköz',
       log_jump: '{name} ugrott → {node}',
       log_jump_you: 'Ugrottál → {node}',
@@ -752,7 +756,7 @@ aside {
       tut7_title: 'Epikus tárgyak',
       tut7_text: '<b>15 körönként</b> egy epikus tárgy érkezik (15., 30., 45. kör…). <b>6 körrel előtte</b> mindenki látja a helyét: visszaszámláló gyűrű, a szint kerete és a kategória ikonja.|Két szint: <b>ezüst</b> (70%) és <b>arany</b> (30%), 9 kategória (a kard csak arany). Aki a landoláskor ott áll, azonnal megkapja; különben ott marad, amíg valaki rá nem lép vagy át nem megy rajta.|A fel nem vett tárgy <b>10 kör</b> múlva eltűnik a pályáról.|Felvétel után <b>8 körig</b> tart; egyszerre egy lehet nálad, az új lecseréli a régit. A hátralévő köreidet <b>csak te látod</b> (a jelvényen és a panelen), a többiek csak a jelvényt.',
       tut7_lbl: 'érkezik: még 4 kör|a pályán: 7 körig|nálad: még 5 kör|másnál: szám nélkül',
-      tut7_rows: 'ezüst: +1 élet minden 2. saját körben · arany: minden saját körben (max 5)|ezüst: +1 lőtáv · arany: +2 lőtáv|ezüst: a kör első lövése dupla sebzés · arany: minden lövés dupla|ezüst: +1 ingyen lépés körönként · arany: +2|ezüst: elnyeli az első 3 találatot · arany: mindet (nincs −1 akció)|ezüst: védő +1 · arany: védő +2 — nehezebb eltalálni|körönként 1 ugrás légvonalban, kötésektől függetlenül, 1 akció · ezüst: kis sugár · arany: nagy sugár|ezüst: 2 · arany: 4 rejtett akna, töltet nélkül; csak te látod őket|csak arany: lépj rá egy ellenfélre — 2 sebzés dobás nélkül, rajta maradsz, és helyben újra lecsaphatsz (1 akció); körönként 1 csapás',
+      tut7_rows: 'ezüst: +1 élet minden 2. saját körben · arany: minden saját körben (max 5)|ezüst: +1 lőtáv · arany: +2 lőtáv|ezüst: a kör első lövése dupla sebzés · arany: minden lövés dupla|ezüst: +1 ingyen lépés körönként · arany: +2|ezüst: elnyeli az első 3 találatot · arany: mindet (nincs −1 akció)|ezüst: védő +1 · arany: védő +2 — nehezebb eltalálni|körönként 1 ugrás légvonalban, kötésektől függetlenül, 1 akció · ezüst: kis sugár · arany: nagy sugár|ezüst: 2 · arany: 4 rejtett akna, töltet nélkül; csak te látod őket|csak arany: Kard módban (K) lépj rá egy ellenfélre — 2 sebzés dobás nélkül, rajta maradsz, és helyben újra lecsaphatsz (1 akció); körönként 1 csapás',
       tut8_title: 'Ugrás, akna',
       tut8_text: '<b>Ugrás</b> (ugrás epikus tárggyal): körönként egyszer, 1 akcióért légvonalban ugorhatsz egy szabad mezőre a sugáron belül. A célpontokat szaggatott karika jelöli; ha egy mező gyalog is elérhető, az <b>Ugrás</b> gombbal (J) válts ugrás módba. Csak a célmező tárgyát veszed fel.|<b>Akna</b>: az akna tárgy 3 töltetet ad. <b>Szóköz</b> vagy az <b>Akna</b> gomb: lerakod a meződre (1 akció), aztán továbbmehetsz. Egyszerre legfeljebb 3 aknád lehet a pályán; 5 kör múlva eltűnik.|Aki más aknájára lép (vagy ugrik), <b>1 sebzést</b> kap (a pajzs elnyeli) és ott megáll. A saját aknád rád nem hat. A normál akna mindenkinek látszik, a gazdája színes karikájával; a <b>rejtett aknát</b> (epikus) csak a gazdája látja.',
       tut8_lbl: 'ugrás: légvonalban|más aknája|rejtett aknád|akna tárgy|Szóköz = akna'
@@ -914,7 +918,7 @@ aside {
       epic_mine_silver: '2 hidden mines without charges; only you can see them',
       epic_mine_gold: '4 hidden mines without charges; only you can see them',
       epic_sword_silver: 'no silver sword (gold only)',
-      epic_sword_gold: 'step onto an enemy: 2 damage, no roll, and you stay on it; strike again in place there (1 action); 1 strike per turn',
+      epic_sword_gold: 'in Strike mode (K) step onto an enemy: 2 damage, no roll, and you stay on it; strike again in place there (1 action); 1 strike per turn',
       bonus_epic_chip: '{tier} {cat}',
       bonus_epic_chip_own: '{tier} {cat} · {n} rd',
       bonus_epic_uses: ' ({n} left)',
@@ -933,6 +937,10 @@ aside {
       tip_strike: 'Sword strike: {cost} step(s), {dmg} damage, no roll, {left} action(s) left',
       tip_strike_here: 'Click to strike in place: {dmg} damage, 1 action, {left} left',
       tip_strike_shift: 'Shift+click: shoot instead',
+      tip_strike_epic: 'Note: an epic lies on the way — you take it, lose the sword, and the move stops there',
+      tip_strike_hint: 'Sword strike: turn on Strike mode (K or the Strike button)',
+      tip_strike_out: 'In Strike mode you can only strike a gold-ring enemy',
+      status_strike_mode: 'Strike: click a gold-ring enemy (K / Esc: back).',
       shot_mine: 'MINE −{dmg}',
       shot_mine_shielded: 'MINE · SHIELD',
       shot_sword: 'SWORD −{dmg}',
@@ -946,7 +954,7 @@ aside {
       btn_mine: 'Mine ×{n}',
       btn_mine_title: 'Drop a mine on your node (Space), 1 action',
       btn_strike: 'Strike',
-      btn_strike_title: 'Sword strike on the enemy sharing your node, 1 action',
+      btn_strike_title: 'Toggle strike mode (K): strikeable enemies get a gold ring, a click strikes',
       key_space: 'Space',
       log_jump: '{name} jumped → {node}',
       log_jump_you: 'You jumped → {node}',
@@ -991,7 +999,7 @@ aside {
       tut7_title: 'Epic items',
       tut7_text: 'An epic item arrives <b>every 15 rounds</b> (round 15, 30, 45…). <b>6 rounds earlier</b> everyone sees where: a countdown ring, the tier frame and the category icon.|Two tiers: <b>silver</b> (70%) and <b>gold</b> (30%), 9 categories (the sword comes in gold only). Whoever stands on the node when it lands gets it at once; otherwise it lies there until someone steps on or through it.|An unclaimed epic <b>vanishes after 10 rounds</b>.|Once picked up it lasts <b>8 rounds</b>; you hold one at a time, a new one replaces the old. <b>Only you see</b> your rounds left (on the badge and in the panel); others see just the badge.',
       tut7_lbl: 'incoming: 4 rounds|on the board: 7 rounds|yours: 5 rounds left|someone else: no number',
-      tut7_rows: 'silver: +1 HP every 2nd own turn · gold: every own turn (max 5)|silver: +1 range · gold: +2 range|silver: first shot of each turn deals double · gold: every shot double|silver: +1 free move per turn · gold: +2|silver: absorbs the first 3 hits · gold: all of them (no −1 action)|silver: defence +1 · gold: defence +2 — harder to hit|1 straight-line jump per turn, ignoring bonds, 1 action · silver: small radius · gold: large radius|silver: 2 · gold: 4 hidden mines, no charges needed; only you see them|gold only: step onto an enemy — 2 damage, no roll; you stay on it and may strike again in place (1 action); 1 strike per turn',
+      tut7_rows: 'silver: +1 HP every 2nd own turn · gold: every own turn (max 5)|silver: +1 range · gold: +2 range|silver: first shot of each turn deals double · gold: every shot double|silver: +1 free move per turn · gold: +2|silver: absorbs the first 3 hits · gold: all of them (no −1 action)|silver: defence +1 · gold: defence +2 — harder to hit|1 straight-line jump per turn, ignoring bonds, 1 action · silver: small radius · gold: large radius|silver: 2 · gold: 4 hidden mines, no charges needed; only you see them|gold only: in Strike mode (K) step onto an enemy — 2 damage, no roll; you stay on it and may strike again in place (1 action); 1 strike per turn',
       tut8_title: 'Jump, mines',
       tut8_text: '<b>Jump</b> (with a jump epic): once per turn, for 1 action, jump in a straight line to any free node within the radius. Targets have a dashed ring; if a node is also walkable, switch to jump mode with the <b>Jump</b> button (J). Only the landing node\'s item is picked up.|<b>Mines</b>: the mine item gives 3 charges. <b>Space</b> or the <b>Mine</b> button drops one on your node (1 action); then you may move on. At most 3 of your mines on the board at once; each one goes away after 5 rounds.|Whoever steps (or jumps) onto someone else\'s mine takes <b>1 damage</b> (a shield absorbs it) and stops there. Your own mines never hurt you. Normal mines are visible to all, ringed in the owner\'s colour; a <b>hidden mine</b> (epic) is seen only by its owner.',
       tut8_lbl: 'jump: straight line|someone\'s mine|your hidden mine|mine item|Space = mine'
@@ -1249,6 +1257,7 @@ aside {
     figEls: [],
     lastDie: null,   // last die event as data (showDie / renderDie)
     jumpMode: false, // "Jump" toggle (J): only jump targets are shown, every click jumps
+    strikeMode: false, // "Strike" toggle (K): only sword strike targets are shown, a click strikes
     epicEls: {},     // node -> drawn landed-epic group (removed when a move / jump picks it up)
     absorbed: {}     // pid -> an epic shield absorbed the hit the next mineHit line reports
   };
@@ -1412,7 +1421,9 @@ aside {
     return n.kind === 'base' ? { x: n.x, y: n.y + 36 } : { x: n.x, y: n.y };
   }
   // Two figures on one node (sword): drawn side by side, a bit smaller (lower pid on the left).
-  var SHARE_DX = 17, SHARE_K = 0.78;
+  // Spaced so the badges of the two never touch (a corner badge reaches 43 units out at scale 1).
+  var SHARE_DX = 28, SHARE_K = 0.7;
+  var MINE_FIG_DY = 40;   // a mine under a standing figure is drawn this far above the node, outside the ring
   function figPlace(pid) {
     var s = ui.state, p = s.players[pid], pos = figPos(p.node);
     var here = s.players.filter(function (q) { return q.alive && q.node === p.node; }).map(function (q) { return q.id; });
@@ -1515,7 +1526,7 @@ aside {
       g.style.display = p.alive ? '' : 'none';
       setFig(p.id, figPlace(p.id));
       g.classList.toggle('active', s.over === null && s.turn === p.id);
-      g.classList.toggle('target', p.id !== 0 && humanCanAct() && canShoot(s, 0, p.id));
+      g.classList.toggle('target', p.id !== 0 && humanCanAct() && !strikeMode() && canShoot(s, 0, p.id));
       g.classList.toggle('strike', p.id !== 0 && p.alive && (strikeSet()[p.node] !== undefined || canStrikeHere(p.id)));
       renderBadges(p);
     });
@@ -1591,10 +1602,13 @@ aside {
     var isBase = n.kind === 'base';
     var figHere = s.players.some(function (p) { return p.alive && p.node === m.node; });
     var crowded = itemAt(s, m.node) !== null || (s.epics || []).some(function (e) { return e.node === m.node; }) || figHere || isBase;
-    // On a base room: mines would cover text; offset to lower-right corner.
-    // Under a figure: shift same direction so the mine pokes out next to the figure.
-    var baseOffY = isBase ? 36 : 0;
-    var x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + baseOffY + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    // Base room: its upper-left corner (clear of the letter, the texts and the figures standing low in it).
+    // A figure (or two sharing the node) on it: above the figure(s), clear of the body, ring and badges.
+    // Next to an item or epic: the lower-right corner.
+    var x = n.x, y = n.y, k = crowded ? 0.65 : 0.9;
+    if (isBase) { x = n.x - 32; y = n.y - 38; }
+    else if (figHere) y = n.y - MINE_FIG_DY;
+    else if (crowded) { x = n.x + 14; y = n.y + 14; }
     var g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
     el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
     drawMine(g, x, y, k);
@@ -1607,14 +1621,25 @@ aside {
   // Jump epic: { nodeId: true } of legal jump targets while the human may act (empty otherwise).
   function jumpSet() {
     var out = {};
-    if (humanCanAct()) jumpTargets(ui.state, ME).forEach(function (id) { out[id] = true; });
+    if (humanCanAct() && !strikeMode()) jumpTargets(ui.state, ME).forEach(function (id) { out[id] = true; });
     return out;
   }
-  // Walkable nodes; none in jump mode (then every highlighted node is a jump target).
-  function walkable() { return humanCanAct() && !ui.jumpMode ? reachable(ui.state, ME) : {}; }
-  // Sword epic: nodes a strike move can end on (part of walkable), and the in-place strike.
-  function strikeSet() { return humanCanAct() && !ui.jumpMode ? strikeTargets(ui.state, ME) : {}; }
-  function canStrikeHere(pid) { return humanCanAct() && canSwordStrike(ui.state, ME, pid); }
+  // Sword epic, strike mode (K): only the strike targets are offered (strike moves and the in-place strike),
+  // a click strikes, Shift+click on an enemy still shoots. Outside it an enemy click shoots.
+  function strikeMode() { return ui.strikeMode && !ui.jumpMode; }
+  function strikeAll() { return humanCanAct() && !ui.jumpMode ? strikeTargets(ui.state, ME) : {}; }
+  function strikeSet() { return strikeMode() ? strikeAll() : {}; }
+  function canStrikeAny(pid) { return humanCanAct() && !ui.jumpMode && canSwordStrike(ui.state, ME, pid); }
+  function canStrikeHere(pid) { return strikeMode() && canStrikeAny(pid); }
+  // Walkable nodes: none in jump mode (every highlighted node is a jump target); only the strike nodes in
+  // strike mode; otherwise reachable without the strike nodes (an enemy click shoots).
+  function walkable() {
+    if (!humanCanAct() || ui.jumpMode) return {};
+    if (strikeMode()) return strikeSet();
+    var r = Object.assign({}, reachable(ui.state, ME));
+    Object.keys(strikeAll()).forEach(function (id) { delete r[id]; });
+    return r;
+  }
 
   function renderReach() {
     var r = walkable();
@@ -1657,11 +1682,16 @@ aside {
     bm.appendChild(document.createTextNode(t('btn_mine', { n: n })));
     var km = document.createElement('kbd'); km.textContent = t('key_space'); bm.appendChild(km);
     var hasSword = !!(ep && ep.cat === 'sword');
+    var strikeable = hasSword && strikeable0();
+    if (ui.strikeMode && !strikeable) ui.strikeMode = false;   // struck, turn over or sword gone
     var bs = $('btn-strike');
     bs.hidden = !hasSword;
-    bs.disabled = !hasSword || !strikeHereTarget();
+    bs.disabled = !humanCanAct() || !strikeable;
+    bs.setAttribute('aria-pressed', strikeMode() ? 'true' : 'false');
     bs.title = t('btn_strike_title');
-    bs.textContent = t('btn_strike');
+    bs.innerHTML = '';
+    bs.appendChild(document.createTextNode(t('btn_strike')));
+    var kk = document.createElement('kbd'); kk.textContent = 'K'; bs.appendChild(kk);
     $('act-btns').hidden = bj.hidden && bm.hidden && bs.hidden;   // own row, so End turn / New game keep their width
   }
 
@@ -1670,7 +1700,7 @@ aside {
     var st;
     if (s.over === 'win') st = t('ov_win_title');
     else if (s.over === 'lose') st = t('ov_lose_title');
-    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : t('status_your_turn');
+    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : strikeMode() ? t('status_strike_mode') : t('status_your_turn');
     else st = pname(s.turn) + '…';
     $('status').textContent = st;
 
@@ -1827,8 +1857,7 @@ aside {
         el('polyline', { points: spath.map(function (nid) { var p = nodePos(nid); return p.x + ',' + p.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
         var sfree = Math.min(sk[id], s.freeMoves || 0);
         lines.push('<b>' + t('tip_strike', { cost: sk[id], dmg: SWORD_DMG, left: s.actions - (sk[id] - sfree) }) + '</b>');
-        var svm = visibleMines();
-        if (spath.slice(1, -1).some(function (nid) { return svm.some(function (m) { return m.node === nid && m.owner !== ME; }); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
+        strikeWarn(spath, lines);
       } else if (r[id] === undefined && jumpSet()[id]) {
         var ja = figPos(s.players[ME].node), jb = nodePos(id);
         el('line', { x1: ja.x, y1: ja.y, x2: jb.x, y2: jb.y, 'class': 'aim jump-aim' }, L.path);
@@ -1846,12 +1875,21 @@ aside {
         if (hasMineOnPath) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
       } else if (ui.jumpMode) {
         if (id !== s.players[ME].node) lines.push('<span class="warn">' + t('tip_jump_out') + '</span>');
+      } else if (strikeMode()) {
+        if (id !== s.players[ME].node) lines.push('<span class="warn">' + t('tip_strike_out') + '</span>');
       } else if (id !== s.players[0].node) {
         var d = distances(s.map, s.players[0].node)[id];
         lines.push('<span class="warn">' + (occupied(s, id) ? t('tip_occupied') : t('tip_unreachable', { n: d })) + '</span>');
       }
     }
     showTip(lines.join('<br>'), e);
+  }
+
+  // strike path warnings: a visible enemy mine or an epic on the way ends the move before the strike
+  function strikeWarn(path, lines) {
+    var vm = visibleMines(), way = path.slice(1, -1);
+    if (way.some(function (nid) { return vm.some(function (m) { return m.node === nid && m.owner !== ME; }); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
+    if (way.some(function (nid) { return epicAt(ui.state, nid); })) lines.push('<span class="warn">' + t('tip_strike_epic') + '</span>');
   }
 
   function onNodeClick(id) {
@@ -1874,16 +1912,19 @@ aside {
       var fsk = strikeSet()[p.node];
       if (fsk !== undefined) {
         lines.push('<b>' + t('tip_strike', { cost: fsk, dmg: SWORD_DMG, left: s.actions - (fsk - Math.min(fsk, s.freeMoves || 0)) }) + '</b>');
-        el('polyline', { points: movePath(s, ME, p.node).map(function (nid) { var q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
+        var fpath = movePath(s, ME, p.node);
+        strikeWarn(fpath, lines);
+        el('polyline', { points: fpath.map(function (nid) { var q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path strike-path' }, L.path);
       }
       else if (canStrikeHere(pid)) lines.push('<b>' + t('tip_strike_here', { dmg: SWORD_DMG, left: s.actions - 1 }) + '</b>');
       if ((fsk !== undefined || canStrikeHere(pid)) && canShoot(s, 0, pid)) lines.push(t('tip_strike_shift'));
+      else if (!strikeMode() && (strikeAll()[p.node] !== undefined || canStrikeAny(pid))) lines.push(t('tip_strike_hint'));
       var d = distances(s.map, s.players[0].node)[p.node];
       var rg = range(s, 0);
       lines.push(t('tip_dist', { d: d, range: rg }));
       lines.push(t('tip_hit_chance', { pct: Math.round(hitChance(s, 0, pid) * 100) }));
       if (canShoot(s, 0, pid)) {
-        lines.push(t('tip_shoot'));
+        if (!strikeMode()) lines.push(t('tip_shoot'));
         var ap = figPlace(0), tp = figPlace(pid);
         el('line', { x1: ap.x, y1: ap.y, x2: tp.x, y2: tp.y, 'class': 'aim' }, L.path);
       } else if (s.actions < 2) {
@@ -1895,13 +1936,14 @@ aside {
     showTip(lines.join('<br>'), e);
   }
 
-  // Click on an enemy: a sword strike when one is possible (walk onto it / in place), else a shot.
-  // Shift+click always shoots.
+  // Click on an enemy: a shot. In strike mode a sword strike (walk onto it / in place); Shift+click shoots there.
   function onFigClick(pid, e) {
     if (tut.open || !humanCanAct() || pid === ME) return;
-    var shift = !!(e && e.shiftKey) && canShoot(ui.state, 0, pid);
-    if (!shift && strikeSet()[ui.state.players[pid].node] !== undefined) { humanMove(ui.state.players[pid].node); return; }
-    if (!shift && canStrikeHere(pid)) { humanStrike(pid); return; }
+    if (strikeMode() && !(e && e.shiftKey)) {
+      if (strikeSet()[ui.state.players[pid].node] !== undefined) humanMove(ui.state.players[pid].node);
+      else if (canStrikeHere(pid)) humanStrike(pid);
+      return;
+    }
     if (!canShoot(ui.state, 0, pid)) return;
     humanShoot(pid);
   }
@@ -1925,14 +1967,12 @@ aside {
 
   // Applies an engine move, then animates the figure along the path it took.
   async function doMove(pid, to, gen) {
-    var s = ui.state, p = s.players[pid];
-    var path = movePath(s, pid, to);   // a sword strike walks around the other figures
+    var s = ui.state;
+    var path = walkedPath(s, pid, to);   // the nodes walked: strike path, cut at a mine (or an epic on a strike's way)
     var startPos = figPlace(pid);
     var before = {};
     s.map.itemIds.forEach(function (nid) { before[nid] = itemAt(s, nid); });
     if (!move(s, pid, to)) return false;
-    var stop = path.indexOf(p.node);   // a mine stops the walk early (rules.js walks the same path)
-    if (stop >= 0) path = path.slice(0, stop + 1);
     syncLog();
     s.map.itemIds.forEach(function (nid) {
       if (before[nid] !== null && itemAt(s, nid) === null) pushEvent({ type: 'pickup', pid: pid, item: before[nid], cls: 'sys' });
@@ -2174,6 +2214,7 @@ aside {
     if (s.over !== null) { render(); showOverlay(); return; }
     var pid = s.turn;
     ui.jumpMode = false;
+    ui.strikeMode = false;
     var n = rollActions(s, ui.rng);
     var roll = s.lastRoll;
     var dice = s.lastDice && s.lastDice.length === 2 && s.lastDice[0] + s.lastDice[1] === roll ? s.lastDice.slice() : null;
@@ -2209,18 +2250,20 @@ aside {
     if (gen !== ui.gen) return;
     afterHumanAction(gen);
   }
-  function humanMove(id) { humanAct(function (gen) { return doMove(ME, id, gen); }); }
+  function humanMove(id) { ui.strikeMode = false; humanAct(function (gen) { return doMove(ME, id, gen); }); }
   function humanShoot(tid) { humanAct(function (gen) { return doShot(ME, tid, gen); }); }
   function humanJump(id) { ui.jumpMode = false; humanAct(function (gen) { return doJump(ME, id, gen); }); }
-  // "Strike" button / click on the co-located enemy: in-place sword strike.
-  function strikeHereTarget() {
+  // Sword: anything for the human to strike this turn (a strike move or an in-place strike)?
+  function strikeable0() {
     var s = ui.state;
-    if (!humanCanAct()) return null;
-    for (var i = 0; i < s.players.length; i++) if (i !== ME && canSwordStrike(s, ME, i)) return { id: i };
-    return null;
+    if (Object.keys(strikeTargets(s, ME)).length) return true;
+    for (var i = 0; i < s.players.length; i++) if (i !== ME && canSwordStrike(s, ME, i)) return true;
+    return false;
   }
+  // Click on the co-located enemy in strike mode: in-place sword strike.
   function humanStrike(tid) {
     if (tut.open || !humanCanAct() || !canSwordStrike(ui.state, ME, tid)) return;
+    ui.strikeMode = false;
     humanAct(function (gen) { return doStrike(ME, tid, gen); });
   }
   // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides).
@@ -2234,6 +2277,16 @@ aside {
     // Don't re-render during a bot animation or outside the human turn.
     if (!humanCanAct() && !ui.jumpMode) return;
     ui.jumpMode = !ui.jumpMode && humanCanAct() && jumpTargets(ui.state, ME).length > 0;
+    if (ui.jumpMode) ui.strikeMode = false;
+    clearHover();
+    render();
+  }
+  // K / "Strike" button: strike mode shows only the sword strike targets, so a click strikes.
+  function toggleStrike() {
+    if (tut.open) return;
+    if (!humanCanAct() && !ui.strikeMode) return;
+    ui.strikeMode = !ui.strikeMode && humanCanAct() && strikeable0();
+    if (ui.strikeMode) ui.jumpMode = false;
     clearHover();
     render();
   }
@@ -2301,6 +2354,7 @@ aside {
     ui.log = [];
     ui.busy = true;
     ui.jumpMode = false;
+    ui.strikeMode = false;
     ui.absorbed = {};
     ui.epicEls = {};
     pushEvent({ type: 'newgame', cls: 'sys' });
@@ -2733,9 +2787,9 @@ aside {
   });
   $('btn-jump').addEventListener('click', toggleJump);
   $('btn-mine').addEventListener('click', humanMine);
-  $('btn-strike').addEventListener('click', function () { var tg = strikeHereTarget(); if (tg) humanStrike(tg.id); });
-  // Keys: Space = mine, J = jump toggle, Esc = leave jump mode. Space never activates a focused
-  // button here (it would end the turn by accident); Enter still does.
+  $('btn-strike').addEventListener('click', toggleStrike);
+  // Keys: Space = mine (intercepted only while a mine can be placed; otherwise a focused button gets it),
+  // J = jump toggle, K = strike toggle, Esc = leave jump / strike mode.
   function skipKey(e) {
     var tg = e.target;
     return tut.open || e.ctrlKey || e.metaKey || e.altKey ||
@@ -2750,7 +2804,9 @@ aside {
       var canMineNow = humanCanAct() && canPlaceMine(ui.state, ME);
       if (canMineNow) { e.preventDefault(); if (!e.repeat) humanMine(); }
     } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) toggleJump();
+    else if ((e.key === 'k' || e.key === 'K') && !e.repeat) toggleStrike();
     else if (e.key === 'Escape' && ui.jumpMode) { ui.jumpMode = false; clearHover(); render(); }
+    else if (e.key === 'Escape' && ui.strikeMode) { ui.strikeMode = false; clearHover(); render(); }
   });
   document.addEventListener('keyup', function (e) {
     if (isSpace(e) && !skipKey(e) && humanCanAct() && canPlaceMine(ui.state, ME)) e.preventDefault();
