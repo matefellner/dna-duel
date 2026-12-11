@@ -2757,7 +2757,7 @@ test('coop: newGame fields; versus has none and no zombies', () => {
 
 test('coop: spawn schedule and cap', () => {
   const G2 = load();
-  const want = { 1: 0, 2: 0, 3: 4, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2, 9: 3, 10: 3, 11: 3, 12: 4, 15: 5 };
+  const want = { 1: 0, 2: 0, 3: 4, 4: 1, 5: 1, 13: 1, 14: 2, 23: 2, 24: 3, 33: 3, 34: 4 };
   for (const r in want) assert.strictEqual(G2.zombieSpawnCount(+r), want[r], 'round ' + r);
   // play from round 1: none in rounds 1-2, four at the start of round 3, then one
   const s = G2.newGame('ACTG', G2.makeRng(11), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'coop' });
@@ -3085,7 +3085,7 @@ test('coop: zombie phase after the last living player, stepwise API, round start
   t.turn = 3; addZ(t, 'L1.C2');
   G2.endTurn(t);
   assert.deepStrictEqual([t.round, t.turn, t.zphase], [6, 0, null]);
-  assert.strictEqual(t.zombies.length, 3, 'one old + 2 spawned in round 6');
+  assert.strictEqual(t.zombies.length, 2, 'one old + 1 spawned in round 6');
   // a zombie killed earlier in the phase is skipped
   const u = coopState(G2);
   u.turn = 3; addZ(u, 'L1.C2'); addZ(u, 'R1.C2');

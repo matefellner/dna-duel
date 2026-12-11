@@ -1292,13 +1292,13 @@ function move(state, pid, toId) {
 // fx: zombieSpawn { id, node } · zombiePhase { round, queue } · zombieMove { id, path, steps, target }
 //     (once per acting zombie; path [node] = no walk) · zombieMine { id, owner, node, damage, hidden }
 //     · zombieHit { id, pid, damage, shielded, killed } · zombieDie { id, node, by, drop } · dropPick.
-var ZOMBIE_HP = 6;
+var ZOMBIE_HP = 4;
 var ZOMBIE_CAP = 16;
 var ZOMBIE_STEPS = 4;          // 1d4
 var ZOMBIE_SPAWN_D = 3;
 var ZOMBIE_FIRST_ROUND = 3;
 var ZOMBIE_FIRST_WAVE = 4;
-var ZOMBIE_RAMP = 3;           // +1 zombie per round every ZOMBIE_RAMP rounds from round 6 on
+var ZOMBIE_RAMP = 10;          // +1 zombie per round every ZOMBIE_RAMP rounds after the first wave
 var ZOMBIE_DROP_P = 1;         // chance that a dead zombie drops an item
 var DROP_TYPES = ['heal', 'weapon', 'burst', 'speed', 'shield', 'mine'];
 var DROP_GONE_ROUNDS = 10;     // a drop vanishes DROP_GONE_ROUNDS rounds after it was dropped (fx dropGone)
@@ -1326,12 +1326,11 @@ function dropsAt(state, nodeId) {
 }
 
 // zombieSpawnCount(round) -> zombies spawned at the start of that round: 0 before round 3, 4 in round 3,
-// 1 in rounds 4-5, 2 in 6-8, 3 in 9-11, … (+1 every ZOMBIE_RAMP rounds).
+// 1 in rounds 4-13, 2 in 14-23, 3 in 24-33, … (+1 every ZOMBIE_RAMP rounds).
 function zombieSpawnCount(round) {
   if (round < ZOMBIE_FIRST_ROUND) return 0;
   if (round === ZOMBIE_FIRST_ROUND) return ZOMBIE_FIRST_WAVE;
-  if (round < 6) return 1;
-  return Math.floor((round - 6) / ZOMBIE_RAMP) + 2;
+  return Math.floor((round - ZOMBIE_FIRST_ROUND - 1) / ZOMBIE_RAMP) + 1;
 }
 
 // spawnZombies(state) — this round's spawns (fx 'zombieSpawn'); skipped when no node qualifies.
