@@ -709,7 +709,12 @@ function hitPlayer(state, tid, dmg) {
 // Co-op: over ('end', winner null) once every player is dead.
 function checkOver(state) {
   if (state.mode === 'coop') {
-    for (var ci = 0; ci < state.players.length; ci++) if (state.players[ci].alive) return;
+    // over when no living human remains; a game without humans (sims) ends when every player is dead
+    var anyHuman = false;
+    for (var hi = 0; hi < state.players.length; hi++) if (state.players[hi].human) anyHuman = true;
+    for (var ci = 0; ci < state.players.length; ci++) {
+      if (state.players[ci].alive && (state.players[ci].human || !anyHuman)) return;
+    }
     state.over = 'end';
     state.winner = null;
     state.zphase = null;
@@ -1257,7 +1262,7 @@ function move(state, pid, toId) {
 }
 
 // --- co-op (zombie survival) ---
-// state.mode 'coop': up to 4 players against zombies; over when every player is dead (checkOver).
+// state.mode 'coop': up to 4 players against zombies; over when no living human remains, or (no humans at all) every player is dead (checkOver).
 // Friendly fire is off: players are no shot / strike targets, mines never hurt players (only zombies).
 // Zombies: state.zombies [{ id, node, hp }] (oldest first); target id 'z' + id in canShoot / shoot /
 // hitChance / swordStrike / strikeVictim. Fixed ZOMBIE_HP, no shields, no defence bonus, no pickups.

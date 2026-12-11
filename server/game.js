@@ -11,12 +11,16 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // broadcast(msgFor): send msgFor(viewer) to every connected seat, viewer = its pid (0..3) or -1 for
 // spectators — state messages are per recipient (hidden epic mines). onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
-function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOver, onError, onRound }) {
+// mode: 'versus' (default) | 'coop'. In co-op the zombie phase after each round is paced: one
+// rules.zombieStep per zombieStepMs beat, flushed each time; no turn starts and no intent is accepted meanwhile.
+function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, mode, broadcast, onOver, onError, onRound }) {
+  if (zombieStepMs === undefined) zombieStepMs = botStepMs;
   let state    = null;
   let events   = [];
   let token    = 0;     // bumped on every turn change / driver change / dispose
   let turnTimer = null;
   let botTimer  = null;
+  let zombieTimer = null;
   let deadline  = null; // Date.now() ms when the current human turn times out
   let disposed  = false;
 
@@ -35,6 +39,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     // allow predicting future epic spawns and item respawn types.
     delete snap.itemSeed;
     delete snap.epicSeed;
+    delete snap.zombieSeed;
     delete snap.fx;
     if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
     // per recipient: the others' hidden mines, and how many uses their mine epic has left
@@ -67,6 +72,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     token++;
     if (turnTimer) { clearTimeout(turnTimer); turnTimer = null; }
     if (botTimer)  { clearTimeout(botTimer);  botTimer  = null; }
+    if (zombieTimer) { clearTimeout(zombieTimer); zombieTimer = null; }
     deadline = null;
   }
 
@@ -110,21 +116,63 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   }
 
   function nextTurn() {
+    stopTimers();
     const before = state.round;
-    rules.endTurn(state);
+    rules.endTurn(state, { zombieSteps: true });   // co-op: a zombie phase stays pending (paced below)
     events.push(...rules.drainFx(state));
+    // an empty phase (no zombies yet) needs no beat: end it now
+    if (rules.inZombiePhase(state) && state.zphase.queue.length === 0) {
+      rules.zombieStep(state);
+      events.push(...rules.drainFx(state));
+    }
+    afterStep(before);
+  }
+
+  // After an endTurn / zombieStep: game over, next zombie beat, or the next turn.
+  function afterStep(before) {
+    if (state.over !== null) { finish(); return; }
+    if (rules.inZombiePhase(state)) { flush(); scheduleZombieStep(before); return; }
     if (onRound && state.round !== before) onRound(state.round);   // once per round, not per turn
     beginTurn();
   }
 
+  // One zombie acts per beat (N zombies = N + 1 beats; the last one starts the next round).
+  function scheduleZombieStep(before) {
+    const my = token;
+    zombieTimer = setTimeout(guarded(() => {
+      if (my !== token || disposed) return;
+      zombieTimer = null;
+      rules.zombieStep(state);
+      events.push(...rules.drainFx(state));
+      afterStep(before);
+    }), zombieStepMs);
+  }
+
   function getRound() { return state ? state.round : 0; }
+
+  // Co-op result (null in versus): rounds survived, zombies killed, per-player kills and death rounds.
+  function getResult() {
+    if (!state || state.mode !== 'coop') return null;
+    const st = state.stats;
+    return {
+      rounds: st.roundsSurvived,
+      zombiesKilled: st.zombiesKilled,
+      kills: state.players.map(p => st.kills[p.id] || 0),
+      deaths: state.players.map(p => hasOwn(st.deaths, p.id) ? st.deaths[p.id] : null)
+    };
+  }
+
+  // Shot / strike target: a player index, or a zombie id 'z<n>' (co-op; the engine rejects allies).
+  const validTarget = t => (Number.isInteger(t) && t >= 0 && t < state.players.length) ||
+    (typeof t === 'string' && /^z[1-9][0-9]{0,8}$/.test(t));
 
   function finish() {
     stopTimers();
     const winner = state.winner === undefined ? null : state.winner;
-    events.push({ type: 'over', winner });
+    const result = getResult();
+    events.push(result ? { type: 'over', winner, result } : { type: 'over', winner });
     flush();
-    onOver(winner);
+    onOver(winner, result);
   }
 
   // Returns true if the engine accepted the move.
@@ -148,14 +196,16 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   }
 
   function doShoot(pid, target) {
-    if (!Number.isInteger(target) || target < 0 || target >= state.players.length) return false;
+    if (!validTarget(target)) return false;
     const r = rules.shoot(state, pid, target, rng);
     if (!r) return false;
-    events.push({
+    const ev = {
       type: 'shot', pid, target,
       roll: r.roll, hit: r.hit, damage: r.damage, burst: r.burst, shielded: r.shielded,
       epicBurst: r.epicBurst, epicShield: r.epicShield
-    });
+    };
+    if (typeof target === 'string') ev.killed = !!r.killed;   // zombie shot; zombieDie fx follows
+    events.push(ev);
     events.push(...rules.drainFx(state));
     return true;
   }
@@ -186,7 +236,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
 
   // Returns true if the engine accepted the in-place sword strike on target (fx swordHit).
   function doStrike(pid, target) {
-    if (!Number.isInteger(target) || target < 0 || target >= state.players.length) return false;
+    if (!validTarget(target)) return false;
     if (!rules.swordStrike(state, pid, target)) return false;
     events.push(...rules.drainFx(state));
     return true;
@@ -210,11 +260,13 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   // ---- interface ----
 
   function start() {
-    state = rules.newGame(seq, rng, seats.map(s => ({ name: s.name, human: s.human })));
+    state = rules.newGame(seq, rng, seats.map(s => ({ name: s.name, human: s.human })), { mode: mode === 'coop' ? 'coop' : 'versus' });
     // Redraw epicSeed from the server's own rng so it cannot be derived from itemSeed
     // by an observer of item respawns (M1 security: epicSeed was deterministically derived
     // from itemSeed in rules.newGame; server rng has advanced past the client's view).
     state.epicSeed = Math.floor(rng() * 4294967296);
+    // zombieSeed is derived from itemSeed too: redraw it the same way (co-op only, versus rng unchanged)
+    if (state.mode === 'coop') state.zombieSeed = Math.floor(rng() * 4294967296);
     beginTurn();
   }
 
@@ -222,6 +274,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   function intent(pid, obj) {
     if (disposed || !state || state.over !== null) return false;
     if (state.turn !== pid || seats[pid].isBot || !state.players[pid].alive) return false;
+    if (rules.inZombiePhase(state)) return false;   // zombies are moving: no player acts
     if (obj.t === 'end') { nextTurn(); return true; }
     let ok = false;
     if (obj.t === 'move')       ok = doMove(pid, obj.to);
@@ -243,7 +296,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     state.players[pid].isBot = true;
     state.players[pid].profile = 'cautious';
     events.push({ type: 'botTakeover', pid });
-    if (state.turn === pid) {
+    if (state.turn === pid && !rules.inZombiePhase(state)) {   // mid-phase: the phase timer runs on
       stopTimers();          // cancels the human turn timer
       scheduleBotStep();     // bot finishes the remaining actions
     }
@@ -256,7 +309,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     state.players[pid].isBot = false;
     state.players[pid].profile = null;
     events.push({ type: 'humanBack', pid });
-    if (state.turn === pid) {
+    if (state.turn === pid && !rules.inZombiePhase(state)) {
       stopTimers();          // pending bot step never runs: one driver only
       startHumanTimer();     // fresh TURN_MS for the remaining actions
     }
@@ -267,7 +320,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     stopTimers();
   }
 
-  return { start, intent, takeover, humanBack, flush, stateMsg, dispose, getRound };
+  return { start, intent, takeover, humanBack, flush, stateMsg, dispose, getRound, getResult };
 }
 
 module.exports = { createGame };

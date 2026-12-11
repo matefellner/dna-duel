@@ -331,7 +331,7 @@ test('room limit', () => {
 });
 
 // ======================= Task 3: games, timers, bots =======================
-const { TURN_MS, BOT_STEP_MS, ENDED_TTL_MS, ABANDON_MS } = require('./hub.js');
+const { TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, ENDED_TTL_MS, ABANDON_MS } = require('./hub.js');
 
 const NAMES = ['Alice', 'Bob', 'Carol', 'Dave'];
 const statesOf = msgs => msgs.filter(m => m.t === 'state');
@@ -720,7 +720,7 @@ test('game ends to waiting', (t) => {
 
   // an ended public room is listed again (joinable: see `join ended room`)
   const z = stranger(hub, 'Carol');
-  assert.deepEqual(lastOf(z.msgs, 'lobby').rooms, [{ code, host: 'Alice', humans: 1, max: 4 }]);
+  assert.deepEqual(lastOf(z.msgs, 'lobby').rooms, [{ code, host: 'Alice', humans: 1, max: 4, mode: 'versus' }]);
 
   // host starts again
   hub.message(alice.cid, { t: 'start' });
@@ -1669,4 +1669,232 @@ test('sword: a bot strike action is applied by botStep', (t) => {
   t.mock.timers.tick(BOT_STEP_MS);
   const ev = eventsOf(alice.msgs).find(e => e.type === 'swordHit');
   assert.deepEqual(ev, { type: 'swordHit', pid: 1, target: 0, damage: 2, shielded: false });
+});
+
+// ---- co-op (zombie survival) ----
+function coopRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  const g = gameRoom(t, nHumans, seed, rulesObj);
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'coop' });
+  return g;
+}
+// rules that, at P0's first turn start, run `setup(state)` (state is the engine state, map included)
+function withSetup(setup) {
+  let done = false;
+  return Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (!done && state.turn === 0) { done = true; setup(state); }
+      return r;
+    }
+  });
+}
+const addZombie = (state, node, hp = 6) => {
+  const id = state.nextZombie++;
+  state.zombies.push({ id, node, hp });
+  return 'z' + id;
+};
+const coopEnded = msgs => eventsOf(msgs).find(e => e.type === 'over');
+
+test('coop: mode on create, host mode change while waiting, shown in room and lobby; bad values rejected', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = mkHub();
+  const a = stranger(hub, 'Alice');
+  const b = stranger(hub, 'Bob');
+  const obs = stranger(hub, 'Zed');
+  hub.message(a.cid, { t: 'create', public: true, mode: 'zombies' });
+  assert.equal(last(a.msgs).code, 'invalid', 'unknown mode');
+  assert.equal(hub.roomCount(), 0);
+  hub.message(a.cid, { t: 'create', public: true, mode: 'coop' });
+  const room = lastOf(a.msgs, 'room');
+  assert.equal(room.mode, 'coop');
+  assert.equal(room.result, null);
+  assert.equal(lastOf(obs.msgs, 'lobby').rooms[0].mode, 'coop');
+  hub.message(b.cid, { t: 'join', code: room.code });
+  assert.equal(lastOf(b.msgs, 'room').mode, 'coop');
+
+  hub.message(b.cid, { t: 'mode', mode: 'versus' });
+  assert.equal(last(b.msgs).code, 'notHost');
+  hub.message(a.cid, { t: 'mode', mode: 'pvp' });
+  assert.equal(last(a.msgs).code, 'invalid');
+  hub.message(a.cid, { t: 'mode', mode: 'versus' });
+  assert.equal(lastOf(a.msgs, 'room').mode, 'versus');
+  assert.equal(lastOf(b.msgs, 'room').mode, 'versus');
+  assert.equal(lastOf(obs.msgs, 'lobby').rooms[0].mode, 'versus');
+  hub.message(a.cid, { t: 'mode', mode: 'coop' });
+  hub.message(a.cid, { t: 'start' });
+  assert.equal(lastOf(obs.msgs, 'lobby').active[0].mode, 'coop');
+  hub.message(a.cid, { t: 'mode', mode: 'versus' });
+  assert.equal(last(a.msgs).code, 'invalid', 'no mode change while playing');
+
+  // default: versus
+  const c = stranger(hub, 'Carol');
+  hub.message(c.cid, { t: 'create', public: false });
+  assert.equal(lastOf(c.msgs, 'room').mode, 'versus');
+  hub.dispose();
+});
+
+test('coop: start passes the mode; snapshot has no seeds; empty zombie phases cost no beat; 4 zombies in round 3', (t) => {
+  const g = coopRoom(t, 4);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  const st0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(st0.mode, 'coop');
+  for (const k of ['zombieSeed', 'itemSeed', 'epicSeed', 'fx']) assert.ok(!(k in st0), k + ' stripped');
+  assert.deepEqual(st0.zombies, []);
+  // rounds 1 and 2: every seat ends; the empty phase ends at once with the next turn
+  for (let r = 1; r <= 2; r++) {
+    for (let pid = 0; pid < 4; pid++) g.hub.message(g.ps[pid].cid, { t: 'end' });
+    const st = lastOf(alice.msgs, 'state');
+    assert.equal(st.state.round, r + 1);
+    assert.equal(st.state.turn, 0);
+    assert.equal(st.state.zphase, null);
+    assert.ok(st.events.some(e => e.type === 'zombiePhase') && st.events.at(-1).type === 'turn');
+  }
+  const st3 = lastOf(alice.msgs, 'state');
+  assert.equal(st3.state.zombies.length, 4);
+  assert.equal(st3.events.filter(e => e.type === 'zombieSpawn').length, 4);
+  assert.ok(!('zombieSeed' in st3.state));
+});
+
+test('coop: zombie phase is paced (one zombieMove per beat); intents mid-phase are invalid; then the next round', (t) => {
+  const g = coopRoom(t, 4);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, , , dave] = g.ps;
+  for (let r = 1; r <= 2; r++) for (let pid = 0; pid < 4; pid++) g.hub.message(g.ps[pid].cid, { t: 'end' });
+  for (let pid = 0; pid < 3; pid++) g.hub.message(g.ps[pid].cid, { t: 'end' });
+  const n0 = lastOf(alice.msgs, 'state').state.zombies.length;
+  assert.equal(n0, 4);
+  g.hub.message(dave.cid, { t: 'end' });
+  const ph = lastOf(alice.msgs, 'state');
+  assert.deepEqual(ph.events.map(e => e.type), ['zombiePhase']);
+  assert.equal(ph.state.turn, 3);
+  assert.equal(ph.turnMs, null, 'no clock in the zombie phase');
+  assert.ok(ph.state.zphase);
+  const s = full(ph);
+  const bad = [{ t: 'end' }, { t: 'move', to: Object.keys(rules.reachable(Object.assign(s, { actions: 6, zphase: null }), 3))[0] },
+    { t: 'shoot', target: 'z1' }, { t: 'mine' }];
+  for (const intent of bad) {
+    g.hub.message(dave.cid, intent);
+    assert.equal(last(dave.msgs).code, 'invalid', JSON.stringify(intent));
+  }
+  for (let beat = 0; beat < n0; beat++) {
+    const n = statesOf(alice.msgs).length;
+    t.mock.timers.tick(ZOMBIE_STEP_MS - 1);
+    assert.equal(statesOf(alice.msgs).length, n, 'no step before a beat');
+    t.mock.timers.tick(1);
+    assert.equal(statesOf(alice.msgs).length, n + 1, 'one message per beat');
+    const st = lastOf(alice.msgs, 'state');
+    assert.equal(st.events.filter(e => e.type === 'zombieMove').length, 1, 'one zombie per beat');
+    assert.equal(st.events.find(e => e.type === 'zombieMove').id, beat + 1, 'oldest first');
+    assert.ok(!st.events.some(e => e.type === 'turn'));
+  }
+  t.mock.timers.tick(ZOMBIE_STEP_MS);
+  const nx = lastOf(alice.msgs, 'state');
+  assert.equal(nx.state.round, 4);
+  assert.equal(nx.state.zphase, null);
+  assert.equal(nx.events.at(-1).type, 'turn');
+  assert.equal(nx.events.at(-1).pid, 0);
+  assert.equal(nx.turnMs, TURN_MS);
+  assert.ok(!nx.events.some(e => e.type === 'zombieMove'));
+});
+
+test('coop: shoot / strike a zombie accepted; friendly fire and bad zombie ids invalid', (t) => {
+  const r = withSetup(state => {
+    const me = state.players[0];
+    state.zombies.length = 0;
+    addZombie(state, state.map.adj[me.node][0], 1);
+    me.epic = { cat: 'sword', tier: 'gold', until: state.round + 8, ticks: 0, left: null };
+    addZombie(state, me.node, 6);
+    state.players[1].node = state.map.adj[me.node].find(id => !rules.occupied(state, id) && id !== state.zombies[0].node) || state.players[1].node;
+    state.actions = 6;
+  });
+  const g = coopRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const s = full(lastOf(alice.msgs, 'state'));
+  assert.ok(rules.canShoot(s, 0, 'z1'));
+  for (const target of [1, 'z', 'z0', 'Z1', 'z1x', ' z1', 'z99', '1']) {
+    g.hub.message(alice.cid, { t: 'shoot', target });
+    assert.equal(last(alice.msgs).code, 'invalid', 'shoot ' + JSON.stringify(target));
+  }
+  g.hub.message(alice.cid, { t: 'strike', target: 1 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'no friendly strike');
+  g.hub.message(alice.cid, { t: 'strike', target: 'z2' });
+  const ss = lastOf(bob.msgs, 'state');
+  assert.deepEqual(ss.events[0], { type: 'swordHit', pid: 0, target: 'z2', damage: 2, shielded: false });
+  assert.equal(ss.state.zombies.find(z => z.id === 2).hp, 4);
+  g.hub.message(alice.cid, { t: 'shoot', target: 'z1' });
+  const sh = lastOf(bob.msgs, 'state');
+  const shot = sh.events[0];
+  assert.equal(shot.type, 'shot');
+  assert.equal(shot.target, 'z1');
+  assert.equal(shot.killed, shot.hit);
+  if (shot.hit) {
+    assert.equal(sh.events[1].type, 'zombieDie');
+    assert.ok(!sh.state.zombies.some(z => z.id === 1));
+    assert.equal(sh.state.stats.kills[0], 1);
+  }
+});
+
+test('coop: over when the last human dies (bots alive): over event and room carry the result; timers stop', (t) => {
+  const r = withSetup(state => {
+    const me = state.players[0];
+    me.hp = 1; me.shield = false; me.epic = null;
+    addZombie(state, me.node, 99);
+  });
+  const g = coopRoom(t, 1, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'end' });
+  advance(t, 3 * 40 * BOT_STEP_MS + 2 * ZOMBIE_STEP_MS);
+  const over = coopEnded(alice.msgs);
+  assert.ok(over, 'game over');
+  const fin = statesOf(alice.msgs).find(m => m.events.some(e => e.type === 'over'));
+  assert.equal(fin.state.over, 'end');
+  assert.equal(fin.state.players[0].alive, false);
+  assert.ok(fin.state.players.slice(1).every(p => p.alive), 'bots alive');
+  assert.ok(fin.events.some(e => e.type === 'zombieHit' && e.pid === 0 && e.killed));
+  assert.equal(over.winner, null);
+  assert.deepEqual(over.result, { rounds: 0, zombiesKilled: 0, kills: [0, 0, 0, 0], deaths: [1, null, null, null] });
+  const room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'ended');
+  assert.deepEqual(room.result, over.result);
+  const n = statesOf(alice.msgs).length;
+  advance(t, 10 * ZOMBIE_STEP_MS + 10 * BOT_STEP_MS);
+  assert.equal(statesOf(alice.msgs).length, n, 'no more beats');
+  // rematch clears the result
+  g.hub.message(alice.cid, { t: 'start' });
+  assert.equal(lastOf(alice.msgs, 'room').result, null);
+});
+
+test('coop: room deleted mid zombie phase disposes the phase timer', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const errs = [];
+  const hub = createHub({ rules: withSetup(state => { addZombie(state, state.map.adj[state.players[0].node][0]); }),
+    rng: rules.makeRng(7), log: e => errs.push(e) });
+  const a = stranger(hub, 'Alice');
+  hub.message(a.cid, { t: 'create', public: true, mode: 'coop' });
+  hub.message(a.cid, { t: 'start' });
+  hub.message(a.cid, { t: 'end' });
+  for (let i = 0; i < 400 && !lastOf(a.msgs, 'state').state.zphase; i++) t.mock.timers.tick(100);
+  assert.ok(lastOf(a.msgs, 'state').state.zphase, 'in the zombie phase');
+  hub.message(a.cid, { t: 'leave' });
+  assert.equal(hub.roomCount(), 0);
+  const n = a.msgs.length;
+  advance(t, 20 * ZOMBIE_STEP_MS);
+  assert.equal(a.msgs.length, n);
+  assert.deepEqual(errs, []);
+});
+
+test('versus: room mode versus, state mode versus, no zombies, shot events have no killed field', (t) => {
+  const g = startedGame(t, 1, 3);
+  assert.equal(lastOf(g.ps[0].msgs, 'room').mode, 'versus');
+  const st = lastOf(g.ps[0].msgs, 'state').state;
+  assert.equal(st.mode, 'versus');
+  assert.equal(st.zombies, undefined);
+  g.hub.message(g.ps[0].cid, { t: 'end' });
+  advance(t, 40 * BOT_STEP_MS);
+  const evs = eventsOf(g.ps[0].msgs);
+  assert.ok(!evs.some(e => /^zombie/.test(e.type)));
+  for (const e of evs.filter(e => e.type === 'shot')) assert.ok(!('killed' in e));
 });

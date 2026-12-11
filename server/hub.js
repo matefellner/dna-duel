@@ -3,6 +3,7 @@
 // ---- constants (one place for all tasks) ----
 const TURN_MS       = 60000;
 const BOT_STEP_MS   = 700;
+const ZOMBIE_STEP_MS = 500;   // one zombie per beat in the co-op zombie phase
 const GRACE_MS      = 15000;
 const ENDED_TTL_MS  = 600000;
 const ABANDON_MS    = 120000;
@@ -14,6 +15,7 @@ const SEQ        = 'ACTG';
 const GAME_SEATS = 4;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_RE    = /^[\p{L}\p{N} _-]{3,16}$/u;
+const MODES      = ['versus', 'coop'];
 
 const { createGame } = require('./game.js');
 
@@ -70,7 +72,8 @@ function createHub({ rules, rng, log } = {}) {
           code: r.code,
           host: hostSeat ? hostSeat.name : '',
           humans: nextHumans(r),
-          max: GAME_SEATS
+          max: GAME_SEATS,
+          mode: r.mode
         });
       }
     }
@@ -90,6 +93,7 @@ function createHub({ rules, rng, log } = {}) {
           humans,
           bots:   GAME_SEATS - humans,   // every match seat not held by a connected human (incl. taken-over seats)
           round:  r.game ? r.game.getRound() : 0,
+          mode:   r.mode,
           open:   nextHumans(r) < GAME_SEATS   // spectator slot available
         });
       }
@@ -116,6 +120,7 @@ function createHub({ rules, rng, log } = {}) {
         t:        'room',
         code:     room.code,
         public:   room.public,
+        mode:     room.mode,
         status:   room.status,
         hostSeat: room.hostSeat,
         seq:      SEQ,
@@ -127,7 +132,8 @@ function createHub({ rules, rng, log } = {}) {
           next:      holdsNext(s),
           you:       s === seat
         })),
-        winner:   room.winner
+        winner:   room.winner,
+        result:   room.result    // co-op result of the last match (game.getResult), else null
       };
       sendTo(seat.cid, payload);
     }
@@ -311,6 +317,8 @@ function createHub({ rules, rng, log } = {}) {
       return;
     }
 
+    if (obj.mode !== undefined && !MODES.includes(obj.mode)) { sendInvalid(cid); return; }
+
     // Leave current room first
     leaveCurrent(conn);
 
@@ -319,6 +327,8 @@ function createHub({ rules, rng, log } = {}) {
     const room  = {
       code,
       public: isPublic,
+      mode:   obj.mode || 'versus',
+      result: null,
       status: 'waiting',
       hostSeat: 0,
       seq:    SEQ,
@@ -567,10 +577,11 @@ function createHub({ rules, rng, log } = {}) {
     broadcastLobby();
   }
 
-  function onGameOver(room, game, winner) {
+  function onGameOver(room, game, winner, result) {
     if (rooms.get(room.code) !== room || room.game !== game) return;
     room.status = 'ended';
     room.winner = winner;
+    room.result = result || null;
     room.endedTimer = setTimeout(guarded(room, () => deleteRoom(room)), ENDED_TTL_MS);
     sendRoom(room);
     broadcastLobby();   // a public ended room is joinable again
@@ -605,8 +616,10 @@ function createHub({ rules, rng, log } = {}) {
     room.hostSeat = seats.indexOf(host);
     room.status   = 'playing';
     room.winner   = null;
+    room.result   = null;
     const game = createGame({
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
+      zombieStepMs: ZOMBIE_STEP_MS, mode: room.mode,
       broadcast: msgFor => {
         for (let i = 0; i < room.seats.length; i++) {
           const s = room.seats[i];
@@ -618,7 +631,7 @@ function createHub({ rules, rng, log } = {}) {
           }
         }
       },
-      onOver: winner => onGameOver(room, game, winner),
+      onOver: (winner, result) => onGameOver(room, game, winner, result),
       onError: err => { log(err); deleteRoom(room); },
       onRound: () => { if (room.public) broadcastLobby(); }
     });
@@ -629,6 +642,22 @@ function createHub({ rules, rng, log } = {}) {
     sendRoom(room);
     broadcastLobby();
     game.start();
+  }
+
+  // Host changes the room mode before a match (waiting, or ended before a rematch).
+  function handleMode(cid, obj) {
+    const conn = conns.get(cid);
+    const room = conn.roomCode && rooms.get(conn.roomCode);
+    if (!room || room.status === 'playing' || !MODES.includes(obj.mode)) { sendInvalid(cid); return; }
+    const host = room.seats[room.hostSeat];
+    if (!host || host.cid !== cid || !host.connected) {
+      sendTo(cid, { t: 'error', code: 'notHost', msg: 'Csak a házigazda válthat módot.' });
+      return;
+    }
+    if (room.mode === obj.mode) { sendRoom(room); return; }
+    room.mode = obj.mode;
+    sendRoom(room);
+    if (room.public) broadcastLobby();
   }
 
   function handleIntent(cid, obj) {
@@ -679,6 +708,7 @@ function createHub({ rules, rng, log } = {}) {
     if (t === 'leave')  { handleLeave(cid);        return; }
 
     if (t === 'start')  { handleStart(cid);        return; }
+    if (t === 'mode')   { handleMode(cid, obj);    return; }
     if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine' || t === 'strike') { handleIntent(cid, obj); return; }
 
     sendInvalid(cid);
@@ -725,6 +755,6 @@ function createHub({ rules, rng, log } = {}) {
 
 module.exports = {
   createHub,
-  TURN_MS, BOT_STEP_MS, GRACE_MS, ENDED_TTL_MS, ABANDON_MS,
+  TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, GRACE_MS, ENDED_TTL_MS, ABANDON_MS,
   MAX_ROOMS, MAX_MSG_BYTES, RATE, SEQ
 };

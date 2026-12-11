@@ -3113,6 +3113,28 @@ test('coop: game over when every player is dead, with stats', () => {
   assert.strictEqual(s.round, r0, 'over: endTurn is a no-op');
 });
 
+test('coop: over when no living human remains (bots alive); a game without humans plays on until all are dead', () => {
+  const G2 = load();
+  const mk = humans => {
+    const s = coopState(G2);
+    s.players.forEach((p, i) => { p.human = humans[i]; p.isBot = !humans[i]; });
+    s.players[0].hp = 1;
+    addZ(s, 'L0.P');
+    s.turn = 3;
+    G2.endTurn(s, { zombieSteps: true });
+    assert.ok(G2.zombieStep(s));
+    assert.strictEqual(s.players[0].alive, false);
+    return s;
+  };
+  const a = mk([true, false, false, false]);
+  assert.deepStrictEqual([a.over, a.winner, a.zphase], ['end', null, null]);
+  assert.ok(a.players.slice(1).every(p => p.alive), 'bots still alive');
+  const b = mk([false, false, false, false]);
+  assert.strictEqual(b.over, null, 'no humans: bots play on');
+  const c = mk([true, true, false, false]);
+  assert.strictEqual(c.over, null, 'P1 (human) still alive');
+});
+
 function coopGame(G2, seed, rounds) {
   const rng = G2.makeRng(seed);
   const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'coop' });
