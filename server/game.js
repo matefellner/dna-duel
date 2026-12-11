@@ -23,7 +23,14 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     const copy = Object.assign({}, state);
     delete copy.map;
     delete copy.log;
-    return JSON.parse(JSON.stringify(copy));
+    const snap = JSON.parse(JSON.stringify(copy));
+    // Security: do not expose seeds or internal fx to clients — they would
+    // allow predicting future epic spawns and item respawn types.
+    delete snap.itemSeed;
+    delete snap.epicSeed;
+    delete snap.fx;
+    if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
+    return snap;
   }
 
   function stateMsg(evts) {
@@ -82,6 +89,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     stopTimers();
     const pid = state.turn;
     rules.rollActions(state, rng);
+    events.push(...rules.drainFx(state));
     events.push({ type: 'turn', pid, roll: state.lastRoll, actions: state.actions });
     if (seats[pid].isBot) scheduleBotStep();
     else startHumanTimer();
@@ -91,6 +99,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
   function nextTurn() {
     const before = state.round;
     rules.endTurn(state);
+    events.push(...rules.drainFx(state));
     if (onRound && state.round !== before) onRound(state.round);   // once per round, not per turn
     beginTurn();
   }
@@ -119,6 +128,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
       .filter(b => b.item !== null && state.items[b.id].readyAt !== b.readyAt)
       .map(b => ({ id: b.id, item: b.item }));
     events.push({ type: 'move', pid, path, pickups });
+    events.push(...rules.drainFx(state));
     return true;
   }
 
@@ -128,8 +138,27 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     if (!r) return false;
     events.push({
       type: 'shot', pid, target,
-      roll: r.roll, hit: r.hit, damage: r.damage, burst: r.burst, shielded: r.shielded
+      roll: r.roll, hit: r.hit, damage: r.damage, burst: r.burst, shielded: r.shielded,
+      epicBurst: r.epicBurst, epicShield: r.epicShield
     });
+    events.push(...rules.drainFx(state));
+    return true;
+  }
+
+  // Returns true if the engine accepted the jump.
+  function doJump(pid, to) {
+    if (typeof to !== 'string') return false;
+    if (rules.jumpTargets(state, pid).indexOf(to) < 0) return false;
+    const from = state.players[pid].node;
+    const beforeItem = rules.itemAt(state, to);
+    const beforeReadyAt = state.items[to] ? state.items[to].readyAt : null;
+    if (!rules.jump(state, pid, to)) return false;
+    const pickups = [];
+    if (beforeItem !== null && state.items[to] && state.items[to].readyAt !== beforeReadyAt) {
+      pickups.push({ id: to, item: beforeItem });
+    }
+    events.push({ type: 'jump', pid, from, to, pickups });
+    events.push(...rules.drainFx(state));
     return true;
   }
 
@@ -139,6 +168,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     let ok = false;
     if (act.type === 'move')       ok = doMove(pid, act.to);
     else if (act.type === 'shoot') ok = doShoot(pid, act.target);
+    else if (act.type === 'jump')  ok = doJump(pid, act.to);
     if (state.over !== null) { finish(); return; }
     if (!ok) { nextTurn(); return; }   // 'end' or engine rejected: never loop
     flush();
@@ -160,6 +190,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, broadcast, onOv
     let ok = false;
     if (obj.t === 'move')       ok = doMove(pid, obj.to);
     else if (obj.t === 'shoot') ok = doShoot(pid, obj.target);
+    else if (obj.t === 'jump')  ok = doJump(pid, obj.to);
     if (!ok) return false;
     if (state.over !== null) finish();
     else flush();

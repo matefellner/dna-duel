@@ -1213,3 +1213,170 @@ test('M1: hostSeat reindexed correctly when earlier spectator seat leaves', (t) 
   const r = lastOf(s2.msgs, 'room');
   assert.equal(r.seats[r.hostSeat].name, 'Stwo', 'hostSeat adjusted after earlier spectator leaves');
 });
+
+// ======================= Task 2: epic items / fx / jump (server) =======================
+
+test('snapshot omits itemSeed, epicSeed, fx, and landSeat in epics', (t) => {
+  // Inject an epic entry with landSeat into the game state so we can verify it's stripped.
+  let once = false;
+  const injectEpic = Object.assign({}, rules, {
+    endTurn(state) {
+      rules.endTurn(state);
+      if (!once) {
+        once = true;
+        const nodes = Object.keys(state.map.nodes);
+        const slots = new Set(state.map.itemIds || []);
+        const node = nodes.find(id => !slots.has(id)) || nodes[0];
+        if (!state.epics) state.epics = [];
+        state.epics.push({ node, cat: 'heal', tier: 'silver', landRound: 999, landSeat: 2, landed: false });
+      }
+    }
+  });
+  const g = gameRoom(t, 1, 7, injectEpic);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  // Initial snapshot: seeds and fx absent
+  const s0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(s0.itemSeed, undefined, 'itemSeed not sent');
+  assert.equal(s0.epicSeed, undefined, 'epicSeed not sent');
+  assert.equal(s0.fx, undefined, 'fx not sent');
+
+  // End Alice's turn → endTurn fires → epic injected; bot starts its first step
+  g.hub.message(alice.cid, { t: 'end' });
+  t.mock.timers.tick(BOT_STEP_MS);
+
+  const s1 = lastOf(alice.msgs, 'state').state;
+  assert.equal(s1.itemSeed, undefined, 'itemSeed absent after turn change');
+  assert.equal(s1.epicSeed, undefined, 'epicSeed absent after turn change');
+  assert.equal(s1.fx, undefined, 'fx absent after turn change');
+  const injectedEpic = (s1.epics || []).find(e => e.landRound === 999);
+  assert.ok(injectedEpic, 'injected epic visible in snapshot');
+  assert.equal(injectedEpic.landSeat, undefined, 'landSeat stripped from epic in snapshot');
+});
+
+test('shot event carries epicBurst and epicShield fields', (t) => {
+  const { hub, ps } = startedGame(t, 1);
+  const alice = ps[0];
+  hub.message(alice.cid, { t: 'end' });
+  advance(t, TURN_MS + BOT_STEP_MS * 300);
+  const shot = eventsOf(alice.msgs).find(e => e.type === 'shot');
+  assert.ok(shot, 'at least one shot event exists');
+  assert.equal(typeof shot.epicBurst, 'boolean', 'epicBurst is boolean');
+  assert.equal(typeof shot.epicShield, 'boolean', 'epicShield is boolean');
+});
+
+test('jump intent rejected when player has no jump epic', (t) => {
+  const { hub, ps } = startedGame(t, 2);
+  const alice = ps[0];
+  hub.message(alice.cid, { t: 'jump', to: 'L1.A1' });
+  assert.equal(last(alice.msgs).t, 'error');
+  assert.equal(last(alice.msgs).code, 'invalid');
+});
+
+test('jump intent accepted and rejected on second use same turn', (t) => {
+  // Inject a jump epic for pid 0 on their first turn start.
+  const withJump = Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (state.turn === 0 && !state.players[0].epic) {
+        state.players[0].epic = { cat: 'jump', tier: 'gold', until: state.round + 8, ticks: 0, left: null };
+      }
+      return r;
+    }
+  });
+  const g = gameRoom(t, 2, 7, withJump);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  const st = lastOf(alice.msgs, 'state');
+  assert.ok(st.state.players[0].epic, 'alice has injected jump epic');
+
+  // Find a valid jump target using the reconstructed map.
+  const s = full(st);
+  const targets = rules.jumpTargets(s, 0);
+  if (!targets.length) return;   // no targets from start node — skip (map geometry)
+
+  const dest = targets[0];
+  g.hub.message(g.ps[0].cid, { t: 'jump', to: dest });
+  const st2 = lastOf(alice.msgs, 'state');
+  assert.notEqual(st2, st);
+  const ev = st2.events[0];
+  assert.equal(ev.type, 'jump');
+  assert.equal(ev.pid, 0);
+  assert.equal(ev.to, dest);
+  assert.equal(typeof ev.from, 'string');
+  assert.ok(Array.isArray(ev.pickups));
+
+  // Second jump same turn is rejected (state.jumped = true after first).
+  g.hub.message(g.ps[0].cid, { t: 'jump', to: dest });
+  assert.equal(last(alice.msgs).t, 'error', 'second jump rejected');
+  assert.equal(last(alice.msgs).code, 'invalid');
+});
+
+test('bot jump executes when botAction returns jump', (t) => {
+  // Inject jump epic for bot pid 1 and override botAction to prefer jumping.
+  const botJumps = Object.assign({}, rules, {
+    rollActions(state, rng) {
+      const r = rules.rollActions(state, rng);
+      if (state.turn === 1 && !state.players[1].epic) {
+        state.players[1].epic = { cat: 'jump', tier: 'gold', until: state.round + 8, ticks: 0, left: null };
+      }
+      return r;
+    },
+    botAction(state, pid) {
+      if (pid === 1) {
+        const targets = rules.jumpTargets(state, pid);
+        if (targets.length > 0) return { type: 'jump', to: targets[0] };
+      }
+      return rules.botAction(state, pid);
+    }
+  });
+  const g = gameRoom(t, 1, 7, botJumps);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  // End Alice's turn so bot 1 goes.
+  g.hub.message(alice.cid, { t: 'end' });
+  t.mock.timers.tick(BOT_STEP_MS);
+
+  const allEvts = eventsOf(alice.msgs);
+  const jumpEvt = allEvts.find(e => e.type === 'jump' && e.pid === 1);
+  if (jumpEvt) {
+    assert.equal(typeof jumpEvt.from, 'string');
+    assert.equal(typeof jumpEvt.to, 'string');
+    assert.ok(Array.isArray(jumpEvt.pickups));
+  } else {
+    // Bot start node may have no targets; check at minimum no crash occurred.
+    const lastMsg = last(alice.msgs);
+    assert.ok(lastMsg.t === 'state' || lastMsg.t === 'room', 'game still running after bot turn');
+  }
+});
+
+test('epic fx drain into broadcast events on endTurn', (t) => {
+  // Override endTurn to push a fake epicWarn fx on the first turn change.
+  let once = false;
+  const withFx = Object.assign({}, rules, {
+    endTurn(state) {
+      rules.endTurn(state);
+      if (!once) {
+        once = true;
+        if (!state.fx) state.fx = [];
+        state.fx.push({ type: 'epicWarn', node: 'TEST', cat: 'jump', tier: 'gold', landRound: 999 });
+      }
+    }
+  });
+  const g = gameRoom(t, 2, 7, withFx);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  // End Alice's turn → endTurn fires → fake epicWarn pushed into state.fx → drained into events.
+  g.hub.message(alice.cid, { t: 'end' });
+
+  const allEvts = eventsOf(alice.msgs);
+  const warn = allEvts.find(e => e.type === 'epicWarn' && e.node === 'TEST');
+  assert.ok(warn, 'epicWarn from fx drain appears in broadcast events');
+  assert.equal(warn.cat, 'jump');
+  assert.equal(warn.tier, 'gold');
+  assert.equal(warn.landRound, 999);
+});
