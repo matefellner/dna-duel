@@ -112,13 +112,16 @@ test('roll', () => {
   const G2 = load();
   const rng = G2.makeRng(1);
   const s = G2.newGame('ACTG', rng);
-  const seen = new Set();
-  for (let i = 0; i < 200; i++) {
+  const seen = new Map();
+  for (let i = 0; i < 1600; i++) {
     const r = G2.rollActions(s, rng);
-    assert.ok(r >= 1 && r <= 6, `out of range: ${r}`);
-    seen.add(r);
+    assert.ok(r >= 2 && r <= 8, `out of range: ${r}`);
+    const d = Array.from(s.lastDice);
+    assert.ok(d.every(x => x >= 1 && x <= 4) && d[0] + d[1] === s.lastRoll, '2d4 pair sums to lastRoll');
+    seen.set(r, (seen.get(r) || 0) + 1);
   }
-  assert.strictEqual(seen.size, 6, 'all 6 faces seen');
+  assert.strictEqual(seen.size, 7, 'all sums 2..8 seen');
+  assert.ok(seen.get(5) > seen.get(2) * 2 && seen.get(5) > seen.get(8) * 2, 'bell shape: 5 far likelier than 2 or 8');
 });
 
 test('move spends cost', () => {
@@ -1127,10 +1130,10 @@ test('shield min 1', () => {
   const s = G2.newGame('ACTG', G2.makeRng(1));
   s.players[0].shield = true;
   s.turn = 0;
-  // rng returns 0 → roll = floor(0*6)+1 = 1; shield: max(1, 1-1) = max(1, 0) = 1
+  // rng returns 0 → 2d4 = 1+1 = 2 (the minimum); shield: max(1, 2-1) = 1
   G2.rollActions(s, () => 0);
-  assert.strictEqual(s.actions, 1, 'shield with roll=1 gives 1 action (not 0)');
-  assert.strictEqual(s.lastRoll, 1, 'lastRoll set to 1');
+  assert.strictEqual(s.actions, 1, 'shield with the minimum roll gives 1 action (not 0)');
+  assert.strictEqual(s.lastRoll, 2, 'lastRoll set to 2');
 });
 
 test('speed stacks', () => {
@@ -1813,7 +1816,7 @@ test('epic shield gold: absorbs every hit, no action penalty', () => {
   assert.strictEqual(s.players[1].hp, G2.MAX_HP);
   assert.ok(s.players[1].epic);
   s.turn = 1;
-  assert.strictEqual(G2.rollActions(s, ROLL6), 6, 'epic shield: no -1');
+  assert.strictEqual(G2.rollActions(s, ROLL6), 8, 'epic shield: no -1 (2d4 = 4+4)');
 });
 
 test('epic heal: silver every 2nd own turn, gold every own turn, cap MAX_HP', () => {

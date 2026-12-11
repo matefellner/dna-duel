@@ -217,6 +217,8 @@ function shortestPath(map, fromId, toId) {
 // No document/window access; randomness only via rng argument.
 
 var RESPAWN_ROUNDS = 4;
+// Action roll is 2d4: [sum, ways out of 16].
+var ACTION_ROLLS = [[2, 1], [3, 2], [4, 3], [5, 4], [6, 3], [7, 2], [8, 1]];
 
 // makeRng(seed) — mulberry32 PRNG, returns () => number in [0,1)
 function makeRng(seed) {
@@ -312,6 +314,7 @@ function newGame(seq, rng, seats) {
     actions: 0,
     freeMoves: 0,
     lastRoll: 0,
+    lastDice: null,
     log: [],
     multi: multi,
     over: null,
@@ -504,7 +507,7 @@ function canTake(state, pid, type) {
 
 // rollActions(state, rng) -> number
 // At start of player p's turn: decrement speed stacks, drop zeros, set freeMoves = speed.length,
-// roll d6 (stored in state.lastRoll), apply shield penalty (actions = max(1, roll-1) if shield),
+// roll 2d4 (sum in state.lastRoll, pair in state.lastDice), apply shield penalty (actions = max(1, roll-1) if shield),
 // set state.actions, return it.
 // Epics: expired ones are dropped first; speed epic adds 1/2 free moves; heal epic ticks
 // (+1 HP, fx 'epicHeal'); state.shots resets (silver burst doubles the turn's first shot).
@@ -530,8 +533,11 @@ function rollActions(state, rng) {
       pushFx(state, { type: 'epicHeal', pid: p.id });
     }
   }
-  var roll = Math.floor(rng() * 6) + 1;
+  // 2d4 (2..8): two draws, sum = actions; the pair is kept for display
+  var d1 = Math.floor(rng() * 4) + 1, d2 = Math.floor(rng() * 4) + 1;
+  var roll = d1 + d2;
   state.lastRoll = roll;
+  state.lastDice = [d1, d2];
   state.actions = p.shield ? Math.max(1, roll - 1) : roll;
   return state.actions;
 }
@@ -933,7 +939,7 @@ function botAbsorbed(n, p, k) {
 }
 
 // botExpDmg(sh, D, def, tShield) — expected damage a shooter does next turn to a target
-// D steps away, averaged over its d6 (shield penalty, surviving free moves included).
+// D steps away, averaged over its 2d4 action roll (shield penalty, surviving free moves included).
 // sh = { weapon, burst, shield, free, base[, rng, dbl] } where base is the shooter's current base letter
 // (it only counts if the shooter does not move); rng / dbl come from its epic (botEpicFx).
 // tShield = hits the target can absorb (normal shield + shield epic; true counts as 1).
@@ -942,7 +948,8 @@ function botExpDmg(sh, D, def, tShield) {
   var total = 0;
   var k = +tShield || 0;
   var burstMul = sh.burst > 0 || sh.dbl === 2 ? 2 : 1;
-  for (var roll = 1; roll <= 6; roll++) {
+  for (var ri = 0; ri < ACTION_ROLLS.length; ri++) {
+    var roll = ACTION_ROLLS[ri][0];
     var a = sh.shield ? Math.max(1, roll - 1) : roll;
     var best = 0;
     for (var m = 0; m <= a + sh.free; m++) {
@@ -960,9 +967,9 @@ function botExpDmg(sh, D, def, tShield) {
       var ev = dmg * (shots * p - botAbsorbed(shots, p, k));
       if (ev > best) best = ev;
     }
-    total += best;
+    total += best * ACTION_ROLLS[ri][1];
   }
-  return total / 6;
+  return total / 16;
 }
 
 // value multiplier of an epic over the profile's weight for the matching normal item
