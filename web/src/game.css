@@ -17,6 +17,9 @@
   --reach: #e8368f; --reach-fill: rgba(232, 54, 143, .16);
   --heal: #e23b4e; --weapon: #2b2f3a; --burst: #f59e0b; --burst-dark: #7a4a00; --speed: #0891b2; --speed-ink: #ffffff;
   --shield: #aeb8c6; --shield-shine: #f1f4f8; --shield-edge: #36404f; --shield-ring: #64748b;
+  --mine: #2b2f3a; --mine-light: #e11d48; --mine-disc: #fde4e8;
+  --silver0: #f4f6f9; --silver1: #9aa5b4; --silver-edge: #5b6676;
+  --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #8a5a00; --epic-ink: #1f2430;
   --btn: #2b2f3a; --btn-text: #ffffff;
   --hit: #d63838; --miss: #6b6f7b;
   --overlay: rgba(20, 18, 14, .55);
@@ -39,6 +42,9 @@
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
   --heal: #ff5468; --weapon: #3a3f4d; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee; --speed-ink: #062a33;
   --shield: #b9c3d1; --shield-shine: #ffffff; --shield-edge: #05060c; --shield-ring: #b9c3d1;
+  --mine: #0b0d16; --mine-light: #ff4d6d; --mine-disc: #5a2330;
+  --silver0: #f4f6f9; --silver1: #8d98a8; --silver-edge: #d5dbe3;
+  --gold0: #fff1a8; --gold1: #e0a614; --gold-edge: #ffd84a; --epic-ink: #1f2430;
   --btn: #e7e9f2; --btn-text: #12152a;
   --hit: #ff6060; --miss: #9aa2b9;
   --overlay: rgba(4, 6, 14, .65);
@@ -186,6 +192,10 @@ main.game-main {
 .bchip-burst  { background: var(--burst); color: var(--burst-dark); }
 .bchip-speed  { background: var(--speed); color: var(--speed-ink); }
 .bchip-shield { background: var(--shield); color: var(--shield-edge); }
+.bchip-mine   { background: var(--mine-disc); color: var(--text); }
+.bchip-epic.silver { background: linear-gradient(135deg, var(--silver0), var(--silver1)); color: var(--epic-ink); border-color: var(--silver-edge); }
+.bchip-epic.gold   { background: linear-gradient(135deg, var(--gold0), var(--gold1)); color: var(--epic-ink); border-color: var(--gold-edge); }
+.bchip svg.big { width: 16px; height: 16px; }
 
 .buttons { display: flex; gap: 8px; }
 .buttons button, .overlay button {
@@ -194,6 +204,14 @@ main.game-main {
 }
 .buttons button.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }
 .buttons button:disabled { opacity: .4; cursor: not-allowed; }
+.buttons button.toggle[aria-pressed="true"] { outline: 2.5px solid var(--reach); outline-offset: 1px; background: var(--reach); color: #fff; }
+.buttons kbd { font: inherit; font-size: 11px; opacity: .7; margin-left: 4px; }
+/* 2d4 action roll: two small dice + the sum */
+.dice-pair { display: flex; align-items: center; gap: 4px; flex: none; }
+.dice-pair.pop .die { animation: pop .45s ease-out; }
+.die.small { width: 38px; height: 38px; font-size: 21px; border-radius: 9px; }
+.dice-sum { font-size: 15px; font-weight: 800; color: var(--muted); }
+.dice-sum b { color: var(--text); font-size: 20px; }
 
 .log-title { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
 .log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 80px; font-size: 13px; line-height: 1.4; }
@@ -294,3 +312,53 @@ main.game-main {
 .shot-text.hit { fill: var(--hit); }
 .shot-text.miss { fill: var(--miss); }
 .shot-text.shield { fill: var(--shield-edge); stroke: var(--shield-shine); }
+
+/* --- mines --- */
+.item-mine { fill: var(--mine-disc); stroke: var(--mine); stroke-width: 1.4; }
+.mine-spikes { stroke: var(--mine); stroke-linecap: round; fill: none; }
+.mine-body { fill: var(--mine); }
+.mine-light { fill: var(--mine-light); }
+.mine { pointer-events: none; }
+.mine-ring { fill: var(--panel); fill-opacity: .55; stroke-width: 2.4; }
+.mine-hidden { opacity: .55; }
+.mine-hidden .mine-ring { stroke-dasharray: 3 3; }
+.mine-blast { fill: none; stroke: var(--mine-light); stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes blast { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+/* --- epic items --- */
+.silver-stop0 { stop-color: var(--silver0); } .silver-stop1 { stop-color: var(--silver1); }
+.gold-stop0 { stop-color: var(--gold0); } .gold-stop1 { stop-color: var(--gold1); }
+.epic-disc.epic-silver { fill: url(#grad-silver); stroke: var(--silver-edge); }
+.epic-disc.epic-gold { fill: url(#grad-gold); stroke: var(--gold-edge); }
+.epic-inner { fill: none; stroke: #ffffff; opacity: .7; }
+.eg-line { fill: none; stroke: var(--epic-ink); stroke-linecap: round; stroke-linejoin: round; }
+.eg-line.eg-heal { stroke: var(--heal); }
+.eg-fill { fill: var(--epic-ink); }
+.epic-glow { fill: none; stroke-width: 4; opacity: .45; }
+.epic-glow.epic-silver { stroke: var(--silver1); }
+.epic-glow.epic-gold { stroke: var(--gold1); animation: pulse 1.6s ease-in-out infinite; }
+.epic-ghost { opacity: .62; }
+.epic-warn-track { stroke-dasharray: 3 4; }
+.epic-warn-arc.epic-silver { stroke: var(--silver-edge); }
+.epic-warn-arc.epic-gold { stroke: var(--gold1); }
+.bubble { stroke: var(--fig-outer); stroke-width: 1.4; fill: var(--atom-bg); }
+.bubble.warn.epic-silver, .bubble.own.epic-silver { fill: url(#grad-silver); }
+.bubble.warn.epic-gold, .bubble.own.epic-gold { fill: url(#grad-gold); }
+.bubble.vanish { fill: var(--panel); stroke: var(--muted); }
+.bubble-text { fill: var(--epic-ink); font-size: 10.5px; font-weight: 800; text-anchor: middle; dominant-baseline: central; stroke: none; paint-order: normal; }
+.bubble.vanish + .bubble-text { fill: var(--text); }
+.fig text.bubble-text { fill: var(--epic-ink); font-size: 10.5px; stroke: none; paint-order: normal; }
+.epic-pulse { fill: none; stroke-width: 4; pointer-events: none; animation: blast .5s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.epic-pulse.epic-silver { stroke: var(--silver-edge); }
+.epic-pulse.epic-gold { stroke: var(--gold1); }
+
+/* --- jump epic --- */
+.node.jump { cursor: pointer; }
+.node.jump .hitarea { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
+.node.jump:hover .hitarea { stroke-width: 3.5; fill: var(--reach-fill); }
+.jump-aim { stroke-dasharray: 3 7; }
+.jump-trail { stroke-width: 3; stroke-dasharray: 2 8; stroke-linecap: round; opacity: .7; pointer-events: none; }
+.tut-jump { fill: transparent; stroke: var(--reach); stroke-width: 2.2; stroke-dasharray: 4 4; }
+.tut-hop { fill: none; stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
+.tut-epics { margin-top: 8px; grid-template-columns: 34px auto 1fr; font-size: 13.5px; }
+.tut-epics b::first-letter { text-transform: uppercase; }

@@ -6,10 +6,12 @@
 // animation). Engine functions are the classic globals from /rules.js; they are
 // only used for display (reach, hit chance, tooltips) — the server decides.
 //
-// createBoard(svg, { seq, t, onNode(id), onFig(pid), name(pid), canAct() })
+// createBoard(svg, { seq, t, onNode(id), onFig(pid), onJump(id)?, jumpMode()?, name(pid), canAct() })
 //   -> { render(state, me), refresh(), play(event) -> Promise, clearHover(), destroy() }
 // canAct() is the caller's input gate (own turn, not animating, no intent in flight);
 // refresh() re-applies reach/target highlights after that gate changes.
+// Jump epic: jump targets get a dashed ring; a click on one that is not walkable sends onJump(id).
+// jumpMode() true (the caller's "Jump" toggle) shows only the jump targets, so every click jumps.
 // t(key, params?) is the i18n translation function; falls back to English text if omitted.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
@@ -22,6 +24,7 @@ const RING = { C4: 1, O4: 1, C1: 1, C2: 1, C3: 1 };
 const RING_ORDER = ['C4', 'O4', 'C1', 'C2', 'C3'];
 export const STEP_MS = 150;   // figure animation per bond
 export const SHOT_MS = 750;   // shot animation hold
+export const JUMP_MS = 420;   // jump epic hop
 const FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
 const FIG_R = 24;             // figure body radius (atoms are 13, P is 17)
 // ITEMS: type → colour only; display text fetched via t('item_TYPE_title') etc.
@@ -30,7 +33,8 @@ export const ITEMS = {
   weapon: { color: 'var(--weapon)' },
   burst:  { color: 'var(--burst)' },
   speed:  { color: 'var(--speed)' },
-  shield: { color: 'var(--shield-ring)' }
+  shield: { color: 'var(--shield-ring)' },
+  mine:   { color: 'var(--mine)' }
 };
 // Countdown ring scale = RESPAWN_ROUNDS (rules.js).
 export const ROOM_W = 100, ROOM_H = 112;
@@ -64,6 +68,70 @@ export function shieldPath(x, y, k) {
   const p = P(x, y, k);
   return 'M' + p(-9, -10) + 'Q' + p(0, -13) + ' ' + p(9, -10) + 'L' + p(9, -1) +
          'Q' + p(8.5, 7) + ' ' + p(0, 12) + 'Q' + p(-8.5, 7) + ' ' + p(-9, -1) + 'Z';
+}
+// Mine spikes: 8 short rays around a body of radius ~7.
+export function spikesPath(x, y, k) {
+  let d = '';
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+    d += 'M' + (x + c * 6 * k).toFixed(2) + ' ' + (y + s * 6 * k).toFixed(2) + 'L' + (x + c * 11 * k).toFixed(2) + ' ' + (y + s * 11 * k).toFixed(2);
+  }
+  return d;
+}
+// Mine glyph (item, placed mine, epic icon): spiky dark body with a red light in the middle.
+export function drawMine(g, x, y, k) {
+  el('path', { d: spikesPath(x, y, k), 'class': 'mine-spikes', 'stroke-width': (2.6 * k).toFixed(2) }, g);
+  el('circle', { cx: x, cy: y, r: 7 * k, 'class': 'mine-body' }, g);
+  el('circle', { cx: x, cy: y, r: 2.4 * k, 'class': 'mine-light' }, g);
+}
+
+// ---------------------------------------------------------------- epic items
+export const EPIC_CATS = ['heal', 'weapon', 'burst', 'speed', 'shield', 'camo', 'jump', 'mine'];
+// Category glyph in dark ink on the tier disc (k = scale, ~8 px half-size at k = 1).
+export function drawEpicGlyph(g, cat, x, y, k) {
+  const p = P(x, y, k);
+  if (cat === 'heal') el('path', { d: crossPath(x, y, 0.75 * k), 'class': 'eg-line eg-heal', 'stroke-width': (3.6 * k).toFixed(2) }, g);
+  else if (cat === 'weapon') {
+    el('circle', { cx: x, cy: y, r: 4.2 * k, 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+    el('path', { d: crossPath(x, y, 0.85 * k), 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+  } else if (cat === 'burst') el('path', { d: boltPath(x, y, 0.85 * k), 'class': 'eg-fill' }, g);
+  else if (cat === 'speed') el('path', { d: chevronPath(x, y, 0.95 * k), 'class': 'eg-line', 'stroke-width': (2.6 * k).toFixed(2) }, g);
+  else if (cat === 'shield') el('path', { d: shieldPath(x, y, 0.72 * k), 'class': 'eg-fill' }, g);
+  else if (cat === 'camo') {   // eye
+    el('path', { d: 'M' + p(-9, 0) + 'Q' + p(0, -8) + ' ' + p(9, 0) + 'Q' + p(0, 8) + ' ' + p(-9, 0) + 'Z', 'class': 'eg-line', 'stroke-width': (1.8 * k).toFixed(2) }, g);
+    el('circle', { cx: x, cy: y, r: 2.8 * k, 'class': 'eg-fill' }, g);
+  } else if (cat === 'jump') {   // hop arc with an arrow head
+    el('path', { d: 'M' + p(-8, 6) + 'Q' + p(0, -14) + ' ' + p(8, 6) + 'M' + p(3.5, 4.5) + 'L' + p(8, 6) + 'L' + p(9, 1), 'class': 'eg-line', 'stroke-width': (2.2 * k).toFixed(2) }, g);
+  } else if (cat === 'mine') drawMine(g, x, y, 0.72 * k);
+}
+// Tier-framed epic token (k = 1: radius 15). Silver / gold disc + category glyph.
+export function drawEpic(g, cat, tier, x, y, k) {
+  k = k || 1;
+  el('circle', { cx: x, cy: y, r: 15 * k, 'class': 'epic-disc epic-' + tier, 'stroke-width': (2.6 * k).toFixed(2) }, g);
+  el('circle', { cx: x, cy: y, r: 11.5 * k, 'class': 'epic-inner', 'stroke-width': (1.2 * k).toFixed(2) }, g);
+  drawEpicGlyph(g, cat, x, y, k);
+}
+// Small number bubble (epic warning / vanish countdown, own epic rounds left).
+function drawBubble(g, x, y, txt, cls) {
+  el('circle', { cx: x, cy: y, r: 8, 'class': 'bubble ' + (cls || '') }, g);
+  el('text', { x, y: y + 0.5, 'class': 'bubble-text' }, g, txt);
+}
+// Pending epic: ghosted token, a tier-coloured ring that empties toward landing, rounds-left bubble.
+export function drawEpicWarn(g, cat, tier, x, y, left) {
+  const R = 21, C = 2 * Math.PI * R;
+  const frac = Math.max(0, Math.min(1, left / (G.EPIC_WARN || 6)));
+  el('circle', { cx: x, cy: y, r: R, 'class': 'cd-track epic-warn-track' }, g);
+  el('circle', { cx: x, cy: y, r: R, 'class': 'cd-arc epic-warn-arc epic-' + tier,
+    'stroke-dasharray': (C * frac).toFixed(2) + ' ' + C.toFixed(2), transform: 'rotate(-90 ' + x + ' ' + y + ')' }, g);
+  const ghost = el('g', { 'class': 'epic-ghost' }, g);
+  drawEpic(ghost, cat, tier, x, y, 0.85);
+  drawBubble(g, x + 17, y - 17, left > 0 ? String(left) : '!', 'warn epic-' + tier);
+}
+// Landed epic: full token + rounds until it vanishes.
+export function drawEpicItem(g, cat, tier, x, y, left) {
+  el('circle', { cx: x, cy: y, r: 19, 'class': 'epic-glow epic-' + tier }, g);
+  drawEpic(g, cat, tier, x, y, 1);
+  if (left !== undefined) drawBubble(g, x + 17, y - 17, String(left), 'vanish');
 }
 
 // SVG drawing primitives shared by the board and the rules tutorial (so both look identical).
@@ -118,6 +186,10 @@ export function drawItem(g, type, x, y) {
     // steel heater shield (no disc behind it, so the silhouette reads differently from the round items)
     el('path', { d: shieldPath(x, y, 1.15), 'class': 'item-shield' }, g);
     el('path', { d: 'M' + x + ' ' + (y - 10) + 'V' + (y + 9.5) + 'M' + (x - 8.5) + ' ' + (y - 2.5) + 'H' + (x + 8.5), 'class': 'item-shield-mark' }, g);
+  } else if (type === 'mine') {
+    // a pale disc behind the spiky mine, so it reads as a pickup rather than a placed mine
+    el('circle', { cx: x, cy: y, r: 12, 'class': 'item-mine' }, g);
+    drawMine(g, x, y, 0.95);
   }
 }
 // Respawn countdown ring; scale = RESPAWN_ROUNDS (rules.js).
@@ -168,9 +240,11 @@ function speedLeft(s, p) {
   return (p.speed || []).map(v => own ? v : v - 1).filter(v => v > 0);
 }
 
-// bonusList(s, p, t?) — t is the i18n function. Returns display list for a player's bonuses.
-// [{ type, short (badge number or ''), chip (panel label), title (tooltip) }]
-export function bonusList(s, p, t) {
+// bonusList(s, p, t?, me?) — t is the i18n function. Returns display list for a player's bonuses.
+// [{ type, short (badge number or ''), chip (panel label), title (tooltip), panelOnly? }]
+// type 'epic' entries also carry cat, tier, left (rounds left, holder only, else null).
+// me = local seat (only the holder sees the epic's rounds left); omitted / -1 = nobody.
+export function bonusList(s, p, t, me) {
   const tr = t || (k => k);
   const out = [];
   if (!p.alive) return out;
@@ -186,7 +260,29 @@ export function bonusList(s, p, t) {
       title: tr('bonus_speed_title', { n: sp.length, min: minLeft }) });
   }
   if (p.shield) out.push({ type: 'shield', short: '', chip: tr('bonus_shield_chip'), title: tr('bonus_shield_title') });
+  if (p.mines > 0) out.push({ type: 'mine', short: String(p.mines), panelOnly: true,
+    chip: tr('bonus_mine_chip', { n: p.mines }), title: tr('bonus_mine_title', { n: p.mines }) });
+  const e = epicInfo(s, p, me, tr);
+  if (e) out.push(e);
   return out;
+}
+
+// The player's active epic as a bonus entry, or null. Only the holder (me === p.id) gets the
+// rounds-left number (and the shield / hidden-mine uses left); others see tier + category.
+export function epicInfo(s, p, me, t) {
+  const tr = t || (k => k);
+  const ep = G.epicOf ? G.epicOf(s, p.id) : null;
+  if (!ep) return null;
+  const own = me === p.id;
+  const tier = tr('epic_tier_' + ep.tier), cat = tr('epic_cat_' + ep.cat);
+  const left = own ? Math.max(0, ep.until - s.round) : null;
+  const uses = own && ep.left !== null && ep.left !== undefined ? tr('bonus_epic_uses', { n: ep.left }) : '';
+  return {
+    type: 'epic', cat: ep.cat, tier: ep.tier, left, short: '',
+    chip: own ? tr('bonus_epic_chip_own', { tier, cat, n: left }) + uses : tr('bonus_epic_chip', { tier, cat }),
+    title: tr('bonus_epic_title', { tier, cat, desc: tr('epic_' + ep.cat + '_' + ep.tier) }) +
+      (own ? ' ' + tr('bonus_epic_title_own', { n: left }) + uses : '')
+  };
 }
 
 const SVG_DEFS = `
@@ -196,6 +292,8 @@ const SVG_DEFS = `
   <linearGradient id="grad-G" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopG0"/><stop offset="100%" class="stopG1"/></linearGradient>
   <linearGradient id="grad-C" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stopC0"/><stop offset="100%" class="stopC1"/></linearGradient>
   <linearGradient id="grad-shield" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="shield-stop0"/><stop offset="100%" class="shield-stop1"/></linearGradient>
+  <linearGradient id="grad-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="silver-stop0"/><stop offset="100%" class="silver-stop1"/></linearGradient>
+  <linearGradient id="grad-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" class="gold-stop0"/><stop offset="100%" class="gold-stop1"/></linearGradient>
   <filter id="fig-shadow" x="-50%" y="-50%" width="200%" height="200%">
     <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#000000" flood-opacity=".45"/>
   </filter>`;
@@ -203,10 +301,16 @@ const SVG_DEFS = `
 // Small bonus badges around the figure, clear of its label: weapon top-left, burst top-right,
 // speed bottom-right, shield bottom-left. Burst/speed are pills with a count extending outward.
 // On a base room the figure stands under the room's bonus text, so the upper pair moves to the sides.
+// A held epic sits bottom-centre (tier-framed disc); mine charges are shown in the panel only.
 export const BADGE_POS = {   // offsets from the figure centre (body radius 24)
-  node: { weapon: [-22.5, -22.5], burst: [22.5, -22.5], speed: [22.5, 22.5], shield: [-22.5, 22.5] },
-  base: { weapon: [-34, -2],      burst: [34, -2],      speed: [24, 24],     shield: [-24, 24] }
+  node: { weapon: [-22.5, -22.5], burst: [22.5, -22.5], speed: [22.5, 22.5], shield: [-22.5, 22.5], epic: [0, 31] },
+  base: { weapon: [-34, -2],      burst: [34, -2],      speed: [24, 24],     shield: [-24, 24],     epic: [0, 31] }
 };
+// Held-epic badge on a figure: small tier disc + glyph; the holder also gets the rounds-left bubble.
+export function drawEpicBadge(g, cat, tier, x, y, left) {
+  drawEpic(g, cat, tier, x, y, 0.72);
+  if (left !== null && left !== undefined) drawBubble(g, x + 12, y + 8, String(left), 'own epic-' + tier);
+}
 
 // ---------------------------------------------------------------- board
 export function createBoard(svg, opts) {
@@ -220,6 +324,7 @@ export function createBoard(svg, opts) {
   const nodeEls = {};
   let figEls = [];
   let itemEls = {};
+  let epicEls = {};
   const waits = new Set(); // pending sleeps / tweens: resolved at destroy so awaiting code unblocks
 
   // svg skeleton (index.html has these in the markup)
@@ -228,7 +333,7 @@ export function createBoard(svg, opts) {
   const defs = el('defs', {}, svg);
   defs.innerHTML = SVG_DEFS;   // static markup, no player data
   const L = {};
-  ['sugar', 'bonds', 'nodes', 'items', 'path', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
+  ['sugar', 'bonds', 'nodes', 'items', 'mines', 'path', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
 
   const tip = document.createElement('div');
   tip.className = 'tip';
@@ -250,6 +355,18 @@ export function createBoard(svg, opts) {
   }
   function canAct() {
     return !destroyed && !!S && me >= 0 && S.over === null && S.turn === me && S.players[me].alive && opts.canAct();
+  }
+  function jumpMode() { return !!(opts.jumpMode && opts.jumpMode()); }
+  // { nodeId: true } of legal jump targets while input is open (empty without a jump epic)
+  function jumpSet() {
+    const out = {};
+    if (canAct() && G.jumpTargets && opts.onJump) G.jumpTargets(S, me).forEach(id => { out[id] = true; });
+    return out;
+  }
+  function walkable() { return canAct() && !jumpMode() ? G.reachable(S, me) : {}; }
+  // Mines the local viewer may see (the server already strips foreign hidden ones; the demo does not).
+  function visibleMines() {
+    return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || S.over !== null));
   }
 
   // ---------------------------------------------------------------- board build
@@ -337,10 +454,12 @@ export function createBoard(svg, opts) {
     const g = figEls[p.id].querySelector('.badges');
     clear(g);
     const pos = BADGE_POS[nodes[p.node].kind === 'base' ? 'base' : 'node'];
-    bonusList(S, p, tr).forEach(b => {
+    bonusList(S, p, tr, me).forEach(b => {
+      if (b.panelOnly) return;
       const bg = el('g', { 'class': 'badge badge-' + b.type }, g);
       el('title', {}, bg, b.title);
-      drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
+      if (b.type === 'epic') drawEpicBadge(bg, b.cat, b.tier, pos.epic[0], pos.epic[1], b.left);
+      else drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
     });
   }
   function renderItems() {
@@ -359,12 +478,46 @@ export function createBoard(svg, opts) {
       }
       drawItem(g, type, n.x, n.y);
     });
+    // epics: pending ones as a warning (countdown to landRound), landed ones as tokens (rounds to vanish)
+    epicEls = {};
+    (S.epics || []).forEach(e => {
+      const n = nodes[e.node];
+      if (!n) return;
+      const g = el('g', { 'pointer-events': 'none', 'class': 'epic' }, L.items);
+      if (!e.landed) drawEpicWarn(g, e.cat, e.tier, n.x, n.y, e.landRound - S.round);
+      else {
+        const left = e.landRound + (G.EPIC_BOARD_ROUNDS || 10) - S.round;
+        if (left <= 0) { g.remove(); return; }
+        drawEpicItem(g, e.cat, e.tier, n.x, n.y, left);
+        epicEls[e.node] = g;
+      }
+    });
+  }
+  // Placed mines: owner-coloured ring; own hidden (epic) mines are drawn ghosted and dashed.
+  // Next to an item or epic on the same node they shrink into the lower-right corner.
+  function drawPlacedMine(m) {
+    const n = nodes[m.node];
+    if (!n) return;
+    const crowded = G.itemAt(S, m.node) !== null || (S.epics || []).some(e => e.node === m.node);
+    const x = crowded ? n.x + 14 : n.x, y = crowded ? n.y + 14 : n.y, k = crowded ? 0.65 : 0.9;
+    const g = el('g', { 'class': 'mine' + (m.hidden ? ' mine-hidden' : ''), 'data-node': m.node }, L.mines);
+    el('circle', { cx: x, cy: y, r: 13 * k, 'class': 'mine-ring', stroke: figColor(m.owner) }, g);
+    drawMine(g, x, y, k);
+  }
+  function renderMines() {
+    clear(L.mines);
+    visibleMines().forEach(drawPlacedMine);
   }
   // Reach highlight + shootable targets: only on the own turn while input is open.
   function renderInteractive() {
     const act = canAct();
-    const r = act ? G.reachable(S, me) : {};
-    Object.keys(nodeEls).forEach(id => nodeEls[id].classList.toggle('reach', r[id] !== undefined));
+    const r = walkable();
+    const j = jumpSet();
+    Object.keys(nodeEls).forEach(id => {
+      const walk = r[id] !== undefined;
+      nodeEls[id].classList.toggle('reach', walk);
+      nodeEls[id].classList.toggle('jump', !walk && !!j[id]);
+    });
     S.players.forEach(p => {
       figEls[p.id].classList.toggle('target', p.id !== me && act && G.canShoot(S, me, p.id));
     });
@@ -379,6 +532,7 @@ export function createBoard(svg, opts) {
     clear(L.fx);
     renderFigs();
     renderItems();
+    renderMines();
     renderInteractive();
   }
 
@@ -450,6 +604,25 @@ export function createBoard(svg, opts) {
         lines.push([tr('tip_item_slot', { name: tr('item_' + spot.type + '_name'), n: G.itemCountdown(S, id) })]);
       }
     }
+    (S.epics || []).forEach(e => {
+      if (e.node !== id) return;
+      const tier = tr('epic_tier_' + e.tier), cat = tr('epic_cat_' + e.cat);
+      const desc = tr('epic_' + e.cat + '_' + e.tier);
+      if (!e.landed) {
+        const n = e.landRound - S.round;
+        lines.push([['b', tr('tip_epic_warn', { tier, cat }) + ':'], ' ' + desc]);
+        lines.push([n > 0 ? tr('tip_epic_warn_in', { n }) : tr('tip_epic_warn_now')]);
+      } else {
+        lines.push([['b', tr('tip_epic_item', { tier, cat }) + ':'], ' ' + desc]);
+        lines.push([tr('tip_epic_vanish', { n: Math.max(0, e.landRound + (G.EPIC_BOARD_ROUNDS || 10) - S.round) })]);
+      }
+    });
+    visibleMines().forEach(m => {
+      if (m.node !== id) return;
+      const n = m.until - S.round;
+      if (m.owner === me) lines.push([['warn', tr(m.hidden ? 'tip_mine_own_hidden' : 'tip_mine_own', { n })]]);
+      else lines.push([['b', tr('tip_mine', { name: opts.name ? opts.name(m.owner) : String(m.owner + 1), n })]]);
+    });
     return lines;
   }
 
@@ -458,14 +631,21 @@ export function createBoard(svg, opts) {
     clear(L.path);
     const lines = nodeInfo(id);
     if (canAct()) {
-      const r = G.reachable(S, me);
-      if (r[id] !== undefined) {
+      const r = walkable();
+      const jumpOnly = r[id] === undefined && jumpSet()[id];
+      if (jumpOnly) {
+        const a = figPos(S.players[me].node), b = nodePos(id);
+        el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'aim jump-aim' }, L.path);
+        lines.push([tr('tip_jump', { left: S.actions - 1 })]);
+      } else if (r[id] !== undefined) {
         const path = G.shortestPath(map, S.players[me].node, id);
         const pts = path.map(nid => { const p = nodePos(nid); return p.x + ',' + p.y; }).join(' ');
         el('polyline', { points: pts, 'class': 'hover-path' }, L.path);
         const freeUse = Math.min(r[id], S.freeMoves || 0);
         const free = freeUse ? tr('tip_move_free', { n: freeUse }) : '';
         lines.push([tr('tip_move', { cost: r[id], free, left: S.actions - (r[id] - freeUse) })]);
+      } else if (jumpMode()) {
+        if (id !== S.players[me].node) lines.push([['warn', tr('tip_jump_out')]]);
       } else if (id !== S.players[me].node) {
         const d = G.distances(map, S.players[me].node)[id];
         lines.push([['warn', G.occupied(S, id) ? tr('tip_occupied') : tr('tip_unreachable', { n: d })]]);
@@ -476,9 +656,8 @@ export function createBoard(svg, opts) {
 
   function onNodeClick(id) {
     if (!canAct()) return;
-    if (G.reachable(S, me)[id] === undefined) return;
-    clearHover();
-    opts.onNode(id);
+    if (walkable()[id] !== undefined) { clearHover(); opts.onNode(id); return; }
+    if (jumpSet()[id]) { clearHover(); opts.onJump(id); }
   }
 
   function onFigHover(pid, e) {
@@ -487,7 +666,7 @@ export function createBoard(svg, opts) {
     if (!p.alive) return;
     clear(L.path);
     const lines = [[['b', opts.name(pid)], ' — ' + tr('hp_title', { n: p.hp })]];
-    const bl = bonusList(S, p, tr);
+    const bl = bonusList(S, p, tr, me);
     if (bl.length) lines.push([tr('tip_fig_bonus', { bonuses: bl.map(x => x.chip).join(' · ') })]);
     const b = G.baseAt(S, pid);
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
@@ -533,6 +712,77 @@ export function createBoard(svg, opts) {
     });
   }
 
+  // Straight-line hop (jump epic): the figure rises in an arc and lands on the target.
+  function hop(pid, from, to, ms) {
+    const figEl = figEls[pid];
+    const h = 46 + Math.hypot(to.x - from.x, to.y - from.y) * 0.15;
+    return new Promise(resolve => {
+      const w = { done: resolve };
+      let t0 = null;
+      function frame(t) {
+        if (destroyed) return;
+        if (t0 === null) t0 = t;
+        const k = Math.min(1, (t - t0) / ms);
+        const x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k - h * 4 * k * (1 - k);
+        figEl.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + (1 + 0.25 * 4 * k * (1 - k)).toFixed(3) + ')');
+        if (k < 1) w.raf = requestAnimationFrame(frame);
+        else { waits.delete(w); resolve(); }
+      }
+      w.raf = requestAnimationFrame(frame);
+      waits.add(w);
+    });
+  }
+  async function playJump(ev) {
+    if (!nodes[ev.from] || !nodes[ev.to]) return;
+    const a = figPos(ev.from), b = figPos(ev.to);
+    const trail = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'jump-trail', stroke: figColor(ev.pid) }, L.fx);
+    await hop(ev.pid, a, b, JUMP_MS);
+    if (destroyed) return;
+    trail.remove();
+    if (itemEls[ev.to] && (ev.pickups || []).length) clear(itemEls[ev.to]);
+    if (epicEls[ev.to]) { epicEls[ev.to].remove(); delete epicEls[ev.to]; }
+    const p = S.players[ev.pid];
+    p.node = ev.to;
+    setFig(ev.pid, figPos(p.node));
+    renderBadges(p);
+  }
+
+  // Mine goes off: blast ring + text at the node, the victim flashes; ev.kills hides the victim.
+  async function playMineHit(ev) {
+    const n = nodes[ev.node];
+    if (!n) return;
+    L.mines.querySelectorAll('[data-node]').forEach(m => { if (m.getAttribute('data-node') === ev.node) m.remove(); });
+    const p = figPos(ev.node);
+    const ring = el('circle', { cx: p.x, cy: p.y, r: 30, 'class': 'mine-blast' }, L.fx);
+    const txt = el('text', { x: p.x, y: p.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? tr('shot_mine_shielded') : tr('shot_mine', { dmg: ev.damage }));
+    const fg = figEls[ev.pid];
+    if (fg && !ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(SHOT_MS);
+    if (destroyed) return;
+    ring.remove();
+    txt.remove();
+    if (fg) fg.classList.remove('flash');
+    if (ev.kills && fg) { S.players[ev.pid].alive = false; fg.style.display = 'none'; }
+  }
+  // A new mine on the board right away (the next render redraws it from the state).
+  function playMineSet(ev) {
+    drawPlacedMine({ owner: ev.pid, node: ev.node, hidden: !!ev.hidden });
+    return sleep(200);
+  }
+  // An epic lands: a pulse at the node.
+  async function playEpicLand(ev) {
+    const n = nodes[ev.node];
+    if (!n) return;
+    const ring = el('circle', { cx: n.x, cy: n.y, r: 26, 'class': 'epic-pulse epic-' + ev.tier }, L.fx);
+    const g = el('g', { 'pointer-events': 'none' }, L.fx);
+    drawEpic(g, ev.cat, ev.tier, n.x, n.y, 1);
+    await sleep(500);
+    if (destroyed) return;
+    ring.remove();
+    g.remove();
+  }
+
   // Figure walks along the server's path; a picked-up item vanishes when the figure reaches it.
   async function playMove(ev) {
     const path = ev.path || [];
@@ -543,6 +793,7 @@ export function createBoard(svg, opts) {
       await tween(ev.pid, figPos(path[i - 1]), figPos(path[i]), STEP_MS);
       if (destroyed) return;
       if (picked[path[i]] && itemEls[path[i]]) clear(itemEls[path[i]]);
+      if (epicEls[path[i]]) { epicEls[path[i]].remove(); delete epicEls[path[i]]; }   // visiting takes an epic
     }
     const p = S.players[ev.pid];
     if (path.length && nodes[path[path.length - 1]]) p.node = path[path.length - 1];
@@ -554,8 +805,9 @@ export function createBoard(svg, opts) {
   async function playShot(ev) {
     const a = figPos(S.players[ev.pid].node), b = figPos(S.players[ev.target].node);
     const line = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': 'shot', stroke: figColor(ev.pid) }, L.fx);
+    const dbl = ev.burst || ev.epicBurst ? tr('shot_burst') : '';
     const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : ev.hit ? 'hit' : 'miss') }, L.fx,
-      ev.roll + ' · ' + (ev.shielded ? tr('shot_shielded') : ev.hit ? tr('shot_hit', { dmg: ev.damage, burst: ev.burst ? tr('shot_burst') : '' }) : tr('shot_miss')));
+      ev.roll + ' · ' + (ev.shielded ? tr(ev.epicShield ? 'shot_epic_shielded' : 'shot_shielded') : ev.hit ? tr('shot_hit', { dmg: ev.damage, burst: dbl }) : tr('shot_miss')));
     const fg = figEls[ev.target];
     if (ev.hit && !ev.shielded) {
       fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash');
@@ -573,6 +825,10 @@ export function createBoard(svg, opts) {
     clearHover();
     if (ev.type === 'move') return playMove(ev);
     if (ev.type === 'shot') return playShot(ev);
+    if (ev.type === 'jump') return playJump(ev);
+    if (ev.type === 'mineHit') return playMineHit(ev);
+    if (ev.type === 'mineSet') return playMineSet(ev);
+    if (ev.type === 'epicLand') return playEpicLand(ev);
     if (ev.type === 'turn') {
       // active ring moves to the new player right away
       S.turn = ev.pid;

@@ -7,7 +7,8 @@
 //
 // openTutorial(returnFocusEl, onClose) -> close()   — one dialog at a time; Esc / × / backdrop close it.
 
-import { el, drawRoom, drawP, drawAtom, drawFigToken, drawItem, drawCountdown, drawBadge, ROOM_W } from './board.js';
+import { el, drawRoom, drawP, drawAtom, drawFigToken, drawItem, drawCountdown, drawBadge, ROOM_W,
+  drawEpic, drawEpicWarn, drawEpicItem, drawEpicBadge, drawMine, EPIC_CATS, figColor } from './board.js';
 
 function tSvg(w, h) { return el('svg', { viewBox: '0 0 ' + w + ' ' + h, 'class': 'tut-svg', 'aria-hidden': 'true', focusable: 'false' }); }
 function tText(g, x, y, txt, cls) { return el('text', { x, y, 'class': 'tut-lbl ' + (cls || '') }, g, txt); }
@@ -40,7 +41,8 @@ return [
     pic() {
       const lbls = tr('tut0_lbl').split('|');
       const s = tSvg(470, 150);
-      tDie(s, 75, 68, 92, 5);
+      tDie(s, 42, 68, 58, 2);   // 2d4: two dice, the sum is the number of actions
+      tDie(s, 108, 68, 58, 3);
       tText(s, 75, 133, lbls[0], 'mid muted');
       tArrow(s, 140, 188, 68);
       tText(s, 330, 22, lbls[1], 'mid');
@@ -187,6 +189,72 @@ return [
       [1, 2, 3].forEach((pid, i) => { tFig(s, pid, 425 + i * 58, 70, null, null); });
       tText(s, 483, 24, lbls[2], 'mid muted');
       tText(s, 483, 124, lbls[3], 'mid big');
+      return s;
+    }
+  },
+  {
+    title: tr('tut7_title'),
+    text: tr('tut7_text').split('|'),
+    pic() {
+      const lbls = tr('tut7_lbl').split('|');
+      const wrap = document.createElement('div');
+      // timeline: warning (countdown) -> landed (vanish countdown) -> held (badge, own rounds left)
+      const s = tSvg(580, 132);
+      drawAtom(s, 72, 52, 'O');
+      drawEpicWarn(s, 'burst', 'gold', 72, 52, 4);
+      tArrow(s, 112, 158, 52);
+      drawAtom(s, 202, 52, 'O');
+      drawEpicItem(s, 'shield', 'silver', 202, 52, 7);
+      tArrow(s, 245, 291, 52);
+      const f = tFig(s, 0, 355, 44, 1.1, figLabel);
+      drawEpicBadge(el('g', { 'class': 'badges' }, f), 'shield', 'silver', 0, 31, 5);
+      const f2 = tFig(s, 1, 500, 44, 1.1, null);
+      drawEpicBadge(el('g', { 'class': 'badges' }, f2), 'jump', 'gold', 0, 31, null);
+      tText(s, 72, 118, lbls[0], 'mid muted');
+      tText(s, 202, 118, lbls[1], 'mid muted');
+      tText(s, 355, 118, lbls[2], 'mid muted');
+      tText(s, 500, 118, lbls[3], 'mid muted');
+      wrap.appendChild(s);
+      // the 8 categories: silver / gold effect
+      const rows = tr('tut7_rows').split('|');
+      const d = document.createElement('div');
+      d.className = 'tut-items tut-epics';
+      EPIC_CATS.forEach((cat, idx) => {
+        const svg = el('svg', { viewBox: '-17 -17 34 34', 'aria-hidden': 'true', focusable: 'false' });
+        drawEpic(svg, cat, idx % 2 ? 'gold' : 'silver', 0, 0, 1);
+        const name = document.createElement('b'); name.textContent = tr('epic_cat_' + cat);
+        const desc = document.createElement('span'); desc.innerHTML = rows[idx];
+        d.appendChild(svg); d.appendChild(name); d.appendChild(desc);
+      });
+      wrap.appendChild(d);
+      return wrap;
+    }
+  },
+  {
+    title: tr('tut8_title'),
+    text: tr('tut8_text').split('|'),
+    pic() {
+      const lbls = tr('tut8_lbl').split('|');
+      const s = tSvg(580, 170);
+      // jump: straight line over the bonds to a dashed-ring target
+      const a = [70, 110], b = [230, 60];
+      tBond(s, a, [130, 140]); tBond(s, [130, 140], [190, 120]); tBond(s, [190, 120], b);
+      drawAtom(s, 130, 140, ''); drawAtom(s, 190, 120, 'O'); drawAtom(s, b[0], b[1], 'O');
+      el('circle', { cx: b[0], cy: b[1], r: 17, 'class': 'tut-jump' }, s);
+      el('path', { d: 'M' + a[0] + ' ' + a[1] + 'Q' + 150 + ' ' + 10 + ' ' + b[0] + ' ' + b[1], 'class': 'tut-hop' }, s);
+      tFig(s, 0, a[0], a[1], null, figLabel);
+      tText(s, 150, 160, lbls[0], 'mid muted');
+      // mines: normal (owner colour ring) and own hidden one
+      [[370, figColor(2), false], [460, figColor(0), true]].forEach(m => {
+        const g = el('g', { 'class': 'mine' + (m[2] ? ' mine-hidden' : '') }, s);
+        el('circle', { cx: m[0], cy: 70, r: 13, 'class': 'mine-ring', stroke: m[1] }, g);
+        drawMine(g, m[0], 70, 1);
+      });
+      drawItem(s, 'mine', 540, 70);
+      tText(s, 370, 108, lbls[1], 'mid muted');
+      tText(s, 460, 108, lbls[2], 'mid muted');
+      tText(s, 540, 108, lbls[3], 'mid muted');
+      tText(s, 455, 150, lbls[4], 'mid big');
       return s;
     }
   }
