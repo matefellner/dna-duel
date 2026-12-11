@@ -331,7 +331,7 @@ test('room limit', () => {
 });
 
 // ======================= Task 3: games, timers, bots =======================
-const { TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, ENDED_TTL_MS, ABANDON_MS } = require('./hub.js');
+const { TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, ZOMBIE_HIT_MS, ZOMBIE_BEAT_MAX_MS, ENDED_TTL_MS, ABANDON_MS } = require('./hub.js');
 
 const NAMES = ['Alice', 'Bob', 'Carol', 'Dave'];
 const statesOf = msgs => msgs.filter(m => m.t === 'state');
@@ -1713,7 +1713,7 @@ test('coop: mode on create, host mode change while waiting, shown in room and lo
   assert.equal(lastOf(b.msgs, 'room').mode, 'coop');
 
   hub.message(b.cid, { t: 'mode', mode: 'versus' });
-  assert.equal(last(b.msgs).code, 'notHost');
+  assert.equal(last(b.msgs).code, 'notHostMode', 'own error text, not the start one');
   hub.message(a.cid, { t: 'mode', mode: 'pvp' });
   assert.equal(last(a.msgs).code, 'invalid');
   hub.message(a.cid, { t: 'mode', mode: 'versus' });
@@ -1724,7 +1724,7 @@ test('coop: mode on create, host mode change while waiting, shown in room and lo
   hub.message(a.cid, { t: 'start' });
   assert.equal(lastOf(obs.msgs, 'lobby').active[0].mode, 'coop');
   hub.message(a.cid, { t: 'mode', mode: 'versus' });
-  assert.equal(last(a.msgs).code, 'invalid', 'no mode change while playing');
+  assert.equal(last(a.msgs).code, 'running', 'no mode change while playing');
 
   // default: versus
   const c = stranger(hub, 'Carol');
@@ -1897,4 +1897,105 @@ test('versus: room mode versus, state mode versus, no zombies, shot events have 
   const evs = eventsOf(g.ps[0].msgs);
   assert.ok(!evs.some(e => /^zombie/.test(e.type)));
   for (const e of evs.filter(e => e.type === 'shot')) assert.ok(!('killed' in e));
+});
+
+test('host reload with a spectator watching: host goes back to the returning match player', (t) => {
+  const { hub, ps, code } = startedGame(t, 1);   // Alice + 3 bots
+  const zed = stranger(hub, 'Zed');
+  hub.message(zed.cid, { t: 'join', code });
+  assert.equal(lastOf(zed.msgs, 'room').hostSeat, 0);
+  hub.close(ps[0].cid);
+  assert.equal(lastOf(zed.msgs, 'room').hostSeat, 4, 'only the spectator is connected: it holds host meanwhile');
+  const { fn, msgs } = mkSend();
+  const cid = hub.open(fn);
+  hub.message(cid, { t: 'hello', token: 'tok0', name: 'Alice' });
+  assert.equal(lastOf(msgs, 'room').hostSeat, 0, 'the returning match player regains host');
+  assert.equal(lastOf(zed.msgs, 'room').hostSeat, 0);
+  hub.dispose();
+});
+
+test('coop: a human who leaves for good stops counting as living; the game ends when no other human lives', (t) => {
+  const r = withSetup(state => { const b = state.players[1]; b.hp = 0; b.alive = false; state.stats.deaths[1] = 1; });
+  const g = coopRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  assert.equal(lastOf(bob.msgs, 'state').state.over, null, 'Alice alive: game on');
+  g.hub.message(alice.cid, { t: 'leave' });
+  assert.equal(g.hub.roomCount(), 1, 'Bob (dead) still in the room');
+  const over = coopEnded(bob.msgs);
+  assert.ok(over, 'over at once: Alice\'s bot does not keep the game alive');
+  assert.equal(lastOf(bob.msgs, 'room').status, 'ended');
+  assert.ok(lastOf(bob.msgs, 'state').state.players[0].alive, 'Alice\'s figure is still alive');
+  g.hub.dispose();
+});
+
+test('coop: a disconnect (grace, takeover) still counts as a living human', (t) => {
+  const r = withSetup(state => { const b = state.players[1]; b.hp = 0; b.alive = false; });
+  const g = coopRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  g.hub.close(alice.cid);
+  advance(t, GRACE_MS + 5 * BOT_STEP_MS);
+  assert.ok(!coopEnded(bob.msgs), 'Alice may come back: game goes on');
+  assert.equal(lastOf(bob.msgs, 'room').status, 'playing');
+  g.hub.dispose();
+});
+
+test('coop: a beat with zombie hits waits longer than a plain one', (t) => {
+  const r = withSetup(state => {
+    const me = state.players[0];
+    me.hp = 99; me.shield = false; me.epic = null;
+    state.zombies.length = 0;
+    addZombie(state, me.node, 99);   // stands on Alice: every step it rolls is a hit
+  });
+  const g = coopRoom(t, 4, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  for (let pid = 0; pid < 4; pid++) g.hub.message(g.ps[pid].cid, { t: 'end' });
+  assert.ok(lastOf(alice.msgs, 'state').state.zphase, 'in the zombie phase');
+  t.mock.timers.tick(ZOMBIE_STEP_MS);   // plain first beat: the zombie acts
+  const zb = lastOf(alice.msgs, 'state');
+  const hits = zb.events.filter(e => e.type === 'zombieHit').length;
+  assert.ok(hits >= 1, 'the zombie hit Alice');
+  const wait = Math.min(ZOMBIE_BEAT_MAX_MS, ZOMBIE_STEP_MS + hits * ZOMBIE_HIT_MS);
+  assert.ok(wait > ZOMBIE_STEP_MS);
+  const n = statesOf(alice.msgs).length;
+  t.mock.timers.tick(wait - 1);
+  assert.equal(statesOf(alice.msgs).length, n, 'the hit beat is not cut at the base beat');
+  t.mock.timers.tick(1);
+  assert.equal(statesOf(alice.msgs).length, n + 1);
+  assert.equal(lastOf(alice.msgs, 'state').state.zphase, null, 'phase over: next round');
+  g.hub.dispose();
+});
+
+test('coop: hidden epic mines are seen by teammates and spectators (state and mineSet)', (t) => {
+  const g = coopRoom(t, 2, 7, withMineKit(0, { epic: { cat: 'mine', tier: 'gold', left: 4 } }));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });
+  g.hub.message(alice.cid, { t: 'mine' });
+  for (const who of [alice, bob, dave]) {
+    const s = lastOf(who.msgs, 'state');
+    assert.equal(s.state.mines.length, 1, 'the team sees the hidden mine');
+    assert.equal(s.state.mines[0].hidden, true);
+    assert.ok(s.events.some(e => e.type === 'mineSet' && e.hidden), 'mineSet reaches everyone');
+    assert.equal(s.state.players[0].epic.left, 3, 'uses left shown');
+  }
+  g.hub.dispose();
+});
+
+test('room carries a per-match gameId (null before the first start, unique per match)', (t) => {
+  const g = coopRoom(t, 1);
+  assert.equal(lastOf(g.ps[0].msgs, 'room').gameId, null);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const id1 = lastOf(g.ps[0].msgs, 'room').gameId;
+  assert.equal(typeof id1, 'string');
+  const z = stranger(g.hub, 'Zed');   // another match on the same server, same (mocked) clock
+  g.hub.message(z.cid, { t: 'create', public: false, mode: 'coop' });
+  g.hub.message(z.cid, { t: 'start' });
+  const id2 = lastOf(z.msgs, 'room').gameId;
+  assert.equal(typeof id2, 'string');
+  assert.notEqual(id2, id1);
+  g.hub.dispose();
 });

@@ -485,8 +485,9 @@ export function createBoard(svg, opts) {
     return r;
   }
   // Mines the local viewer may see (the server already strips foreign hidden ones; the demo does not).
+  // Co-op: teammates' hidden mines are shown too.
   function visibleMines() {
-    return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || S.over !== null));
+    return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || S.over !== null || S.mode === 'coop'));
   }
 
   // ---------------------------------------------------------------- board build
@@ -779,7 +780,7 @@ export function createBoard(svg, opts) {
     visibleMines().forEach(m => {
       if (m.node !== id) return;
       const n = m.until - S.round;
-      if (m.owner === me) lines.push([['warn', tr(m.hidden ? 'tip_mine_own_hidden' : 'tip_mine_own', { n })]]);
+      if (m.owner === me) lines.push([['warn', tr(m.hidden && S.mode !== 'coop' ? 'tip_mine_own_hidden' : 'tip_mine_own', { n })]]);
       else lines.push([['b', tr('tip_mine', { name: opts.name ? opts.name(m.owner) : String(m.owner + 1), n })]]);
     });
     return lines;
@@ -974,14 +975,14 @@ export function createBoard(svg, opts) {
       if (!p.alive || !fg || fg.style.display === 'none') return;
       if (actionable && (p.id === me || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
       const q = figPlace(p.id);
-      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, act: e => onFigClick(p.id, e), hover: e => onFigHover(p.id, e) });
+      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, tgt: true, act: e => onFigClick(p.id, e), hover: e => onFigHover(p.id, e) });
     });
     (S.zombies || []).forEach(z => {
       const zg = zEls[z.id];
       if (!zg) return;
       if (actionable && !(zg.classList.contains('target') || zg.classList.contains('strike'))) return;
       const q = zPlace(z);
-      out.push({ x: q.x, y: q.y, r: ZOMBIE_R * q.k, act: e => onZombieClick(z.id, e), hover: e => onZombieHover(z.id, e) });
+      out.push({ x: q.x, y: q.y, r: ZOMBIE_R * q.k, tgt: true, act: e => onZombieClick(z.id, e), hover: e => onZombieHover(z.id, e) });
     });
     return out;
   }
@@ -994,7 +995,8 @@ export function createBoard(svg, opts) {
     touchCandidates(actionable).forEach(c => {
       const d = Math.hypot(c.x - pt.x, c.y - pt.y);
       if (d > Math.max(c.r, tol)) return;
-      const score = d - c.r;
+      // a tap inside a figure/zombie body picks it over the node underneath (nodes are as big or bigger)
+      const score = d - c.r - (c.tgt && d <= c.r ? 1e4 : 0);
       if (score < bestScore) { bestScore = score; best = c; }
     });
     return best;

@@ -374,9 +374,10 @@ export default function Game({ room, code, onLeave }) {
       } else if (ev.type === 'epicVanish') {
         pushLog([{ tag: 'epicVanish', data: { node: ev.node, cat: ev.cat, tier: ev.tier }, cls: 'sys' }]);
       } else if (ev.type === 'mineSet') {
-        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden }, cls: 'sys' }]);
+        // co-op: hidden mines are seen by the whole team, so the log does not say "only you see it"
+        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop' }, cls: 'sys' }]);
       } else if (ev.type === 'mineGone') {
-        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden }, cls: 'sys' }]);
+        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop' }, cls: 'sys' }]);
       } else if (ev.type === 'swordHit') {
         const tgt = snap(st, ev.target);
         const data = { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] };
@@ -617,8 +618,11 @@ export default function Game({ room, code, onLeave }) {
     if (!res) return;
     recDone.current = true;
     const prevRec = readRecord();
+    // the record remembers which match set it, so a reload on the end screen still says "New record!"
+    const game = room.gameId ? room.code + '/' + room.gameId : null;
+    if (prevRec && game && prevRec.game === game) { setRecord({ best: prevRec.rounds, isNew: true }); return; }
     const isNew = !prevRec || res.rounds > prevRec.rounds;
-    if (isNew) { try { localStorage.setItem(RECORD_KEY, JSON.stringify({ rounds: res.rounds, kills: res.zombiesKilled, at: Date.now() })); } catch {} }
+    if (isNew) { try { localStorage.setItem(RECORD_KEY, JSON.stringify({ rounds: res.rounds, kills: res.zombiesKilled, at: Date.now(), game })); } catch {} }
     setRecord({ best: isNew ? res.rounds : prevRec.rounds, isNew });
   }, [coopOver, me, room, vs]);
 

@@ -122,7 +122,7 @@ export default function Lobby({ navigate }) {
               </button>
               {showCreate && (
                 <div className="create-menu" role="menu">
-                  <ModeSwitch mode={mode} onPick={pickMode} />
+                  <ModeSwitch mode={mode} onPick={pickMode} inMenu />
                   <button className="btn btn-sm" role="menuitem" onClick={() => createRoom(true)}>
                     {t('btn_public')}
                   </button>

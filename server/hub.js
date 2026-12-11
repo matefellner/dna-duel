@@ -3,7 +3,9 @@
 // ---- constants (one place for all tasks) ----
 const TURN_MS       = 60000;
 const BOT_STEP_MS   = 700;
-const ZOMBIE_STEP_MS = 500;   // one zombie per beat in the co-op zombie phase
+const ZOMBIE_STEP_MS = 500;   // one zombie per beat in the co-op zombie phase (base beat)
+const ZOMBIE_HIT_MS  = 250;   // + per hit / mine step-on / death the beat shows
+const ZOMBIE_BEAT_MAX_MS = 1500;
 const GRACE_MS      = 15000;
 const ENDED_TTL_MS  = 600000;
 const ABANDON_MS    = 120000;
@@ -27,6 +29,7 @@ function createHub({ rules, rng, log } = {}) {
   const conns      = new Map(); // cid  -> conn
   const rooms      = new Map(); // code -> room
   const tokenToConn = new Map(); // token -> cid (live connection only)
+  let gameCount = 0;              // with the start time: a unique id per match (room.gameId)
 
   let _nextCid = 1;
   function newCid() { return String(_nextCid++); }
@@ -133,7 +136,8 @@ function createHub({ rules, rng, log } = {}) {
           you:       s === seat
         })),
         winner:   room.winner,
-        result:   room.result    // co-op result of the last match (game.getResult), else null
+        result:   room.result,   // co-op result of the last match (game.getResult), else null
+        gameId:   room.gameId || null   // id of the current / last match (clients key their record by it)
       };
       sendTo(seat.cid, payload);
     }
@@ -461,11 +465,14 @@ function createHub({ rules, rng, log } = {}) {
     broadcastLobby();
   }
 
-  // Host must be a connected human seat; otherwise hand over to the first one.
+  // Host must be a connected human seat, preferring match seats (idx < GAME_SEATS) over spectators:
+  // a spectator holds host only while no match seat is connected (a reconnecting player takes it back).
   function fixHost(room) {
+    const ok = s => s && s.human && s.connected;
     const h = room.seats[room.hostSeat];
-    if (h && h.human && h.connected) return;
-    const i = room.seats.findIndex(s => s.human && s.connected);
+    const m = room.seats.findIndex((s, i) => i < GAME_SEATS && ok(s));
+    if (ok(h) && (room.hostSeat < GAME_SEATS || m < 0)) return;
+    const i = m >= 0 ? m : room.seats.findIndex(ok);
     if (i >= 0) room.hostSeat = i;
   }
 
@@ -569,7 +576,7 @@ function createHub({ rules, rng, log } = {}) {
     seat.connected = false;
     seat.left = true;
     if (!room.seats.some(s => s.human && !s.left)) { deleteRoom(room); return; }
-    if (room.status === 'playing') room.game.takeover(room.seats.indexOf(seat));
+    if (room.status === 'playing') room.game.takeover(room.seats.indexOf(seat), true);   // left for good
     fixHost(room);
     checkAbandon(room);
     sendRoom(room);
@@ -615,11 +622,12 @@ function createHub({ rules, rng, log } = {}) {
     room.seats    = seats;
     room.hostSeat = seats.indexOf(host);
     room.status   = 'playing';
+    room.gameId   = Date.now().toString(36) + '-' + (++gameCount);
     room.winner   = null;
     room.result   = null;
     const game = createGame({
       rules, rng, seq: SEQ, seats, turnMs: TURN_MS, botStepMs: BOT_STEP_MS,
-      zombieStepMs: ZOMBIE_STEP_MS, mode: room.mode,
+      zombieStepMs: ZOMBIE_STEP_MS, zombieHitMs: ZOMBIE_HIT_MS, zombieBeatMaxMs: ZOMBIE_BEAT_MAX_MS, mode: room.mode,
       broadcast: msgFor => {
         for (let i = 0; i < room.seats.length; i++) {
           const s = room.seats[i];
@@ -648,10 +656,11 @@ function createHub({ rules, rng, log } = {}) {
   function handleMode(cid, obj) {
     const conn = conns.get(cid);
     const room = conn.roomCode && rooms.get(conn.roomCode);
-    if (!room || room.status === 'playing' || !MODES.includes(obj.mode)) { sendInvalid(cid); return; }
+    if (!room || !MODES.includes(obj.mode)) { sendInvalid(cid); return; }
+    if (room.status === 'playing') { sendTo(cid, { t: 'error', code: 'running', msg: 'A meccs már elkezdődött.' }); return; }
     const host = room.seats[room.hostSeat];
     if (!host || host.cid !== cid || !host.connected) {
-      sendTo(cid, { t: 'error', code: 'notHost', msg: 'Csak a házigazda válthat módot.' });
+      sendTo(cid, { t: 'error', code: 'notHostMode', msg: 'Csak a házigazda válthat módot.' });
       return;
     }
     if (room.mode === obj.mode) { sendRoom(room); return; }
@@ -755,6 +764,6 @@ function createHub({ rules, rng, log } = {}) {
 
 module.exports = {
   createHub,
-  TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, GRACE_MS, ENDED_TTL_MS, ABANDON_MS,
+  TURN_MS, BOT_STEP_MS, ZOMBIE_STEP_MS, ZOMBIE_HIT_MS, ZOMBIE_BEAT_MAX_MS, GRACE_MS, ENDED_TTL_MS, ABANDON_MS,
   MAX_ROOMS, MAX_MSG_BYTES, RATE, SEQ
 };

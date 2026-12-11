@@ -80,12 +80,14 @@ export function ModeBadge({ mode }) {
   const coop = mode === 'coop';
   return <span className={'mode-badge ' + (coop ? 'coop' : 'versus')} title={t(coop ? 'mode_coop_desc' : 'mode_versus_desc')}>{t(coop ? 'mode_coop' : 'mode_versus')}</span>;
 }
-export function ModeSwitch({ mode, onPick, disabled }) {
+// inMenu: rendered inside a role="menu" (lobby create menu): the buttons are menuitemradio items of a group.
+export function ModeSwitch({ mode, onPick, disabled, inMenu }) {
   const [, , t] = useLang();
   return (
     <div className="mode-switch" role="group" aria-label={t('mode_aria')}>
       {['versus', 'coop'].map(m => (
-        <button key={m} type="button" aria-pressed={mode === m} disabled={disabled}
+        <button key={m} type="button" disabled={disabled}
+          {...(inMenu ? { role: 'menuitemradio', 'aria-checked': mode === m } : { 'aria-pressed': mode === m })}
           title={t(m === 'coop' ? 'mode_coop_desc' : 'mode_versus_desc')}
           onClick={() => { if (mode !== m) onPick(m); }}>{t(m === 'coop' ? 'mode_coop' : 'mode_versus')}</button>
       ))}

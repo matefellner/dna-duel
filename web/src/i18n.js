@@ -52,6 +52,7 @@ export function subscribe(fn) {
 // t(key, params?) — look up a key in the current language dictionary.
 // Params are substituted as {name} → value. Falls back to en, then key itself.
 export function t(key, params) {
+  if (params && params.n === 1 && DICT[_lang] && DICT[_lang][key + '_one'] !== undefined) key += '_one';   // en: "1 round"
   const str = (DICT[_lang] && DICT[_lang][key] !== undefined)
     ? DICT[_lang][key]
     : (DICT.en[key] !== undefined ? DICT.en[key] : key);

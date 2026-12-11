@@ -13,8 +13,12 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // onError(err): a timer callback threw (default: rethrow).
 // mode: 'versus' (default) | 'coop'. In co-op the zombie phase after each round is paced: one
 // rules.zombieStep per zombieStepMs beat, flushed each time; no turn starts and no intent is accepted meanwhile.
-function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, mode, broadcast, onOver, onError, onRound }) {
+// zombieHitMs / zombieBeatMaxMs: a beat lasts zombieStepMs plus zombieHitMs per hit, mine step-on and death it
+// showed (capped at zombieBeatMaxMs), so clients have time to animate a busy beat.
+function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, zombieHitMs, zombieBeatMaxMs, mode, broadcast, onOver, onError, onRound }) {
   if (zombieStepMs === undefined) zombieStepMs = botStepMs;
+  if (zombieHitMs === undefined) zombieHitMs = 0;
+  if (zombieBeatMaxMs === undefined) zombieBeatMaxMs = zombieStepMs;
   let state    = null;
   let events   = [];
   let token    = 0;     // bumped on every turn change / driver change / dispose
@@ -24,11 +28,12 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, m
   let deadline  = null; // Date.now() ms when the current human turn times out
   let disposed  = false;
 
-  // Hidden (epic) mines are seen by their owner only, until the game is over.
-  const seesMine = (m, viewer) => !m.hidden || m.owner === viewer || state.over !== null;
+  // Hidden (epic) mines are seen by their owner only, until the game is over. Co-op has no enemy to hide
+  // them from: everyone (teammates, spectators) sees them.
+  const seesMine = (m, viewer) => !m.hidden || m.owner === viewer || state.over !== null || state.mode === 'coop';
   // mineSet / mineGone of a hidden mine go to its owner only (mineHit reveals it to everyone).
   const seesEvent = (e, viewer) => !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
-    (e.type === 'mineSet' ? e.pid : e.owner) === viewer || state.over !== null;
+    (e.type === 'mineSet' ? e.pid : e.owner) === viewer || state.over !== null || state.mode === 'coop';
 
   function snapshot(viewer) {
     const copy = Object.assign({}, state);
@@ -44,7 +49,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, m
     if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
     // per recipient: the others' hidden mines, and how many uses their mine epic has left
     if (snap.mines) snap.mines = snap.mines.filter(m => seesMine(m, viewer));
-    if (state.over === null) {
+    if (state.over === null && state.mode !== 'coop') {
       snap.players.forEach((p, i) => { if (i !== viewer && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
     }
     return snap;
@@ -131,13 +136,23 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, m
   // After an endTurn / zombieStep: game over, next zombie beat, or the next turn.
   function afterStep(before) {
     if (state.over !== null) { finish(); return; }
-    if (rules.inZombiePhase(state)) { flush(); scheduleZombieStep(before); return; }
+    if (rules.inZombiePhase(state)) { const ms = beatMs(events); flush(); scheduleZombieStep(before, ms); return; }
     if (onRound && state.round !== before) onRound(state.round);   // once per round, not per turn
     beginTurn();
   }
 
   // One zombie acts per beat (N zombies = N + 1 beats; the last one starts the next round).
-  function scheduleZombieStep(before) {
+  // Beat length for the events a beat just showed: base + per hit / mine step-on / death, capped.
+  function beatMs(evts) {
+    let n = 0;
+    for (const e of evts) {
+      if (e.type === 'zombieHit') n += e.killed ? 2 : 1;
+      else if (e.type === 'zombieMine' || e.type === 'zombieDie') n++;
+    }
+    return Math.max(zombieStepMs, Math.min(zombieBeatMaxMs, zombieStepMs + n * zombieHitMs));
+  }
+
+  function scheduleZombieStep(before, ms) {
     const my = token;
     zombieTimer = setTimeout(guarded(() => {
       if (my !== token || disposed) return;
@@ -145,7 +160,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, m
       rules.zombieStep(state);
       events.push(...rules.drainFx(state));
       afterStep(before);
-    }), zombieStepMs);
+    }), ms);
   }
 
   function getRound() { return state ? state.round : 0; }
@@ -290,8 +305,16 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, m
   }
 
   // Bot takes the seat (after disconnect grace / leave). Caller flushes.
-  function takeover(pid) {
-    if (disposed || !state || state.over !== null || seats[pid].isBot) return;
+  // left: the human left for good (explicit leave). In co-op that seat no longer keeps the game alive
+  // (checkOver ignores it), so the game may end right here.
+  function takeover(pid, left) {
+    if (disposed || !state || state.over !== null) return;
+    if (left && state.mode === 'coop' && !state.players[pid].left) {
+      state.players[pid].left = true;
+      rules.checkOver(state);
+      if (state.over !== null) { finish(); return; }
+    }
+    if (seats[pid].isBot) return;
     seats[pid].isBot = true;
     state.players[pid].isBot = true;
     state.players[pid].profile = 'cautious';

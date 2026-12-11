@@ -714,7 +714,8 @@ function checkOver(state) {
     var anyHuman = false;
     for (var hi = 0; hi < state.players.length; hi++) if (state.players[hi].human) anyHuman = true;
     for (var ci = 0; ci < state.players.length; ci++) {
-      if (state.players[ci].alive && (state.players[ci].human || !anyHuman)) return;
+      // a human who left for good (server: explicit leave, players[i].left) no longer keeps the game alive
+      if (state.players[ci].alive && ((state.players[ci].human && !state.players[ci].left) || !anyHuman)) return;
     }
     state.over = 'end';
     state.winner = null;

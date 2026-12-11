@@ -3357,3 +3357,18 @@ test('item4: drops expire after 10 rounds (dropGone fx); spawns avoid mines and 
   }
   assert.strictEqual(G2.isZombieId('z1000000000'), false, '10-digit id rejected');
 });
+
+test('coop checkOver: a human seat marked left no longer keeps the game alive; others still do', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(3), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: i < 2 })), { mode: 'coop' });
+  s.players[1].alive = false;
+  G2.checkOver(s);
+  assert.strictEqual(s.over, null, 'human 0 alive');
+  s.players[0].left = true;
+  G2.checkOver(s);
+  assert.strictEqual(s.over, 'end', 'only bots and a departed human alive');
+  const u = G2.newGame('ACTG', G2.makeRng(3), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: i < 2 })), { mode: 'coop' });
+  u.players[0].left = true;
+  G2.checkOver(u);
+  assert.strictEqual(u.over, null, 'human 1 still alive');
+});

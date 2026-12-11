@@ -632,7 +632,16 @@ aside > .log-title, aside > .log { order: 3; }
   var JUMP_MS = 420;     // jump epic hop
   var Z_STEP_MS = 90;    // co-op: zombie walk per bond
   var Z_HIT_MS = 170;    // one zombie attack
-  var Z_BEAT_MS = 500;   // one zombie per beat in the zombie phase (as the server paces it)
+  var Z_BEAT_MS = 500;   // one zombie per beat in the zombie phase (as the server paces it): base beat
+  var Z_HIT_MS = 250, Z_BEAT_MAX_MS = 1500;   // + per hit / mine step-on / death the beat shows, capped
+  function zBeatMs(fx) {
+    var n = 0;
+    fx.forEach(function (ev) {
+      if (ev.type === 'zombieHit') n += ev.killed ? 2 : 1;
+      else if (ev.type === 'zombieMine' || ev.type === 'zombieDie') n++;
+    });
+    return Math.min(Z_BEAT_MAX_MS, Z_BEAT_MS + n * Z_HIT_MS);
+  }
   var ZOMBIE_R = 15;     // zombie body radius (players are 24)
   var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop)
   var RECORD_KEY = 'dnaGame.coopBest';   // local co-op record (best rounds survived)
@@ -899,9 +908,12 @@ aside > .log-title, aside > .log { order: 3; }
       tut8_lbl: 'ugrás: légvonalban|más aknája|rejtett aknád|akna tárgy|Szóköz = akna',
       // co-op (same wording as web/src/i18n.json),
       coop_end_title: 'Vége — {n} kört éltetek túl',
+      coop_end_title_one: 'Vége — {n} kört éltetek túl',
       coop_end_killed: 'Elpusztított zombik: {n}.',
       coop_new_record: 'Új rekord! {n} kör.',
+      coop_new_record_one: 'Új rekord! {n} kör.',
       coop_record: 'Rekordod: {n} kör.',
+      coop_record_one: 'Rekordod: {n} kör.',
       coop_survived: 'Túlélt körök:',
       coop_zombies: 'Zombik:',
       coop_team_kills: 'Csapat ölései:',
@@ -937,6 +949,7 @@ aside > .log-title, aside > .log { order: 3; }
       log_drop_pick_you: 'Felvetted a zsákmányt: {item}',
       log_drop_gone: 'Eltűnt zsákmány: {n}.',
       log_z_over: 'A játék véget ért: {n} kört éltetek túl, {k} zombi elpusztult.',
+      log_z_over_one: 'A játék véget ért: {n} kört éltetek túl, {k} zombi elpusztult.',
       tut9_title: 'Kooperatív mód: zombik',
       tut9_text: '<b>Cél</b>: a csapat (emberek és botok) együtt él túl minél több kört; a játéknak vége, ha minden ember kiesett. A végén látod a túlélt köröket és a zombiölést, a rekordodat a böngésző megjegyzi.|<b>Zombik</b>: 6 életük van, pajzsuk és bázisbónuszuk nincs. Ha minden játékos lépett, jönnek a zombik: mindegyik <b>1d4</b> lépést tesz a legközelebbi játékos felé. Ha odaér, <b>a maradék lépései ütések</b> (1-1 sebzés, a pajzs elnyeli), és <b>rajtad marad</b>: a következő körben újra üt, ha nem lépsz el.|<b>Érkezés</b>: a 3. körben 4 zombi jelenik meg, utána körönként 1, a 6. körtől 2, a 9.-től 3 (3 körönként +1), legfeljebb 16. Legalább 3 lépésre bukkannak fel tőletek.|<b>Zsákmány</b>: a megölt zombi egy tárgyat hagy; felveheted, mint a többit, de 10 kör múlva eltűnik. Zombira lőhetsz, karddal üthetsz, és az aknák csak őket sebzik: <b>csapattársra nem lehet lőni</b>.',
       tut9_lbl: 'zombi: 6 élet|1. lépés|2. lépés|3–4: ütés|zsákmány|dobás 1d4 = 4: 2 lépés + 2 ütés',
@@ -1188,9 +1201,12 @@ aside > .log-title, aside > .log { order: 3; }
       tut8_lbl: 'jump: straight line|someone\'s mine|your hidden mine|mine item|Space = mine',
       // co-op (same wording as web/src/i18n.json),
       coop_end_title: 'Game over — you survived {n} rounds',
+      coop_end_title_one: 'Game over — you survived {n} round',
       coop_end_killed: 'Zombies killed: {n}.',
       coop_new_record: 'New record! {n} rounds.',
+      coop_new_record_one: 'New record! {n} round.',
       coop_record: 'Your record: {n} rounds.',
+      coop_record_one: 'Your record: {n} round.',
       coop_survived: 'Rounds survived:',
       coop_zombies: 'Zombies:',
       coop_team_kills: 'Team kills:',
@@ -1226,6 +1242,7 @@ aside > .log-title, aside > .log { order: 3; }
       log_drop_pick_you: 'You picked up a drop: {item}',
       log_drop_gone: 'Drops vanished: {n}.',
       log_z_over: 'Game over: you survived {n} rounds, {k} zombies killed.',
+      log_z_over_one: 'Game over: you survived {n} round, {k} zombies killed.',
       tut9_title: 'Co-op mode: zombies',
       tut9_text: '<b>Goal</b>: the team (humans and bots) survives as many rounds as it can together; the game ends when every human is out. The end screen shows rounds survived and zombies killed; your browser keeps your record.|<b>Zombies</b>: 6 HP, no shields, no base bonuses. When every player has had a turn, the zombies act: each takes <b>1d4</b> steps toward the nearest player. If it reaches you, <b>its remaining steps are hits</b> (1 damage each, a shield absorbs one), and it <b>stays on you</b>: next round it hits again unless you move away.|<b>Arrival</b>: round 3 brings 4 zombies, then 1 per round, 2 from round 6, 3 from round 9 (+1 every 3 rounds), at most 16. They appear at least 3 steps away from all of you.|<b>Drops</b>: a killed zombie leaves one item; pick it up like any other, but it vanishes after 10 rounds. Shoot zombies, strike them with the sword, and mines only hurt them: <b>no friendly fire</b>.',
       tut9_lbl: 'zombie: 6 HP|step 1|step 2|3–4: hits|drop|roll 1d4 = 4: 2 steps + 2 hits',
@@ -1237,6 +1254,7 @@ aside > .log-title, aside > .log { order: 3; }
   /*I18N-END*/
 
   function t(key, p) {
+    if (p && p.n === 1 && I18N[lang] && I18N[lang][key + '_one'] !== undefined) key += '_one';   // en: "1 round"
     var s = (I18N[lang] && I18N[lang][key] !== undefined) ? I18N[lang][key] : (I18N.hu[key] !== undefined ? I18N.hu[key] : key);
     if (!p) return s;
     return s.replace(/\{(\w+)\}/g, function (_, k) { return p[k] !== undefined ? String(p[k]) : '{' + k + '}'; });
@@ -1942,7 +1960,7 @@ aside > .log-title, aside > .log { order: 3; }
   // (all of them once the game is over).
   function visibleMines() {
     var s = ui.state;
-    return (s.mines || []).filter(function (m) { return s.round < m.until && (!m.hidden || m.owner === ME || s.over !== null); });
+    return (s.mines || []).filter(function (m) { return s.round < m.until && (!m.hidden || m.owner === ME || s.over !== null || s.mode === 'coop'); });   // co-op: the team sees them
   }
   // Placed mine: owner-coloured ring; own hidden ones are drawn ghosted and dashed.
   // Next to an item or epic on the same node it shrinks into the lower-right corner.
@@ -2213,7 +2231,7 @@ aside > .log-title, aside > .log { order: 3; }
     visibleMines().forEach(function (m) {
       if (m.node !== id) return;
       var n = m.until - s.round;
-      if (m.owner === ME) lines.push('<span class="warn">' + t(m.hidden ? 'tip_mine_own_hidden' : 'tip_mine_own', { n: n }) + '</span>');
+      if (m.owner === ME) lines.push('<span class="warn">' + t(m.hidden && ui.state.mode !== 'coop' ? 'tip_mine_own_hidden' : 'tip_mine_own', { n: n }) + '</span>');
       else lines.push('<b>' + t('tip_mine', { name: pname(m.owner), n: n }) + '</b>');
     });
     return lines;
@@ -2402,7 +2420,7 @@ aside > .log-title, aside > .log { order: 3; }
       if (!p.alive || !fg || fg.style.display === 'none') return;
       if (actionable && (p.id === ME || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
       var q = figPlace(p.id);
-      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, act: function (e) { onFigClick(p.id, e); }, hover: function (e) { onFigHover(p.id, e); } });
+      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, tgt: true, act: function (e) { onFigClick(p.id, e); }, hover: function (e) { onFigHover(p.id, e); } });
     });
     (s.zombies || []).forEach(function (z) {
       var zg = ui.zEls[z.id];
@@ -2410,7 +2428,7 @@ aside > .log-title, aside > .log { order: 3; }
       if (actionable && !(zg.classList.contains('target') || zg.classList.contains('strike'))) return;
       var q = ui.zPos[z.id] || zPlace(z);
       // ring radius: a tap on a zombie standing alone on a walkable node shoots it rather than walking there
-      out.push({ x: q.x, y: q.y, r: (ZOMBIE_R + 6) * q.k, act: function (e) { onZombieClick(z.id, e); }, hover: function (e) { onZombieHover(z.id, e); } });
+      out.push({ x: q.x, y: q.y, r: (ZOMBIE_R + 6) * q.k, tgt: true, act: function (e) { onZombieClick(z.id, e); }, hover: function (e) { onZombieHover(z.id, e); } });
     });
     return out;
   }
@@ -2422,7 +2440,9 @@ aside > .log-title, aside > .log { order: 3; }
     touchCandidates(actionable).forEach(function (c) {
       var d = Math.hypot(c.x - pt.x, c.y - pt.y);
       if (d > Math.max(c.r, tol)) return;
-      if (d - c.r < bestScore) { bestScore = d - c.r; best = c; }
+      // a tap inside a figure/zombie picks it over the node underneath (P and base nodes are bigger)
+      var score = d - c.r - (c.tgt && d <= c.r ? 1e4 : 0);
+      if (score < bestScore) { bestScore = score; best = c; }
     });
     return best;
   }
@@ -2599,7 +2619,8 @@ aside > .log-title, aside > .log { order: 3; }
       if (a.killed) pushEvent({ type: 'elim', pid: a.pid, cls: 'big' });
     }
     fx.forEach(function (ev) {
-      var foreignHidden = !!ev.hidden && (ev.type === 'mineSet' ? ev.pid : ev.owner) !== ME;
+      // co-op: hidden mines are seen by the whole team (logged like plain ones)
+      var coopMine = s.mode === 'coop', foreignHidden = !coopMine && !!ev.hidden && (ev.type === 'mineSet' ? ev.pid : ev.owner) !== ME;
       var hasPid = ev.pid !== null && ev.pid !== undefined;
       if (ev.type !== 'zombieHit' && ev.type !== 'epicAbsorb' && ev.type !== 'epicExpire') flushAttack();
       switch (ev.type) {
@@ -2638,8 +2659,8 @@ aside > .log-title, aside > .log { order: 3; }
         case 'epicAbsorb': ui.absorbed[ev.pid] = true; break;
         case 'epicExpire': if (!ev.died) pushEvent({ type: 'epicExpire', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'epicVanish': pushEvent({ type: 'epicVanish', node: ev.node, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
-        case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden, cls: 'sys' }); break;
-        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden, cls: 'sys' }); break;
+        case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden && !coopMine, cls: 'sys' }); break;
+        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, cls: 'sys' }); break;
         case 'mineHit': {
           var dead = !s.players[ev.pid].alive;
           pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
@@ -2896,7 +2917,7 @@ aside > .log-title, aside > .log { order: 3; }
   }
 
   // Co-op zombie phase: zombieStep() per beat (one zombie acts; the last call starts the next round),
-  // each beat animated and at least Z_BEAT_MS long while a zombie acted. Input stays locked.
+  // each beat animated and at least zBeatMs long while a zombie acted (longer for hits / deaths). Input stays locked.
   async function runZombiePhase(anims, gen) {
     var s = ui.state;
     ui.busy = true; ui.zphase = true; ui.jumpMode = false; ui.strikeMode = false;
@@ -2908,13 +2929,13 @@ aside > .log-title, aside > .log { order: 3; }
       zombieStep(s);
       syncLog();
       var fx = drainFx(s);
-      var acted = fx.some(function (ev) { return ev.type === 'zombieMove'; });
+      var acted = fx.some(function (ev) { return ev.type === 'zombieMove'; }), beat = zBeatMs(fx);
       var a = handleFx(fx);
       renderPanel();
       await playAnims(a, gen);
       if (gen !== ui.gen) return;
       if (inZombiePhase(s)) render();
-      var rest = acted ? Z_BEAT_MS - (Date.now() - t0) : 0;
+      var rest = acted ? beat - (Date.now() - t0) : 0;
       if (rest > 0) await sleep(rest);
     }
     if (gen !== ui.gen) return;
