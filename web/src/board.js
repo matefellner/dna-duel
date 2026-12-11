@@ -441,9 +441,9 @@ export function createBoard(svg, opts) {
     } else {
       drawAtom(g, n.x, n.y, n.label, true);
     }
-    g.addEventListener('mouseenter', e => onNodeHover(id, e));
-    g.addEventListener('mousemove', moveTip);
-    g.addEventListener('mouseleave', clearHover);
+    g.addEventListener('mouseenter', e => { if (!touchPtr) onNodeHover(id, e); });
+    g.addEventListener('mousemove', e => { if (!touchPtr) moveTip(e); });
+    g.addEventListener('mouseleave', () => { if (!touchPtr) clearHover(); });
     g.addEventListener('click', () => onNodeClick(id));
     nodeEls[id] = g;
   });
@@ -465,9 +465,9 @@ export function createBoard(svg, opts) {
       drawFigToken(g, p.id, p.id === me ? tr('you') : String(p.id + 1));
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === me) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
-      g.addEventListener('mouseenter', e => onFigHover(p.id, e));
-      g.addEventListener('mousemove', moveTip);
-      g.addEventListener('mouseleave', clearHover);
+      g.addEventListener('mouseenter', e => { if (!touchPtr) onFigHover(p.id, e); });
+      g.addEventListener('mousemove', e => { if (!touchPtr) moveTip(e); });
+      g.addEventListener('mouseleave', () => { if (!touchPtr) clearHover(); });
       g.addEventListener('click', e => onFigClick(p.id, e));
       return g;
     });
@@ -635,6 +635,11 @@ export function createBoard(svg, opts) {
     const w = tip.offsetWidth, h = tip.offsetHeight;
     if (x + w > window.innerWidth - 6) x = e.clientX - w - 12;
     if (y + h > window.innerHeight - 6) y = e.clientY - h - 12;
+    if (touchPtr) {   // touch: centred above the finger, which would cover it
+      x = Math.max(6, Math.min(e.clientX - w / 2, window.innerWidth - w - 6));
+      y = e.clientY - h - 28;
+      if (y < 6) y = e.clientY + 28;
+    }
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
   function hideTip() { tip.style.display = 'none'; }
@@ -782,6 +787,85 @@ export function createBoard(svg, opts) {
     clearHover();
     opts.onFig(pid);
   }
+
+  // ---------------------------------------------------------------- touch
+  // Touch / pen only (mouse input is untouched): a tap acts on the nearest actionable node or figure
+  // within TAP_PX CSS px (closest centre, minus the target's own radius, wins), so phone-scale atoms are
+  // reachable; a tap on nothing actionable, or a long press anywhere, shows that spot's tooltip instead.
+  // Hover handlers ignore the compatibility mouse events a tap fires.
+  let touchPtr = false, lpTimer = 0, lpFired = false, lpX = 0, lpY = 0;
+  const TAP_PX = 24, LONG_MS = 480;
+  function svgUnitsPerPx() { const m = svg.getScreenCTM(); return m && m.a ? 1 / m.a : 1; }
+  function toSvg(cx, cy) {
+    const m = svg.getScreenCTM();
+    if (!m) return null;
+    const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
+    return pt.matrixTransform(m.inverse());
+  }
+  // candidates: [{ x, y, r, act?, hover }]; actionable = the classes renderInteractive set
+  function touchCandidates(actionable) {
+    const out = [];
+    Object.keys(nodeEls).forEach(id => {
+      const c = nodeEls[id].classList;
+      if (actionable && !(c.contains('reach') || c.contains('jump') || c.contains('strike'))) return;
+      const n = nodes[id];
+      out.push({ x: n.x, y: n.y, r: n.kind === 'base' ? ROOM_W / 2 + 7 : n.kind === 'p' ? 24 : 17,
+        act: () => onNodeClick(id), hover: e => onNodeHover(id, e) });
+    });
+    S.players.forEach(p => {
+      const fg = figEls[p.id];
+      if (!p.alive || !fg || fg.style.display === 'none') return;
+      if (actionable && (p.id === me || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
+      const q = figPlace(p.id);
+      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, act: e => onFigClick(p.id, e), hover: e => onFigHover(p.id, e) });
+    });
+    return out;
+  }
+  function touchPick(cx, cy, actionable) {
+    if (!S || destroyed) return null;
+    const pt = toSvg(cx, cy);
+    if (!pt) return null;
+    const tol = TAP_PX * svgUnitsPerPx();
+    let best = null, bestScore = Infinity;
+    touchCandidates(actionable).forEach(c => {
+      const d = Math.hypot(c.x - pt.x, c.y - pt.y);
+      if (d > Math.max(c.r, tol)) return;
+      const score = d - c.r;
+      if (score < bestScore) { bestScore = score; best = c; }
+    });
+    return best;
+  }
+  function lpCancel() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } }
+  svg.addEventListener('pointerover', e => { touchPtr = e.pointerType !== 'mouse'; }, true);
+  svg.addEventListener('pointerdown', e => {
+    touchPtr = e.pointerType !== 'mouse';
+    if (!touchPtr) return;
+    clearHover(); lpFired = false; lpCancel();
+    lpX = e.clientX; lpY = e.clientY;
+    lpTimer = setTimeout(() => {
+      lpTimer = 0; lpFired = true;
+      const c = touchPick(lpX, lpY, false);
+      if (c) c.hover({ clientX: lpX, clientY: lpY });
+    }, LONG_MS);
+  }, true);
+  svg.addEventListener('pointermove', e => {
+    if (touchPtr && lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) lpCancel();
+  }, true);
+  svg.addEventListener('pointerup', lpCancel, true);
+  svg.addEventListener('pointercancel', lpCancel, true);
+  svg.addEventListener('contextmenu', e => { if (touchPtr) e.preventDefault(); });
+  svg.addEventListener('click', e => {
+    if (!touchPtr) return;
+    e.stopPropagation();
+    if (lpFired) { lpFired = false; return; }   // a long press shows the tooltip only
+    const a = touchPick(e.clientX, e.clientY, true);
+    if (a) { a.act(e); return; }
+    const c = touchPick(e.clientX, e.clientY, false);
+    if (c) c.hover(e); else clearHover();
+  }, true);
+  // a touch outside the board closes a tooltip opened by a tap
+  function onDocDown(e) { if (e.pointerType !== 'mouse' && !svg.contains(e.target)) { lpCancel(); clearHover(); } }
+  document.addEventListener('pointerdown', onDocDown, true);
 
   // ---------------------------------------------------------------- animations
   function tween(pid, from, to, ms) {
@@ -962,6 +1046,8 @@ export function createBoard(svg, opts) {
     waits.forEach(w => { clearTimeout(w.t); cancelAnimationFrame(w.raf); w.done(); });
     waits.clear();
     tip.remove();
+    lpCancel();
+    document.removeEventListener('pointerdown', onDocDown, true);
     clear(svg);
   }
 

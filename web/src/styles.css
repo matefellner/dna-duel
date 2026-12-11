@@ -221,3 +221,30 @@ main.room-loading, main.room-notice, main.room-name-prompt {
   .demo-wrap { width: 100%; }
   .demo-svg { width: 100%; height: auto; aspect-ratio: 1024/870; }
 }
+
+@media (max-width: 420px) { .theme-cycle .tc-label { display: none; } }
+/* ---- Narrow screens (phones): compact header, no horizontal overflow ---- */
+.h1-short { display: none; }
+.theme-cycle {
+  display: none; align-items: center; gap: 4px;
+  border: 1px solid var(--panel-border); border-radius: 999px; background: var(--panel); color: var(--text);
+  padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.theme-cycle:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; padding: 6px 10px; gap: 6px 8px; }
+  h1 { font-size: 17px; white-space: nowrap; min-width: 0; }
+  h1 small { margin-left: 6px; font-size: 12px; }
+  .h1-full { display: none; }
+  .h1-short { display: inline; }
+  .hdr-right { flex-wrap: wrap; gap: 6px; margin-left: auto; justify-content: flex-end; }
+  .theme-full { display: none; }
+  .theme-cycle { display: inline-flex; }
+  .theme button, .lang button { padding: 5px 8px; }
+  main.lobby { padding: 14px 10px; gap: 16px; }
+  .panel { padding: 14px 14px; }
+  .name-input { width: 100%; max-width: 220px; min-width: 0; }
+  .room-table { display: block; overflow-x: auto; }
+  main.room-waiting, main.room-loading, main.room-notice, main.room-name-prompt { padding: 14px 10px; }
+  .waiting-actions { flex-wrap: wrap; }
+}

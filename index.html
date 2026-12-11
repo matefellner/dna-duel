@@ -389,6 +389,84 @@ aside {
 .tut-hop { fill: none; stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
 .tut-epics { margin-top: 8px; grid-template-columns: 34px auto 1fr; font-size: 13.5px; }
 .tut-epics b::first-letter { text-transform: uppercase; }
+
+/* --- phones / touch (mobile pass) ---
+   .actbar wraps dice, actions and the buttons. Desktop: display: contents, and `order` keeps the original
+   panel order (status, dice, actions, players, buttons, log). */
+.theme-cycle {
+  display: none; align-items: center; gap: 4px;
+  border: 1px solid var(--panel-border); border-radius: 999px; background: var(--panel); color: var(--text);
+  padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.theme-cycle:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
+.actbar { display: contents; }
+aside > .players { order: 1; }
+.actbar > .buttons { order: 2; }
+aside > .log-title, aside > .log { order: 3; }
+#board { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+@media (hover: none) { .buttons kbd { display: none; } }
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; padding: 6px 10px; gap: 6px 8px; }
+  h1 { font-size: 17px; white-space: nowrap; }
+  h1 small { display: none; }
+  .hdr-right { flex-wrap: wrap; gap: 6px; margin-left: auto; justify-content: flex-end; }
+  .theme-full { display: none; }
+  .theme-cycle { display: inline-flex; }
+  .theme button { padding: 5px 8px; }
+  .rules-btn { padding: 5px 10px; font-size: 12.5px; }
+  main { padding: 6px 4px; gap: 8px; }
+  aside { padding: 10px; gap: 10px; overflow: visible; }
+  .log { flex: none; overflow: visible; }
+  .tip { max-width: min(260px, calc(100vw - 16px)); z-index: 16; }
+  .overlay .card { min-width: 0; width: min(340px, calc(100vw - 24px)); padding: 22px 18px; }
+  .tut { padding: 8px; }
+  .tut-card { padding: 14px 14px 12px; max-height: calc(100vh - 16px); }
+  .tut-btn { min-width: 0; }
+}
+@media (max-width: 420px) { .theme-cycle .tc-label { display: none; } }
+/* portrait phone: the turn controls become a fixed bottom bar; the page pads for it */
+@media (max-width: 700px) and (min-height: 501px) {
+  body { padding-bottom: var(--actbar-h, 0px); height: auto; min-height: 100%; }
+  .actbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+    background: var(--panel); border-top: 1px solid var(--panel-border); box-shadow: 0 -4px 16px rgba(0,0,0,.12);
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* landscape phone: board left at full height, panel right scrolls, turn controls stick to its bottom */
+@media (max-height: 500px) and (orientation: landscape) {
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  header { padding: 4px 10px; }
+  h1 { font-size: 16px; }
+  h1 small { display: none; }
+  main { flex: 1; min-height: 0; height: auto; grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: minmax(0, 1fr); padding: 4px 6px; gap: 6px; }
+  #board { max-height: 100%; }
+  aside { overflow-y: auto; padding: 8px 10px 0; gap: 8px; }
+  .log { flex: none; overflow: visible; min-height: 0; }
+  .actbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; order: 4;
+    position: sticky; bottom: 0; z-index: 2; margin: 0 -10px; padding: 6px 10px 8px;
+    background: var(--panel); border-top: 1px solid var(--panel-border);
+  }
+}
+/* shared bar styling (portrait bar + landscape footer) */
+@media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
+  .actbar > .row { gap: 8px; flex: 1 1 auto; min-width: 0; }
+  .actbar > .row.between { flex: 0 1 auto; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+  .actbar .die { width: 34px; height: 34px; font-size: 19px; border-radius: 8px; }
+  .actbar .die.small { width: 30px; height: 30px; font-size: 17px; }
+  .actbar .dice-sum b { font-size: 17px; }
+  .actbar .die-cap { font-size: 12px; line-height: 1.25; min-width: 0; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .actbar .actions, .actbar .round { font-size: 13px; }
+  .actbar .round { white-space: nowrap; }
+  .actbar .free-txt:empty { display: none; }
+  .actbar > .buttons { flex: 1 1 100%; }
+  .actbar > .buttons button { min-height: 44px; white-space: nowrap; padding: 8px 6px; min-width: 0; }
+  .actbar #btn-new { flex: 0 1 auto; }
+}
 </style>
 </head>
 <body class="busy">
@@ -400,11 +478,12 @@ aside {
       <button type="button" data-lang="hu" aria-pressed="true">HU</button>
       <button type="button" data-lang="en" aria-pressed="false">EN</button>
     </div>
-    <div class="theme" id="theme-sw" role="group" aria-label="Téma">
+    <div class="theme theme-full" id="theme-sw" role="group" aria-label="Téma">
       <button type="button" data-theme-choice="auto">Auto</button>
       <button type="button" data-theme-choice="light">Világos</button>
       <button type="button" data-theme-choice="dark">Sötét</button>
     </div>
+    <button type="button" class="theme-cycle" id="theme-cycle" aria-label="Téma"></button>
   </div>
 </header>
 <main>
@@ -438,6 +517,9 @@ aside {
   </div>
   <aside>
     <div class="status" id="status"></div>
+    <ul class="players" id="players"></ul>
+    <!-- actbar: turn controls; phones show it as a bottom bar / sticky panel footer (CSS) -->
+    <div class="actbar" id="actbar">
     <div class="row">
       <div class="die" id="die">–</div>
       <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
@@ -447,7 +529,6 @@ aside {
       <div class="actions"><span id="lbl-actions">Akciók:</span> <b id="actions-n">0</b><span class="pips" id="pips"></span><span class="free-txt" id="free"></span></div>
       <div class="round"><span id="lbl-round">Kör:</span> <b id="round-n">1</b></div>
     </div>
-    <ul class="players" id="players"></ul>
     <div class="buttons" id="act-btns" hidden>
       <button type="button" id="btn-jump" class="toggle" aria-pressed="false" hidden disabled></button>
       <button type="button" id="btn-mine" hidden disabled></button>
@@ -456,6 +537,7 @@ aside {
     <div class="buttons">
       <button type="button" id="btn-end" disabled>Kör vége</button>
       <button type="button" id="btn-new" class="secondary">Új játék</button>
+    </div>
     </div>
     <div class="log-title" id="lbl-log">Eseménynapló</div>
     <ul class="log" id="log"></ul>
@@ -1477,9 +1559,9 @@ aside {
       } else {
         drawAtom(g, n.x, n.y, n.label, true);
       }
-      g.addEventListener('mouseenter', function (e) { onNodeHover(id, e); });
-      g.addEventListener('mousemove', moveTip);
-      g.addEventListener('mouseleave', clearHover);
+      g.addEventListener('mouseenter', function (e) { if (!touchPtr) onNodeHover(id, e); });
+      g.addEventListener('mousemove', function (e) { if (!touchPtr) moveTip(e); });
+      g.addEventListener('mouseleave', function () { if (!touchPtr) clearHover(); });
       g.addEventListener('click', function () { onNodeClick(id); });
       ui.nodeEls[id] = g;
     });
@@ -1501,9 +1583,9 @@ aside {
       drawFigToken(g, p.id);
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
-      g.addEventListener('mouseenter', function (e) { onFigHover(p.id, e); });
-      g.addEventListener('mousemove', moveTip);
-      g.addEventListener('mouseleave', clearHover);
+      g.addEventListener('mouseenter', function (e) { if (!touchPtr) onFigHover(p.id, e); });
+      g.addEventListener('mousemove', function (e) { if (!touchPtr) moveTip(e); });
+      g.addEventListener('mouseleave', function () { if (!touchPtr) clearHover(); });
       g.addEventListener('click', function (e) { onFigClick(p.id, e); });
       return g;
     });
@@ -1804,6 +1886,11 @@ aside {
     var w = tip.offsetWidth, h = tip.offsetHeight;
     if (x + w > window.innerWidth - 6) x = e.clientX - w - 12;
     if (y + h > window.innerHeight - 6) y = e.clientY - h - 12;
+    if (touchPtr) {   // touch: centred above the finger, which would cover it
+      x = Math.max(6, Math.min(e.clientX - w / 2, window.innerWidth - w - 6));
+      y = e.clientY - h - 28;
+      if (y < 6) y = e.clientY + 28;
+    }
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
   function clearHover() { tip.style.display = 'none'; clear(L.path); }
@@ -1946,6 +2033,89 @@ aside {
     }
     if (!canShoot(ui.state, 0, pid)) return;
     humanShoot(pid);
+  }
+
+  // ---------------------------------------------------------------- touch
+  // Touch / pen only (mouse input is untouched): a tap acts on the nearest actionable node or figure
+  // within TAP_PX CSS px (closest centre, minus the target's own radius, wins), so phone-scale atoms are
+  // reachable; a tap on nothing actionable, or a long press anywhere, shows that spot's tooltip instead.
+  // Hover handlers ignore the compatibility mouse events a tap fires. Same logic as web/src/board.js.
+  var touchPtr = false, lpTimer = 0, lpFired = false, lpX = 0, lpY = 0;
+  var TAP_PX = 24, LONG_MS = 480;
+  var boardSvg = $('board');
+  function toSvg(cx, cy) {
+    var m = boardSvg.getScreenCTM();
+    if (!m) return null;
+    var pt = boardSvg.createSVGPoint(); pt.x = cx; pt.y = cy;
+    return pt.matrixTransform(m.inverse());
+  }
+  function touchCandidates(actionable) {
+    var out = [], s = ui.state, nodes = s.map.nodes;
+    Object.keys(ui.nodeEls).forEach(function (id) {
+      var c = ui.nodeEls[id].classList;
+      if (actionable && !(c.contains('reach') || c.contains('jump') || c.contains('strike'))) return;
+      var n = nodes[id];
+      out.push({ x: n.x, y: n.y, r: n.kind === 'base' ? ROOM_W / 2 + 7 : n.kind === 'p' ? 24 : 17,
+        act: function () { onNodeClick(id); }, hover: function (e) { onNodeHover(id, e); } });
+    });
+    s.players.forEach(function (p) {
+      var fg = ui.figEls[p.id];
+      if (!p.alive || !fg || fg.style.display === 'none') return;
+      if (actionable && (p.id === ME || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
+      var q = figPlace(p.id);
+      out.push({ x: q.x, y: q.y, r: FIG_R * q.k, act: function (e) { onFigClick(p.id, e); }, hover: function (e) { onFigHover(p.id, e); } });
+    });
+    return out;
+  }
+  function touchPick(cx, cy, actionable) {
+    if (!ui.state || !ui.nodeEls) return null;
+    var pt = toSvg(cx, cy), m = boardSvg.getScreenCTM();
+    if (!pt || !m || !m.a) return null;
+    var tol = TAP_PX / m.a, best = null, bestScore = Infinity;
+    touchCandidates(actionable).forEach(function (c) {
+      var d = Math.hypot(c.x - pt.x, c.y - pt.y);
+      if (d > Math.max(c.r, tol)) return;
+      if (d - c.r < bestScore) { bestScore = d - c.r; best = c; }
+    });
+    return best;
+  }
+  function lpCancel() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } }
+  boardSvg.addEventListener('pointerover', function (e) { touchPtr = e.pointerType !== 'mouse'; }, true);
+  boardSvg.addEventListener('pointerdown', function (e) {
+    touchPtr = e.pointerType !== 'mouse';
+    if (!touchPtr) return;
+    clearHover(); lpFired = false; lpCancel();
+    lpX = e.clientX; lpY = e.clientY;
+    lpTimer = setTimeout(function () {
+      lpTimer = 0; lpFired = true;
+      var c = touchPick(lpX, lpY, false);
+      if (c) c.hover({ clientX: lpX, clientY: lpY });
+    }, LONG_MS);
+  }, true);
+  boardSvg.addEventListener('pointermove', function (e) {
+    if (touchPtr && lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) lpCancel();
+  }, true);
+  boardSvg.addEventListener('pointerup', lpCancel, true);
+  boardSvg.addEventListener('pointercancel', lpCancel, true);
+  boardSvg.addEventListener('contextmenu', function (e) { if (touchPtr) e.preventDefault(); });
+  boardSvg.addEventListener('click', function (e) {
+    if (!touchPtr) return;
+    e.stopPropagation();
+    if (lpFired) { lpFired = false; return; }   // a long press shows the tooltip only
+    var a = touchPick(e.clientX, e.clientY, true);
+    if (a) { clearHover(); a.act(e); return; }
+    var c = touchPick(e.clientX, e.clientY, false);
+    if (c) c.hover(e); else clearHover();
+  }, true);
+  // a touch outside the board closes a tooltip opened by a tap
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'mouse' && !boardSvg.contains(e.target)) { lpCancel(); clearHover(); }
+  }, true);
+  // portrait phone bottom bar: publish its height so the page can pad for it (CSS --actbar-h)
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      document.documentElement.style.setProperty('--actbar-h', $('actbar').offsetHeight + 'px');
+    }).observe($('actbar'));
   }
 
   // ---------------------------------------------------------------- animations
@@ -2372,7 +2542,22 @@ aside {
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-theme-choice') === c ? 'true' : 'false');
     });
+    labelThemeCycle();
   }
+  // narrow screens: one button cycling Auto -> Light -> Dark instead of the three-button group
+  var THEME_CYCLE = ['auto', 'light', 'dark'], THEME_ICON = { auto: '\u25D0', light: '\u2600', dark: '\u263E' };
+  function labelThemeCycle() {
+    var b = $('theme-cycle'); if (!b) return;
+    var c = themeChoice(), n = THEME_CYCLE[(THEME_CYCLE.indexOf(c) + 1) % 3];
+    b.innerHTML = '<span aria-hidden="true">' + THEME_ICON[c] + '</span><span class="tc-label">' + t('theme_' + c) + '</span>';
+    b.setAttribute('aria-label', t('theme_label') + ': ' + t('theme_' + c));
+    b.setAttribute('title', t('theme_label') + ': ' + t('theme_' + c) + ' \u2192 ' + t('theme_' + n));
+  }
+  $('theme-cycle').addEventListener('click', function () {
+    var c = themeChoice(), n = THEME_CYCLE[(THEME_CYCLE.indexOf(c) + 1) % 3];
+    try { localStorage.setItem(THEME_KEY, n); } catch (e) {}
+    applyTheme();
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
     b.addEventListener('click', function () {
       try { localStorage.setItem(THEME_KEY, b.getAttribute('data-theme-choice')); } catch (e) {}
@@ -2744,6 +2929,7 @@ aside {
       var c = b.getAttribute('data-theme-choice');
       b.textContent = t('theme_' + c);
     });
+    labelThemeCycle();
     // tut-close button
     var tc = $('tut-close'); if (tc) { tc.setAttribute('aria-label', t('tut_close_label')); tc.setAttribute('title', t('tut_close_title')); }
     // tut-dots group

@@ -1,6 +1,6 @@
 import { useState, useEffect, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate } from './net.js';
-import Theme, { LangSwitch } from './Theme.jsx';
+import Theme, { LangSwitch, Title } from './Theme.jsx';
 import { useLang } from './i18n.js';
 import Demo from './Demo.jsx';
 
@@ -74,7 +74,7 @@ export default function Lobby({ navigate }) {
   return (
     <div className="page">
       <header>
-        <h1>DNS-párbaj / DNA Duel <small>{t('mp_subtitle')}</small></h1>
+        <Title sub={t('mp_subtitle')} />
         <div className="hdr-right">
           <LangSwitch />
           <Theme />

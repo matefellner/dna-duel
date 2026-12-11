@@ -370,3 +370,69 @@ main.game-main {
 .tut-hop { fill: none; stroke: var(--reach); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
 .tut-epics { margin-top: 8px; grid-template-columns: 34px auto 1fr; font-size: 13.5px; }
 .tut-epics b::first-letter { text-transform: uppercase; }
+
+/* --- phones / touch (mobile pass) ---
+   .actbar wraps timer, dice, actions and the buttons. Desktop: display: contents, and `order` keeps the
+   original panel order (status, timer, dice, actions, players, banner, buttons, log). */
+.actbar { display: contents; }
+.game-aside > .players, .game-aside > .field-error, .game-aside > .end-banner { order: 1; }
+.actbar > .buttons { order: 2; }
+.game-aside > .log-title, .game-aside > .log { order: 3; }
+.board-svg { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+@media (hover: none) { .buttons kbd { display: none; } }
+
+@media (max-width: 700px) {
+  .rules-btn { padding: 5px 10px; font-size: 12.5px; }
+  main.game-main { padding: 6px 4px; gap: 8px; }
+  .game-aside { padding: 10px; gap: 10px; overflow: visible; }
+  .log { flex: none; max-height: none; overflow: visible; }
+  .tip { max-width: min(260px, calc(100vw - 16px)); z-index: 16; }
+  .overlay .card { min-width: 0; width: min(340px, calc(100vw - 24px)); padding: 22px 18px; }
+  .tut { padding: 8px; }
+  .tut-card { padding: 14px 14px 12px; max-height: calc(100vh - 16px); }
+  .tut-btn { min-width: 0; }
+}
+/* portrait phone: the turn controls become a fixed bottom bar; the page pads for it */
+@media (max-width: 700px) and (min-height: 501px) {
+  .page.game-page { padding-bottom: var(--actbar-h, 0px); }
+  .actbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+    background: var(--panel); border-top: 1px solid var(--panel-border); box-shadow: 0 -4px 16px rgba(0,0,0,.12);
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* landscape phone: board left at full height, panel right scrolls, turn controls stick to its bottom */
+@media (max-height: 500px) and (orientation: landscape) {
+  .page.game-page { height: 100vh; height: 100dvh; min-height: 0; }
+  .page.game-page > header { padding: 4px 10px; }
+  .page.game-page h1 { font-size: 16px; }
+  main.game-main { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: minmax(0, 1fr); padding: 4px 6px; gap: 6px; }
+  .board-svg { max-height: 100%; }
+  .game-aside { overflow-y: auto; padding: 8px 10px 0; gap: 8px; }
+  .log { flex: none; overflow: visible; min-height: 0; }
+  .actbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; order: 4;
+    position: sticky; bottom: 0; z-index: 2; margin: 0 -10px; padding: 6px 10px 8px;
+    background: var(--panel); border-top: 1px solid var(--panel-border);
+  }
+}
+/* shared bar styling (portrait bar + landscape footer) */
+@media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
+  .actbar > .timer { flex: 1 1 100%; font-size: 13px; padding: 3px 8px; }
+  .actbar > .timer.mine { font-size: 14px; }
+  .actbar > .timer.mine b { font-size: 16px; }
+  .actbar > .row { gap: 8px; flex: 1 1 auto; min-width: 0; }
+  .actbar > .row.between { flex: 0 1 auto; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+  .actbar .die { width: 34px; height: 34px; font-size: 19px; border-radius: 8px; }
+  .actbar .die.small { width: 30px; height: 30px; font-size: 17px; }
+  .actbar .dice-sum b { font-size: 17px; }
+  .actbar .die-cap { font-size: 12px; line-height: 1.25; min-width: 0; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .actbar .actions, .actbar .round { font-size: 13px; }
+  .actbar .round { white-space: nowrap; }
+  .actbar .free-txt:empty { display: none; }
+  .actbar > .buttons { flex: 1 1 100%; }
+  .actbar > .buttons button { min-height: 44px; white-space: nowrap; padding: 8px 6px; }
+  .actbar > .buttons:empty { display: none; }
+}

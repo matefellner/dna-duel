@@ -3,7 +3,7 @@
 // next `state` message decides. Engine globals from /rules.js are used for display only.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send } from './net.js';
-import Theme, { LangSwitch } from './Theme.jsx';
+import Theme, { LangSwitch, Title } from './Theme.jsx';
 import { createBoard, bonusList, describeNode, BASES, ITEMS, figColor, boltPath, chevronPath, crossPath, shieldPath, drawItem, drawEpic } from './board.js';
 import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
@@ -184,6 +184,7 @@ export default function Game({ room, code, onLeave }) {
   const rulesBtnRef = useRef(null);
   const boardRef = useRef(null);
   const tutCloseRef = useRef(null);
+  const actbarRef = useRef(null);
   // Latest values for the long-lived closures (board callbacks, playback queue).
   const live = useRef({});
   live.current.room = room;
@@ -497,6 +498,15 @@ export default function Game({ room, code, onLeave }) {
 
   // Tutorial: closed on unmount or language switch.
   useEffect(() => () => { if (tutCloseRef.current) tutCloseRef.current(); }, []);
+  // Phone bottom bar: publish its height so the page can pad for it (CSS --actbar-h).
+  useEffect(() => {
+    const bar = actbarRef.current;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--actbar-h', bar.offsetHeight + 'px'));
+    ro.observe(bar);
+    return () => { ro.disconnect(); root.style.removeProperty('--actbar-h'); };
+  }, []);
   useEffect(() => {
     if (!tutCloseRef.current) return;
     const slide = tutCloseRef.current.getSlide ? tutCloseRef.current.getSlide() : 0;
@@ -590,7 +600,7 @@ export default function Game({ room, code, onLeave }) {
   return (
     <div className="page game-page">
       <header>
-        <h1>DNS-párbaj / DNA Duel <small>{code}</small></h1>
+        <Title sub={code} />
         <div className="hdr-right">
           <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={() => openRules()}>{t('tut0_title')}</button>
           <LangSwitch />
@@ -607,6 +617,9 @@ export default function Game({ room, code, onLeave }) {
           <div className="status" role="status">{status}</div>
           {meDead && !isOver && <div className="meta">{t('dead_spectating')}</div>}
           {spectator && !isOver && <div className="meta">{t('spectating')}</div>}
+          {/* actbar: the turn controls. Desktop: display: contents (same layout as before, ordered by CSS);
+              phones: a fixed bottom bar (portrait) or a sticky panel footer (landscape). */}
+          <div className="actbar" ref={actbarRef}>
           {secs !== null && (
             <div className={'timer' + (timerMine ? ' mine' : '') + (secs <= 10 ? ' low' : '')}>
               {timerMine ? t('timer_mine') : t('timer_theirs', { name: pname(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>
@@ -637,6 +650,23 @@ export default function Game({ room, code, onLeave }) {
               <div className="round">{t('lbl_round')} <b>{s.round}</b></div>
             </div>
           )}
+          <div className="buttons">
+            {!spectator && hasJump && (
+              <button type="button" className="toggle" aria-pressed={jumpOn} disabled={!myTurnOpen || !jumpable.length}
+                onClick={toggleJump} title={t('btn_jump_title')}>{t('btn_jump')}<kbd>J</kbd></button>
+            )}
+            {!spectator && hasSword && (
+              <button type="button" className="toggle" aria-pressed={strikeOn} disabled={!myTurnOpen || !strikeable}
+                onClick={toggleStrike} title={t('btn_strike_title')}>{t('btn_strike')}<kbd>K</kbd></button>
+            )}
+            {!spectator && mineCount > 0 && (
+              <button type="button" disabled={!canMine} onClick={placeMine} title={t('btn_mine_title')}>
+                {t('btn_mine', { n: mineCount })}<kbd>{t('key_space')}</kbd>
+              </button>
+            )}
+            {!spectator && <button type="button" className="end-turn" disabled={!myTurnOpen} onClick={endTurn}>{t('lbl_end_turn')}</button>}
+          </div>
+          </div>
           {s && (
             <ul className="players">
               {s.players.map(p => {
@@ -680,22 +710,6 @@ export default function Game({ room, code, onLeave }) {
               {nextLine && <span className="meta">{nextLine}</span>}
             </div>
           )}
-          <div className="buttons">
-            {!spectator && hasJump && (
-              <button type="button" className="toggle" aria-pressed={jumpOn} disabled={!myTurnOpen || !jumpable.length}
-                onClick={toggleJump} title={t('btn_jump_title')}>{t('btn_jump')}<kbd>J</kbd></button>
-            )}
-            {!spectator && hasSword && (
-              <button type="button" className="toggle" aria-pressed={strikeOn} disabled={!myTurnOpen || !strikeable}
-                onClick={toggleStrike} title={t('btn_strike_title')}>{t('btn_strike')}<kbd>K</kbd></button>
-            )}
-            {!spectator && mineCount > 0 && (
-              <button type="button" disabled={!canMine} onClick={placeMine} title={t('btn_mine_title')}>
-                {t('btn_mine', { n: mineCount })}<kbd>{t('key_space')}</kbd>
-              </button>
-            )}
-            {!spectator && <button type="button" disabled={!myTurnOpen} onClick={endTurn}>{t('lbl_end_turn')}</button>}
-          </div>
           <div className="log-title">{t('lbl_log')}</div>
           <ul className="log">
             {log.slice().reverse().map(x => (

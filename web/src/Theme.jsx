@@ -34,17 +34,42 @@ export default function Theme() {
     applyTheme(c);
   }
 
+  const label = c => (c === 'auto' ? t('theme_auto') : c === 'light' ? t('theme_light') : t('theme_dark'));
+  const next = CYCLE[(CYCLE.indexOf(choice) + 1) % CYCLE.length];
+  // Narrow screens (CSS, <= 700 px) swap the three-button group for one button that cycles
+  // Auto -> Light -> Dark; both stay in the DOM so the choice is the same either way.
   return (
-    <div className="theme" role="group" aria-label={t('theme_aria')}>
-      {['auto', 'light', 'dark'].map(c => (
-        <button
-          key={c}
-          aria-pressed={choice === c}
-          onClick={() => pick(c)}
-        >
-          {c === 'auto' ? t('theme_auto') : c === 'light' ? t('theme_light') : t('theme_dark')}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="theme theme-full" role="group" aria-label={t('theme_aria')}>
+        {CYCLE.map(c => (
+          <button
+            key={c}
+            aria-pressed={choice === c}
+            onClick={() => pick(c)}
+          >
+            {label(c)}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="theme-cycle" onClick={() => pick(next)}
+        aria-label={t('theme_aria') + ': ' + label(choice)} title={t('theme_aria') + ': ' + label(choice) + ' \u2192 ' + label(next)}>
+        <span aria-hidden="true">{ICON[choice]}</span><span className="tc-label">{label(choice)}</span>
+      </button>
+    </>
+  );
+}
+
+const CYCLE = ['auto', 'light', 'dark'];
+const ICON = { auto: '\u25D0', light: '\u2600', dark: '\u263E' };
+
+// Page title: the full bilingual name on wide screens, the current language's name on narrow ones.
+export function Title({ sub }) {
+  const [lang] = useLang();
+  return (
+    <h1>
+      <span className="h1-full">DNS-párbaj / DNA Duel</span>
+      <span className="h1-short">{lang === 'hu' ? 'DNS-párbaj' : 'DNA Duel'}</span>
+      {sub ? <small>{sub}</small> : null}
+    </h1>
   );
 }

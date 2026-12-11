@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom } from './net.js';
-import Theme, { LangSwitch } from './Theme.jsx';
+import Theme, { LangSwitch, Title } from './Theme.jsx';
 import Game from './Game.jsx';
 import { useLang } from './i18n.js';
 
@@ -95,7 +95,7 @@ export default function Room({ code, navigate }) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj / DNA Duel</h1>
+          <Title />
           <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-notice">
@@ -110,7 +110,7 @@ export default function Room({ code, navigate }) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj / DNA Duel</h1>
+          <Title />
           <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-notice">
@@ -126,7 +126,7 @@ export default function Room({ code, navigate }) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj / DNA Duel</h1>
+          <Title />
           <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-name-prompt">
@@ -162,7 +162,7 @@ export default function Room({ code, navigate }) {
     return (
       <div className="page">
         <header>
-          <h1>DNS-párbaj / DNA Duel</h1>
+          <Title />
           <div className="hdr-right"><LangSwitch /><Theme /></div>
         </header>
         <main className="room-loading">
@@ -192,7 +192,7 @@ export default function Room({ code, navigate }) {
   return (
     <div className="page">
       <header>
-        <h1>DNS-párbaj / DNA Duel <small>{code}</small></h1>
+        <Title sub={code} />
         <div className="hdr-right">
           <LangSwitch />
           <Theme />
