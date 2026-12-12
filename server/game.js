@@ -11,7 +11,7 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // broadcast(msgFor): send msgFor(viewer) to every connected seat, viewer = its pid (0..3) or -1 for
 // spectators — state messages are per recipient (hidden epic mines). onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
-// mode: 'versus' (default) | 'coop' | 'teams' (rules.MODES). In co-op the zombie phase after each round is paced: one
+// mode: 'versus' (default) | 'coop' | 'teams' | 'infection' (rules.MODES). In co-op the zombie phase after each round is paced: one
 // rules.zombieStep per zombieStepMs beat, flushed each time; no turn starts and no intent is accepted meanwhile.
 // zombieHitMs / zombieBeatMaxMs: a beat lasts zombieStepMs plus zombieHitMs per hit, mine step-on and death it
 // showed (capped at zombieBeatMaxMs), so clients have time to animate a busy beat.
@@ -33,10 +33,19 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
   const ownSide = (pid, viewer) => pid === viewer || (viewer >= 0 && rules.sameTeam(state, pid, viewer));
   // Hidden (epic) mines are seen by their owner and the owner's teammate only, until the game is over.
   // Co-op has no enemy to hide them from: everyone (teammates, spectators) sees them.
-  const seesMine = (m, viewer) => !m.hidden || ownSide(m.owner, viewer) || state.over !== null || state.mode === 'coop';
+  // Infection: every mine is a human mine; hidden ones are seen by the viewers who are human (TEAM_H) right now,
+  // never by the infected (a convert stops seeing them) or spectators.
+  const infection = () => state.mode === 'infection';
+  const humanViewer = viewer => viewer >= 0 && rules.teamOf(state, viewer) === rules.TEAM_H;
+  const ownSideOf = (pid, viewer) => infection() ? humanViewer(viewer) : ownSide(pid, viewer);
+  const seesMine = (m, viewer) => !m.hidden || ownSideOf(m.owner, viewer) || state.over !== null || state.mode === 'coop';
   // mineSet / mineGone of a hidden mine go to the owner's side only (mineHit reveals it to everyone).
-  const seesEvent = (e, viewer) => !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
-    ownSide(e.type === 'mineSet' ? e.pid : e.owner, viewer) || state.over !== null || state.mode === 'coop';
+  // Infection: a conversion's mineGone (conv) goes to human viewers only, even when the final bite ended the game.
+  const seesEvent = (e, viewer) => {
+    if (e.type === 'mineGone' && e.conv && infection()) return humanViewer(viewer);
+    return !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
+      ownSideOf(e.type === 'mineSet' ? e.pid : e.owner, viewer) || state.over !== null || state.mode === 'coop';
+  };
 
   function snapshot(viewer) {
     const copy = Object.assign({}, state);
@@ -48,12 +57,13 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     delete snap.itemSeed;
     delete snap.epicSeed;
     delete snap.zombieSeed;
+    delete snap.infectSeed;
     delete snap.fx;
     if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
     // per recipient: the opponents' hidden mines, and how many uses their mine epic has left
     if (snap.mines) snap.mines = snap.mines.filter(m => seesMine(m, viewer));
     if (state.over === null && state.mode !== 'coop') {
-      snap.players.forEach((p, i) => { if (!ownSide(i, viewer) && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
+      snap.players.forEach((p, i) => { if (!ownSideOf(i, viewer) && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
     }
     return snap;
   }
@@ -169,9 +179,27 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
   function getRound() { return state ? state.round : 0; }
 
   // Match result, null in versus. Co-op: rounds survived, zombies killed, per-player kills and death rounds.
-  // Teams: the winning team (null: none) and every seat's team. Both carry mode.
+  // Teams: the winning team (null: none) and every seat's team. Infection: winTeam, rounds survived by the humans,
+  // first infected / last victim, and per seat won (rules.infectWon), final team, round infected (null: never),
+  // infected put down, bites. All carry mode.
   function getResult() {
     if (!state) return null;
+    if (state.mode === 'infection') {
+      const st = state.stats;
+      const per = o => state.players.map(p => o[p.id] || 0);
+      return {
+        mode: 'infection',
+        winTeam: state.winTeam,
+        rounds: st.roundsSurvived,
+        firstInfected: st.firstInfected,
+        lastVictim: st.lastVictim,
+        won: rules.infectWon(state),
+        teams: state.players.map(p => p.team),
+        infectedAt: state.players.map(p => st.infectedAt[p.id] ?? null),
+        kills: per(st.kills),
+        bites: per(st.bites)
+      };
+    }
     if (state.mode === 'teams') {
       return { mode: 'teams', winTeam: state.winTeam, teams: state.players.map(p => p.team) };
     }
@@ -258,6 +286,14 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     return true;
   }
 
+  // Infection: returns true if the engine accepted pid's bite on seat target (fx bite, then any conversion fx).
+  function doBite(pid, target) {
+    if (!Number.isInteger(target)) return false;
+    if (!rules.bite(state, pid, target)) return false;
+    events.push(...rules.drainFx(state));
+    return true;
+  }
+
   // Returns true if the engine accepted the in-place sword strike on target (fx swordHit).
   function doStrike(pid, target) {
     if (!validTarget(target)) return false;
@@ -275,6 +311,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     else if (act.type === 'jump')  ok = doJump(pid, act.to);
     else if (act.type === 'mine')  ok = doMine(pid);
     else if (act.type === 'strike') ok = doStrike(pid, act.target);
+    else if (act.type === 'bite')  ok = doBite(pid, act.target);
     if (state.over !== null) { finish(); return; }
     if (!ok) { nextTurn(); return; }   // 'end' or engine rejected: never loop
     flush();
@@ -291,6 +328,9 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     state.epicSeed = Math.floor(rng() * 4294967296);
     // zombieSeed is derived from itemSeed too: redraw it the same way (co-op only, versus rng unchanged)
     if (state.mode === 'coop') state.zombieSeed = Math.floor(rng() * 4294967296);
+    // infectSeed too (infection only). The first infected seat is already drawn from the derived value; the
+    // redraw keeps respawn nodes unpredictable to an observer who knows itemSeed.
+    if (state.mode === 'infection') state.infectSeed = Math.floor(rng() * 4294967296);
     beginTurn();
   }
 
@@ -306,6 +346,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     else if (obj.t === 'jump')  ok = doJump(pid, obj.to);
     else if (obj.t === 'mine')  ok = doMine(pid);
     else if (obj.t === 'strike') ok = doStrike(pid, obj.target);
+    else if (obj.t === 'bite')  ok = doBite(pid, obj.target);
     if (!ok) return false;
     if (state.over !== null) finish();
     else if (!state.players[pid].alive) nextTurn();   // killed by a mine on its own move

@@ -2210,3 +2210,325 @@ test('versus: the result stays null; humans first, then bots (team picks ignored
   assert.equal(lastOf(alice.msgs, 'room').result, null);
   g.hub.dispose();
 });
+
+// ======================= infection =======================
+const { TEAM_H: H, TEAM_I: I } = rules;
+function infectionRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  const g = gameRoom(t, nHumans, seed, rulesObj);
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'infection' });
+  return g;
+}
+// rules that, at P0's first turn start, force the seat teams (H / I) and stats to match, then run extra(state)
+function withInfection(teams, extra) {
+  return withSetup(state => {
+    teams.forEach((tm, i) => {
+      const p = state.players[i];
+      p.team = tm;
+      if (tm === I) Object.assign(p, { hp: rules.INFECT_HP, weapon: false, burst: 0, shield: false, mines: 0, epic: null });
+      state.stats.infectedAt[i] = tm === I ? 1 : null;
+    });
+    state.stats.firstInfected = teams.indexOf(I);
+    if (extra) extra(state);
+  });
+}
+// a human about to fall: 1 HP, no shields
+const frail = p => Object.assign(p, { hp: 1, shield: false, epic: null });
+const freeNode = (state, not = []) => Object.keys(state.map.adj).find(id =>
+  !rules.occupied(state, id) && !rules.itemAt(state, id) && !not.includes(id) && !(state.mines || []).some(m => m.node === id));
+const tryUntil = (t, pred, n = 400) => { for (let i = 0; i < n && !pred(); i++) t.mock.timers.tick(100); return pred(); };
+
+test('infection room: create with mode, listed; start passes the mode; infectSeed stripped and redrawn', (t) => {
+  let made = null;
+  const rec = Object.assign({}, rules, {
+    newGame(...a) { const st = rules.newGame(...a); made = { st, derived: st.infectSeed }; return st; }
+  });
+  const g = gameRoom(t, 1, 7, rec);
+  const zed = stranger(g.hub, 'Zed');
+  const cid = stranger(g.hub, 'Cid');
+  g.hub.message(cid.cid, { t: 'create', public: true, mode: 'infection' });
+  assert.equal(lastOf(cid.msgs, 'room').mode, 'infection');
+  assert.ok(lastOf(zed.msgs, 'lobby').rooms.some(x => x.mode === 'infection'));
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'infection' });
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const st = lastOf(g.ps[0].msgs, 'state').state;
+  assert.equal(st.mode, 'infection');
+  for (const k of ['infectSeed', 'zombieSeed', 'itemSeed', 'epicSeed', 'fx']) assert.ok(!(k in st), k + ' stripped');
+  assert.equal(st.players.filter(p => p.team === I).length, 1, 'one first infected');
+  assert.equal(st.winTeam, null);
+  assert.equal(made.st.mode, 'infection');
+  assert.ok(Number.isInteger(made.st.infectSeed) && made.st.infectSeed !== made.derived, 'server redrew infectSeed');
+  g.hub.dispose();
+});
+
+test('infection: bite intent only on own turn, same node, integer seat, cap 2; exactly one bite event to everyone', (t) => {
+  const r = withInfection([I, H, H, H], state => {
+    const [a, b] = state.players;
+    b.node = a.node;
+    Object.assign(b, { hp: 4, shield: false, epic: null });
+    state.actions = 4; state.bites = 0;
+  });
+  const g = infectionRoom(t, 3, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  g.hub.message(bob.cid, { t: 'bite', target: 0 });
+  assert.equal(last(bob.msgs).code, 'invalid', 'not his turn');
+  for (const bad of [2, 0, '1', 1.5, null, undefined, 9]) {
+    g.hub.message(alice.cid, { t: 'bite', target: bad });
+    assert.equal(last(alice.msgs).code, 'invalid', 'target ' + bad);
+  }
+  g.hub.message(alice.cid, { t: 'shoot', target: 1 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'an infected cannot shoot');
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  for (const who of [alice, bob]) {
+    const s = last(who.msgs);
+    assert.equal(s.t, 'state');
+    assert.deepEqual(s.events, [{ type: 'bite', pid: 0, target: 1, damage: 1, shielded: false, converted: false }]);
+    assert.equal(s.state.players[1].hp, 3);
+    assert.equal(s.state.actions, 3);
+    assert.equal(s.state.bites, 1);
+  }
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  assert.equal(last(alice.msgs).t, 'state');
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  assert.equal(last(alice.msgs).code, 'invalid', 'cap 2');
+  g.hub.message(alice.cid, { t: 'end' });
+  assert.equal(lastOf(alice.msgs, 'state').state.turn, 1);
+  g.hub.dispose();
+});
+
+test('infection: hidden mines to human viewers only (snapshots and events); a convert stops seeing them, its conv mineGone goes to humans only; reconnect', (t) => {
+  let bobMine = null;
+  const r = withInfection([H, H, I, H], state => {
+    const [a, b, c] = state.players;
+    a.epic = { cat: 'mine', tier: 'gold', left: 4, until: state.round + 8, ticks: 0 };
+    frail(b);
+    b.node = c.node;
+    bobMine = freeNode(state, [a.node]);
+    state.mines = [{ owner: 1, node: bobMine, until: state.round + 5, hidden: true }];
+  });
+  const g = infectionRoom(t, 4, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob, carol, dave] = g.ps;
+  g.hub.message(alice.cid, { t: 'mine' });
+  for (const who of [alice, bob, dave]) {
+    const s = last(who.msgs);
+    assert.equal(s.state.mines.length, 2, 'humans see both hidden mines');
+    assert.ok(s.events.some(e => e.type === 'mineSet' && e.hidden));
+    assert.equal(s.state.players[0].epic.left, 3);
+  }
+  for (const who of [carol]) {
+    const s = last(who.msgs);
+    assert.deepEqual(s.state.mines, [], 'infected: none');
+    assert.ok(!s.events.some(e => e.type === 'mineSet'));
+    assert.equal(s.state.players[0].epic.left, null);
+  }
+  g.hub.message(alice.cid, { t: 'end' });
+  g.hub.message(bob.cid, { t: 'end' });
+  assert.equal(lastOf(carol.msgs, 'state').state.turn, 2);
+  g.hub.message(carol.cid, { t: 'bite', target: 1 });
+  const ev = last(carol.msgs).events;
+  assert.ok(ev.some(e => e.type === 'bite' && e.converted));
+  assert.ok(ev.some(e => e.type === 'infect' && e.pid === 1 && e.by === 2));
+  for (const who of [alice, dave]) {
+    const s = last(who.msgs);
+    assert.ok(s.events.some(e => e.type === 'mineGone' && e.conv && e.owner === 1 && e.node === bobMine));
+    assert.equal(s.state.mines.length, 1, 'Alice\'s mine stays');
+  }
+  for (const who of [bob, carol]) {
+    const s = last(who.msgs);
+    assert.ok(!s.events.some(e => e.type === 'mineGone'), 'no conv mineGone');
+    assert.ok(s.events.some(e => e.type === 'infect'));
+    assert.deepEqual(s.state.mines, []);
+    assert.equal(s.state.players[0].epic.left, null);
+  }
+  assert.equal(last(bob.msgs).state.players[1].team, I);
+  assert.equal(last(bob.msgs).state.over, null, 'humans left: game on');
+  // reconnect (close, then hello: attachSeat) — per current team
+  for (const [who, tok, name, sees] of [[dave, 'tok3', 'Dave', true], [bob, 'tok1', 'Bob', false]]) {
+    g.hub.close(who.cid);
+    const again = mkSend();
+    g.hub.message(g.hub.open(again.fn), { t: 'hello', token: tok, name });
+    const s = lastOf(again.msgs, 'state').state;
+    assert.equal(s.mines.length, sees ? 1 : 0, name);
+    assert.equal(s.players[0].epic.left, sees ? 3 : null, name);
+  }
+  g.hub.dispose();
+});
+
+test('infection: a spectator sees no hidden mine (state, mineSet, uses left); a human non-owner does', (t) => {
+  const r = withInfection([H, H, I, H], state => {
+    state.players[0].epic = { cat: 'mine', tier: 'gold', left: 4, until: state.round + 8, ticks: 0 };
+  });
+  const g = infectionRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const eve = stranger(g.hub, 'Eve');
+  g.hub.message(eve.cid, { t: 'join', code: g.code });
+  assert.equal(lastOf(eve.msgs, 'state').state.players[0].epic.left, null);
+  g.hub.message(alice.cid, { t: 'mine' });
+  const sb = last(bob.msgs), se = last(eve.msgs);
+  assert.equal(sb.state.mines.length, 1);
+  assert.ok(sb.events.some(e => e.type === 'mineSet' && e.hidden));
+  assert.deepEqual(se.state.mines, []);
+  assert.ok(!se.events.some(e => e.type === 'mineSet'));
+  assert.equal(se.state.players[0].epic.left, null);
+  g.hub.dispose();
+});
+
+test('infection: grace takeover of a human seat, it converts as bot and plays as infected; humanBack plays it as infected', (t) => {
+  const r = withInfection([I, H, H, H], state => {
+    const [a, b] = state.players;
+    frail(b);
+    b.node = a.node;
+    state.actions = 4; state.bites = 0;
+  });
+  const g = infectionRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  g.hub.close(bob.cid);
+  advance(t, GRACE_MS);
+  assert.equal(lastOf(alice.msgs, 'room').seats[1].isBot, true);
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  let s = last(alice.msgs).state;
+  assert.equal(s.players[1].team, I);
+  assert.equal(s.players[1].isBot, true);
+  const from = alice.msgs.length;
+  g.hub.message(alice.cid, { t: 'end' });
+  assert.ok(tryUntil(t, () => lastOf(alice.msgs, 'state').state.turn === 2), 'bot seat 1 played its turn');
+  const evs = eventsOf(alice.msgs.slice(from));
+  const turn1 = evs.find(e => e.type === 'turn' && e.pid === 1);
+  assert.ok(turn1.actions >= 2 && turn1.actions <= 5, 'pack dice 1d4+1: ' + turn1.actions);
+  const acts = evs.filter(e => e.pid === 1 && ['move', 'shot', 'jump', 'mineSet', 'bite', 'swordHit'].includes(e.type));
+  assert.ok(acts.every(e => e.type === 'move' || e.type === 'bite'), 'infected bot only moves / bites');
+  // Bob is back: plays seat 1 as infected
+  const bob2 = mkSend();
+  const cb = g.hub.open(bob2.fn);
+  g.hub.message(cb, { t: 'hello', token: 'tok1', name: 'Bob' });
+  assert.ok(eventsOf(alice.msgs).some(e => e.type === 'humanBack' && e.pid === 1));
+  assert.ok(tryUntil(t, () => lastOf(alice.msgs, 'state').state.turn === 0, 2000), 'back to Alice');
+  g.hub.message(alice.cid, { t: 'end' });
+  s = lastOf(bob2.msgs, 'state').state;
+  assert.equal(s.turn, 1);
+  assert.equal(s.players[1].isBot, false);
+  assert.ok(s.actions >= 2 && s.actions <= 5);
+  g.hub.message(cb, { t: 'shoot', target: 2 });
+  assert.equal(last(bob2.msgs).code, 'invalid', 'an infected cannot shoot');
+  g.hub.message(cb, { t: 'end' });
+  assert.equal(lastOf(bob2.msgs, 'state').state.turn, 2);
+  g.hub.dispose();
+});
+
+test('infection: explicit leave, then conversion: the bot keeps the seat for its new team, the game goes on', (t) => {
+  const r = withInfection([I, H, H, H], state => {
+    const [a, b] = state.players;
+    frail(b);
+    b.node = a.node;
+    state.actions = 4; state.bites = 0;
+  });
+  const g = infectionRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  g.hub.message(bob.cid, { t: 'leave' });
+  let s = lastOf(alice.msgs, 'state');
+  assert.ok(s.events.some(e => e.type === 'botTakeover' && e.pid === 1));
+  assert.equal(s.state.players[1].team, H);
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  s = last(alice.msgs);
+  assert.equal(s.state.players[1].team, I);
+  assert.equal(s.state.over, null);
+  g.hub.message(alice.cid, { t: 'end' });
+  assert.ok(tryUntil(t, () => lastOf(alice.msgs, 'state').state.turn === 2), 'seat 1 played as bot');
+  assert.equal(lastOf(alice.msgs, 'room').status, 'playing');
+  g.hub.dispose();
+});
+
+test('infection: a real infected bot converts seat 0 via botStep', (t) => {
+  const r = withInfection([H, I, H, H], state => {
+    const [a, b] = state.players;
+    frail(a);
+    b.node = a.node;
+  });
+  const g = infectionRoom(t, 1, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'end' });
+  advance(t, BOT_STEP_MS);
+  const s = last(alice.msgs);
+  assert.ok(s.events.some(e => e.type === 'bite' && e.pid === 1 && e.target === 0 && e.converted));
+  assert.ok(s.events.some(e => e.type === 'infect' && e.pid === 0 && e.by === 1));
+  assert.equal(s.state.players[0].team, I);
+  assert.equal(s.state.players[0].alive, true);
+  assert.equal(s.state.players[0].hp, rules.INFECT_HP);
+  assert.equal(s.state.over, null);
+  g.hub.dispose();
+});
+
+test('infection: final bite: over with the result (mode, winTeam, won[]), victim\'s conv mineGone to nobody; a mode switch keeps the stored result; rematch is fresh incl. a promoted spectator', (t) => {
+  const r = withInfection([I, H, I, I], state => {
+    const [a, b] = state.players;
+    frail(b);
+    b.node = a.node;
+    state.mines = [{ owner: 1, node: freeNode(state), until: state.round + 5, hidden: true }];
+    state.actions = 4; state.bites = 0;
+  });
+  const g = infectionRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+  const eve = stranger(g.hub, 'Eve');
+  g.hub.message(eve.cid, { t: 'join', code: g.code });
+  assert.deepEqual(lastOf(bob.msgs, 'state').state.mines.length, 1, 'Bob sees his mine');
+  g.hub.message(alice.cid, { t: 'bite', target: 1 });
+  const expect = {
+    mode: 'infection', winTeam: I, rounds: 0, firstInfected: 0, lastVictim: 1,
+    won: [true, false, true, true], teams: [I, I, I, I], infectedAt: [1, 1, 1, 1],
+    kills: [0, 0, 0, 0], bites: [1, 0, 0, 0]
+  };
+  for (const who of [alice, bob, eve]) {
+    const s = lastOf(who.msgs, 'state');
+    assert.ok(!s.events.some(e => e.type === 'mineGone'), 'no conv mineGone despite game over');
+    assert.deepEqual(s.state.mines, []);
+    const over = s.events.find(e => e.type === 'over');
+    assert.ok(over, 'over event');
+    assert.equal(over.winner, null);
+    assert.deepEqual(over.result, expect);
+    assert.equal(s.state.over, 'end');
+  }
+  let room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'ended');
+  assert.deepEqual(room.result, expect);
+  g.hub.message(alice.cid, { t: 'mode', mode: 'versus' });
+  room = lastOf(bob.msgs, 'room');
+  assert.equal(room.mode, 'versus');
+  assert.equal(room.result.mode, 'infection', 'stored result keeps its mode');
+  g.hub.message(alice.cid, { t: 'mode', mode: 'infection' });
+  g.hub.message(alice.cid, { t: 'start' });
+  room = lastOf(alice.msgs, 'room');
+  assert.deepEqual(room.seats.map(s => s.name), ['Alice', 'Bob', 'Eve', 'Bot 1']);
+  assert.equal(room.result, null);
+  const st = lastOf(eve.msgs, 'state').state;
+  assert.equal(st.mode, 'infection');
+  assert.equal(st.over, null);
+  assert.equal(st.winTeam, null);
+  assert.equal(st.players.filter(p => p.team === I).length, 1, 'fresh teams');
+  assert.equal(st.stats.lastVictim, null);
+  assert.ok(Object.values(st.stats.bites).every(n => n === 0) && Object.values(st.stats.kills).every(n => n === 0));
+  g.hub.dispose();
+});
+
+test('infection: a played-out match ends with a result matching the final state', (t) => {
+  const g = infectionRoom(t, 1, 3);
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'start' });
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'game ended');
+  const fin = statesOf(alice.msgs).find(m => m.events.some(e => e.type === 'over'));
+  const st = full(fin);
+  assert.equal(over.result.mode, 'infection');
+  assert.equal(over.result.winTeam, st.winTeam);
+  assert.deepEqual(over.result.won, rules.infectWon(st));
+  assert.deepEqual(over.result.teams, st.players.map(p => p.team));
+  assert.equal(over.result.rounds, st.stats.roundsSurvived);
+  if (st.winTeam === H) assert.equal(over.result.rounds, rules.INFECT_ROUNDS);
+  assert.deepEqual(lastOf(alice.msgs, 'room').result, over.result);
+  g.hub.dispose();
+});

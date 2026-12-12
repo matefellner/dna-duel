@@ -24,7 +24,7 @@ const { createGame } = require('./game.js');
 function createHub({ rules, rng, log } = {}) {
   if (typeof rng !== 'function') rng = () => Math.random();
   if (typeof log !== 'function') log = err => console.error('[hub]', err);
-  const MODES = rules.MODES;   // 'versus' | 'coop' | 'teams' (rules.js)
+  const MODES = rules.MODES;   // 'versus' | 'coop' | 'teams' | 'infection' (rules.js)
 
   const conns      = new Map(); // cid  -> conn
   const rooms      = new Map(); // code -> room
@@ -144,7 +144,7 @@ function createHub({ rules, rng, log } = {}) {
           you:       s === seat
         })),
         winner:   room.winner,
-        result:   room.result,   // co-op / teams result of the last match (game.getResult, has .mode), else null
+        result:   room.result,   // co-op / teams / infection result of the last match (game.getResult, has .mode), else null
         gameId:   room.gameId || null   // id of the current / last match (clients key their record by it)
       };
       sendTo(seat.cid, payload);
@@ -755,7 +755,7 @@ function createHub({ rules, rng, log } = {}) {
     if (t === 'start')  { handleStart(cid);        return; }
     if (t === 'mode')   { handleMode(cid, obj);    return; }
     if (t === 'team')   { handleTeam(cid, obj);    return; }
-    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine' || t === 'strike') { handleIntent(cid, obj); return; }
+    if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine' || t === 'strike' || t === 'bite') { handleIntent(cid, obj); return; }
 
     sendInvalid(cid);
   }
