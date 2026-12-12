@@ -256,6 +256,8 @@ function shuffleArr(arr, rng) {
 // section) | 'teams' (2v2: seats 0/2 vs 1/3, starts by strand, see teamStarts). Every state has
 // state.mode; a co-op state also has zombies, nextZombie, zombieSeed, zphase, drops, stats; a teams
 // state has winTeam (null while running, the winning team at the end, see checkOver).
+// An infection state ('infection', see the infection section) has winTeam, infectSeed, bites, stats;
+// one seat (drawn from infectSeed) starts infected (team TEAM_I, INFECT_HP), the others are human (TEAM_H).
 // The mode never changes the rng draws, so a seed gives the same starts / items in every mode (teams
 // only reorders the shuffled starts, teamStarts).
 function newGame(seq, rng, seats, opts) {
@@ -340,6 +342,22 @@ function newGame(seq, rng, seats, opts) {
     fx: []
   };
   if (mode === 'teams') state.winTeam = null;
+  if (mode === 'infection') {
+    state.winTeam = null;
+    // infection stream (first infected, respawn nodes), derived like zombieSeed: no extra rng draw
+    state.infectSeed = Math.floor(makeRng((itemSeed ^ 0x3C6EF372) >>> 0)() * 4294967296);
+    state.bites = 0;          // bites in the current turn (INFECT_BITE_CAP)
+    var first = Math.floor(seedDraw(state, 'infectSeed') * players.length);
+    state.stats = { firstInfected: first, infectedAt: {}, infectedBy: {}, lastVictim: null, kills: {}, bites: {}, roundsSurvived: 0 };
+    for (var ii = 0; ii < players.length; ii++) {
+      players[ii].team = ii === first ? TEAM_I : TEAM_H;
+      if (ii === first) players[ii].hp = INFECT_HP;
+      state.stats.infectedAt[ii] = ii === first ? 1 : null;
+      state.stats.infectedBy[ii] = null;
+      state.stats.kills[ii] = 0;
+      state.stats.bites[ii] = 0;
+    }
+  }
   if (mode === 'coop') {
     state.zombies = [];       // [{ id, node, hp }], oldest (lowest id) first
     state.nextZombie = 1;
@@ -500,7 +518,8 @@ function landEpics(state) {
     if (state.round < ep.landRound || (state.round === ep.landRound && state.turn < ep.landSeat)) continue;
     var holder = null;
     for (var k = 0; k < state.players.length; k++) {
-      if (state.players[k].alive && state.players[k].node === ep.node) holder = k;
+      // infection: only a human takes it (an infected sharing the node, or alone there, never does)
+      if (state.players[k].alive && state.players[k].node === ep.node && !isInfected(state, k)) holder = k;
     }
     if (holder !== null) { giveEpic(state, holder, ep); list.splice(i--, 1); }
     else ep.landed = true;
@@ -560,6 +579,20 @@ function rollActions(state, rng) {
   state.shots = 0;
   state.jumped = false;
   state.struck = false;
+  if (state.mode === 'infection') {
+    state.bites = 0;
+    if (isInfected(state, state.turn)) {
+      // steps only: lone infected 2d4, a pack (2+ members, down ones included) 1d4+1; no speed / epic / shield effects
+      var lone = infectedCount(state) <= 1;
+      var nd = lone ? INFECT_LONE_DICE : INFECT_PACK_DICE, dice = [], sum = lone ? 0 : INFECT_PACK_PLUS;
+      for (var di = 0; di < nd; di++) { var dv = Math.floor(rng() * 4) + 1; dice.push(dv); sum += dv; }
+      state.freeMoves = 0;
+      state.lastRoll = sum;
+      state.lastDice = dice;
+      state.actions = sum;
+      return state.actions;
+    }
+  }
   var ep = epicOf(state, state.turn);
   state.freeMoves = p.speed.length + epicBonus(ep, 'speed');
   if (ep) {
@@ -592,15 +625,21 @@ function occupied(state, nodeId) {
 // Nodes with 0 < cost <= actions+freeMoves that are not occupied.
 // Distances computed ignoring occupancy (pass-through allowed).
 // A sword holder that may strike also reaches the enemy nodes in strikeTargets (the move strikes there).
+// Infection: an infected reaches the nodes that are free or hold exactly one figure, a human (no strikes).
 function reachable(state, pid) {
   var player = state.players[pid];
   var dist = distances(state.map, player.node);
   var result = {};
   var budget = state.actions + (state.freeMoves || 0);
   var ids = Object.keys(dist);
+  var inf = isInfected(state, pid);
   for (var i = 0; i < ids.length; i++) {
     var id = ids[i];
     var cost = dist[id];
+    if (inf) {
+      if (cost > 0 && cost <= budget && infectCanEnd(state, pid, id)) result[id] = cost;
+      continue;
+    }
     if (cost > 0 && cost <= budget && !occupied(state, id)) {
       result[id] = cost;
     }
@@ -631,9 +670,10 @@ function range(state, pid) {
 // Range and atk bonus are computed from fromNode; def bonus from target's actual node.
 // Returns 0 if either player is dead or target is out of range from fromNode.
 // 6 always hits; otherwise r + atk > dist + def.
-// tid may be a zombie id ('z' + id, co-op): no defence bonus at all. A teammate (sameTeam, so also sid itself) gives 0.
+// tid may be a zombie id ('z' + id, co-op) or an infected seat: no defence bonus at all; an infected shooter gives 0. A teammate (sameTeam, so also sid itself) gives 0.
 function hitChanceFrom(state, sid, fromNode, tid) {
   if (!isZombieId(tid) && sameTeam(state, sid, tid)) return 0;   // friendly fire off
+  if (isInfected(state, sid)) return 0;   // infected never shoot
   var shooter = state.players[sid];
   var tnode = targetNode(state, tid);
   if (!shooter.alive || tnode === null) return 0;
@@ -643,7 +683,7 @@ function hitChanceFrom(state, sid, fromNode, tid) {
   var dist = distances(state.map, fromNode)[tnode];
   if (dist === undefined || dist > rangeV) return 0;
   var atk = (fromNodeObj && fromNodeObj.kind === 'base' && fromNodeObj.base === 'C') ? 1 : 0;
-  var def = isZombieId(tid) ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
+  var def = isZombieId(tid) || isInfected(state, tid) ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
   var hits = 0;
   for (var r = 1; r <= 6; r++) {
     if (r === 6 || r + atk > dist + def) hits++;
@@ -678,6 +718,7 @@ function canShoot(state, sid, tid) {
   if (state.actions < 2) return false;
   if (sid === tid) return false;
   if (!isZombieId(tid) && sameTeam(state, sid, tid)) return false;   // friendly fire off
+  if (isInfected(state, sid)) return false;   // infected never shoot
   var shooter = state.players[sid];
   if (!shooter.alive) return false;
   var tnode = targetNode(state, tid);
@@ -720,7 +761,17 @@ function hitPlayer(state, tid, dmg) {
 // Teams: over once at most one team has a living player: state.winTeam = that team (null: none, a draw),
 // winner null; 'end' in multiplayer (bots finish the match, no human rule), single-player 'win' / 'lose'
 // by P0's team (P0 dead with its teammate alive plays on).
+// Infection: over ('end', winner null) once no TEAM_H player is left: winTeam TEAM_I, stats.roundsSurvived
+// = the rounds fully played; the humans' survival win is set in advanceTurn. No real-human rule.
 function checkOver(state) {
+  if (state.mode === 'infection') {
+    for (var hi0 = 0; hi0 < state.players.length; hi0++) if (teamOf(state, hi0) === TEAM_H) return;
+    state.over = 'end';
+    state.winner = null;
+    state.winTeam = TEAM_I;
+    state.stats.roundsSurvived = state.round - 1;
+    return;
+  }
   if (state.mode === 'teams') {
     var at = aliveTeams(state);
     if (at.length <= 1) {
@@ -809,6 +860,7 @@ function mineTrap(state, pid, nodeId) {
 function canPlaceMine(state, pid) {
   var p = state.players[pid];
   if (state.over !== null || state.zphase || state.turn !== pid || !p || !p.alive || state.actions < 1) return false;   // I1
+  if (isInfected(state, pid)) return false;
   if (mineAt(state, p.node)) return false;
   var ep = epicOf(state, pid);
   if (ep && ep.cat === 'mine' && ep.left > 0) return true;
@@ -850,6 +902,7 @@ function triggerMine(state, pid, nodeId) {
   var hr = hitPlayer(state, pid, MINE_DMG);
   pushFx(state, { type: 'mineHit', pid: pid, owner: m.owner, node: nodeId, damage: hr.damage, shielded: hr.shielded, hidden: m.hidden });
   state.log.push('P' + pid + ' hit P' + m.owner + "'s mine at " + nodeId + ' dmg=' + hr.damage + (hr.shielded ? ' SHIELD' : ''));
+  afterHit(state, pid, m.owner);
   if (!state.players[pid].alive) {
     state.actions = 0;
     state.freeMoves = 0;
@@ -909,7 +962,8 @@ function figuresAt(state, nodeId, except) {
 // canStrikeNow(state, pid) — game on, pid's turn, alive, holds the sword, no strike yet this turn.
 function canStrikeNow(state, pid) {
   var p = state.players[pid];
-  return state.over === null && !state.zphase && state.turn === pid && !!p && p.alive && !state.struck && hasSword(state, pid);   // I1
+  return state.over === null && !state.zphase && state.turn === pid && !!p && p.alive && !state.struck && hasSword(state, pid) &&   // I1
+    !isInfected(state, pid);
 }
 
 // strikeBfs(state, pid) -> { dist, prev } — BFS from pid's node that does not go THROUGH nodes with other
@@ -985,7 +1039,8 @@ function walkedPath(state, pid, toId) {
 }
 
 // strikeVictim(state, pid, toId) -> the target a move of pid ending on toId strikes, or null (no strike):
-// versus: the other figure there (move() only ends on one through strikeTargets); co-op: the oldest zombie
+// versus: the other figure there (move() only ends on one through strikeTargets); infection: the same, only
+// for a strikeTargets node (an infected may end on a human without a strike); co-op: the oldest zombie
 // there when toId is in strikeTargets (a move onto a zombie's node without a strike left is a plain move).
 function strikeVictim(state, pid, toId) {
   if (state.mode === 'coop') {
@@ -993,6 +1048,8 @@ function strikeVictim(state, pid, toId) {
     var zs = zombiesAt(state, toId);
     return zs.length ? 'z' + zs[0].id : null;
   }
+  // infection: an infected ending on a human's node is no strike (only strikeTargets are)
+  if (state.mode === 'infection' && strikeTargets(state, pid)[toId] === undefined) return null;
   var f = figuresAt(state, toId, pid);
   return f.length ? f[0] : null;
 }
@@ -1011,6 +1068,7 @@ function strikeHit(state, pid, tid) {
   var hr = hitPlayer(state, tid, SWORD_DMG);
   pushFx(state, { type: 'swordHit', pid: pid, target: tid, damage: hr.damage, shielded: hr.shielded });
   state.log.push('P' + pid + ' struck P' + tid + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : ''));
+  afterHit(state, tid, pid);
   checkOver(state);
   return { damage: hr.damage, shielded: hr.shielded, epicShield: hr.epicShield };
 }
@@ -1042,6 +1100,9 @@ function swordCheck(state, pid) {
   var others = figuresAt(state, p.node, pid);
   if (!others.length || hasSword(state, pid)) return;
   for (var o = 0; o < others.length; o++) if (hasSword(state, others[o])) return;
+  // infection: a human and an infected may share a node (the infected walked onto it)
+  if (isInfected(state, pid)) return;
+  for (var o2 = 0; o2 < others.length; o2++) if (isInfected(state, others[o2])) return;
   var dist = distances(state.map, p.node), best = null, bestD = Infinity;
   for (var id in state.map.nodes) {
     var d = dist[id];
@@ -1070,7 +1131,7 @@ function shoot(state, sid, tid, rng) {
   var zt = isZombieId(tid) ? zombieOf(state, tid) : null;
   var roll    = Math.floor(rng() * 6) + 1;
   var atk  = baseAt(state, sid) === 'C' ? 1 : 0;
-  var def  = zt ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
+  var def  = zt || isInfected(state, tid) ? 0 : (baseAt(state, tid) === 'A' ? 1 : 0) + epicBonus(epicOf(state, tid), 'camo');
   var dist = distances(state.map, shooter.node)[targetNode(state, tid)];
   var hit  = (roll === 6 || roll + atk > dist + def);
   var damage = 0;
@@ -1091,6 +1152,7 @@ function shoot(state, sid, tid, rng) {
     damage = hr.damage;
     shielded = hr.shielded;
     epicShield = hr.epicShield;
+    afterHit(state, tid, sid);
   }
   if (burstActive) shooter.burst--;
   state.log.push('P' + sid + ' shot ' + (zt ? tid : 'P' + tid) + ' roll=' + roll + (hit ? ' HIT dmg=' + damage : ' MISS') + (burstActive ? ' BURST' : '') +
@@ -1127,20 +1189,32 @@ function wrapsRound(state) {
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
-    if (state.players[next].alive) return next <= state.turn;
+    if (seatActs(state, next)) return next <= state.turn;
   }
   return false;
 }
 
 // advanceTurn(state) — the turn passes to the next living player (the pre-co-op endTurn); a new round
 // in co-op also spawns zombies (spawnZombies) and updates stats.roundsSurvived.
+// Infection: a down infected seat also gets its turn (seatActs) and respawns at its start (respawnInfected,
+// before the epics land); the wrap into round INFECT_ROUNDS + 1 ends the game first (humans win).
 function advanceTurn(state) {
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
-    if (state.players[next].alive) {
+    if (seatActs(state, next)) {
       var advanced = next <= state.turn;
       if (advanced) state.round++;
+      if (advanced && state.mode === 'infection' && state.round > INFECT_ROUNDS) {
+        state.round = INFECT_ROUNDS;
+        state.actions = 0;
+        state.freeMoves = 0;
+        state.over = 'end';
+        state.winner = null;
+        state.winTeam = TEAM_H;
+        state.stats.roundsSurvived = INFECT_ROUNDS;
+        return;
+      }
       state.turn = next;
       state.actions = 0;
       state.freeMoves = 0;
@@ -1156,6 +1230,10 @@ function advanceTurn(state) {
         spawnZombies(state);
       }
       if (advanced && (state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
+      if (state.mode === 'infection') {
+        state.bites = 0;
+        if (!state.players[next].alive) respawnInfected(state, next);
+      }
       landEpics(state);
       return;
     }
@@ -1166,7 +1244,9 @@ function advanceTurn(state) {
 // hp < MAX_HP, weapon only if none, …; the rest stay) and any epic lying there (always taken,
 // replaces the held one; a speed epic's free moves apply at once).
 // Co-op: then every zombie drop lying there that pid can use (fx 'dropPick' { pid, node, item }).
+// Infection: an infected takes nothing (items, drops and epics stay).
 function pickupAt(state, pid, nodeId) {
+  if (isInfected(state, pid)) return;
   var itype = itemAt(state, nodeId);
   if (itype !== null && canTake(state, pid, itype)) {
     applyItem(state, pid, itype);
@@ -1213,7 +1293,7 @@ function jumpTargets(state, pid) {
   if (state.over !== null || state.zphase || state.turn !== pid || state.jumped || state.actions < 1) return out;   // I1
   var p = state.players[pid];
   var ep = epicOf(state, pid);
-  if (!p.alive || !ep || ep.cat !== 'jump') return out;
+  if (!p.alive || !ep || ep.cat !== 'jump' || isInfected(state, pid)) return out;
   var R = EPIC_JUMP_R[ep.tier] || 0;
   var from = state.map.nodes[p.node];
   for (var id in state.map.nodes) {
@@ -1299,9 +1379,9 @@ function move(state, pid, toId) {
 
 // --- teams (generic, every mode) ---
 // MODES: the game modes newGame knows. Every player has a team (newGame): versus team = id (FFA),
-// co-op 0 (all one team), teams id % 2. Friendly fire (shots, strikes, mines) and the bots' mine
+// co-op 0 (all one team), teams id % 2, infection TEAM_H / TEAM_I (changes on conversion). Friendly fire (shots, strikes, mines) and the bots' mine
 // knowledge go through sameTeam; zombies are on no team.
-var MODES = ['versus', 'coop', 'teams'];
+var MODES = ['versus', 'coop', 'teams', 'infection'];
 
 // teamOf(state, pid) -> number — players[pid].team; without the field (hand-built or pre-team saved
 // states) 0 in co-op and pid otherwise, so an old co-op state never turns allies hostile.
@@ -1337,6 +1417,208 @@ function aliveTeams(state) {
     if (out.indexOf(t) < 0) out.push(t);
   }
   return out.sort(function(x, y) { return x - y; });
+}
+
+// --- infection (asymmetric 4-seat mode) ---
+// state.mode 'infection': one seat starts infected (newGame, drawn from state.infectSeed); humans (TEAM_H) win
+// by surviving INFECT_ROUNDS rounds (advanceTurn), the infected (TEAM_I) by converting every human (checkOver).
+// Infected: steps only (rollActions: lone 2d4, a pack 1d4+1), walk (reachable: free nodes or a node with exactly
+// one human) and bite (bite, at most INFECT_BITE_CAP a turn); no shots, mines, jumps, strikes, pickups, epics,
+// base bonuses or shields. A human at 0 HP converts on the spot (convertPlayer); an infected at 0 HP goes down
+// (afterHit) and respawns at the start of its own next turn (respawnInfected), never nearer than it fell.
+// All infection randomness after newGame comes from state.infectSeed (seedDraw); the step dice from the passed rng.
+// fx: bite { pid, target, damage, shielded, converted } · infect { pid, by, node } · infectDown { pid, by, node }
+//     · infectRise { pid, node } · mineGone { owner, node, hidden, conv: true } (a convert's mines).
+var INFECT_ROUNDS = 15;
+var INFECT_HP = 4;
+var INFECT_BITE_CAP = 2;
+var INFECT_LONE_DICE = 2;      // d4 count while the infected team has 1 member
+var INFECT_PACK_DICE = 1;      // d4 count with 2+ members (down ones included) ...
+var INFECT_PACK_PLUS = 1;      // ... plus this
+var INFECT_RESPAWN_D = 3;      // respawn at least this far from the nearest human (and never nearer than at death)
+var TEAM_H = 0;
+var TEAM_I = 1;
+
+// isInfected(state, pid) -> boolean — infection mode, pid an integer seat in range on TEAM_I (alive or down).
+function isInfected(state, pid) {
+  if (state.mode !== 'infection' || !Number.isInteger(pid) || pid < 0 || pid >= state.players.length) return false;
+  return teamOf(state, pid) === TEAM_I;
+}
+
+// infectedCount(state) -> number of TEAM_I members, down ones included.
+function infectedCount(state) {
+  var n = 0;
+  for (var i = 0; i < state.players.length; i++) if (isInfected(state, i)) n++;
+  return n;
+}
+
+// seatActs(state, i) -> boolean — seat i gets its turn: alive, or a down infected (it respawns first).
+// Equal to players[i].alive outside infection.
+function seatActs(state, i) {
+  return state.players[i].alive || isInfected(state, i);
+}
+
+// infectCanEnd(state, pid, nodeId) -> boolean — an infected pid may end a move on nodeId: no other live
+// figure there, or exactly one, a human.
+function infectCanEnd(state, pid, nodeId) {
+  var f = figuresAt(state, nodeId, pid);
+  return f.length === 0 || (f.length === 1 && teamOf(state, f[0]) === TEAM_H);
+}
+
+// humanDists(state) -> [distances map] from every living TEAM_H player.
+function humanDists(state) {
+  var out = [];
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (p.alive && teamOf(state, i) === TEAM_H) out.push(distances(state.map, p.node));
+  }
+  return out;
+}
+
+// nearestHumanD(dists, nodeId) -> BFS distance from nodeId to the nearest human (Infinity: none).
+function nearestHumanD(dists, nodeId) {
+  var best = Infinity;
+  for (var i = 0; i < dists.length; i++) if (dists[i][nodeId] !== undefined && dists[i][nodeId] < best) best = dists[i][nodeId];
+  return best;
+}
+
+// respawnInfected(state, pid) -> node — the down infected pid rises (alive, INFECT_HP; fx 'infectRise').
+// Node: an empty node (no live figure, item slot, live mine or landed epic) whose distance to the nearest
+// human is in [lo, lo + 1], lo = max(INFECT_RESPAWN_D, deathD), drawn from infectSeed; else one >= lo (drawn);
+// else the empty node farthest from the humans (first in map order); no empty node at all: where it fell.
+function respawnInfected(state, pid) {
+  var p = state.players[pid];
+  var blocked = {}, slots = state.map.itemIds || [], mines = state.mines || [], epics = state.epics || [];
+  for (var s = 0; s < slots.length; s++) blocked[slots[s]] = true;
+  for (var m = 0; m < mines.length; m++) if (state.round < mines[m].until) blocked[mines[m].node] = true;
+  for (var e = 0; e < epics.length; e++) if (epics[e].landed) blocked[epics[e].node] = true;
+  for (var k = 0; k < state.players.length; k++) if (state.players[k].alive) blocked[state.players[k].node] = true;
+  var dists = humanDists(state);
+  var lo = Math.max(INFECT_RESPAWN_D, p.deathD || 0);
+  var win = [], beyond = [], far = null, farD = -1;
+  for (var id in state.map.nodes) {
+    if (blocked[id]) continue;
+    var d = nearestHumanD(dists, id);
+    if (d >= lo && d <= lo + 1) win.push(id);
+    if (d >= lo) beyond.push(id);
+    if (d > farD) { far = id; farD = d; }
+  }
+  var node = win.length ? win[Math.floor(seedDraw(state, 'infectSeed') * win.length)] :
+             beyond.length ? beyond[Math.floor(seedDraw(state, 'infectSeed') * beyond.length)] :
+             far !== null ? far : p.node;
+  p.node = node;
+  p.alive = true;
+  p.hp = INFECT_HP;
+  delete p.deathD;
+  pushFx(state, { type: 'infectRise', pid: pid, node: node });
+  state.log.push('P' + pid + ' rose at ' + node);
+  return node;
+}
+
+// canBite(state, pid, tid) -> boolean — infection, game on, no zombie phase, pid's turn, pid an alive infected,
+// actions >= 1, fewer than INFECT_BITE_CAP bites this turn, tid (integer seat in range) an alive human on pid's node.
+function canBite(state, pid, tid) {
+  var n = state.players.length;
+  if (state.mode !== 'infection' || !Number.isInteger(pid) || !Number.isInteger(tid)) return false;
+  if (pid < 0 || pid >= n || tid < 0 || tid >= n || tid === pid) return false;
+  if (state.over !== null || state.zphase || state.turn !== pid) return false;
+  var p = state.players[pid], t = state.players[tid];
+  if (!isInfected(state, pid) || !p.alive || state.actions < 1 || (state.bites || 0) >= INFECT_BITE_CAP) return false;
+  return t.alive && teamOf(state, tid) === TEAM_H && t.node === p.node;
+}
+
+// bite(state, pid, tid) -> null | { damage, shielded, epicShield, converted } — 1 action, 1 damage through
+// hitPlayer (shield epic, then shield absorb; an absorbed bite still counts); fx 'bite'; a kill converts tid
+// (convertPlayer), then the end condition. null (no change) unless canBite.
+function bite(state, pid, tid) {
+  if (!canBite(state, pid, tid)) return null;
+  state.actions -= 1;
+  state.bites = (state.bites || 0) + 1;
+  state.stats.bites[pid] = (state.stats.bites[pid] || 0) + 1;
+  var hr = hitPlayer(state, tid, 1);
+  var converted = !state.players[tid].alive;
+  pushFx(state, { type: 'bite', pid: pid, target: tid, damage: hr.damage, shielded: hr.shielded, converted: converted });
+  state.log.push('P' + pid + ' bit P' + tid + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : '') + (converted ? ' CONVERTED' : ''));
+  if (converted) {
+    convertPlayer(state, tid, pid);
+    checkOver(state);
+  }
+  return { damage: hr.damage, shielded: hr.shielded, epicShield: hr.epicShield, converted: converted };
+}
+
+// convertPlayer(state, pid, by) — human pid (at 0 HP) becomes infected on its node: TEAM_I, alive, INFECT_HP,
+// weapon / burst / speed / shield / mine charges cleared, no drop; its placed mines leave the board
+// (fx 'mineGone' conv: true); fx 'infect' { pid, by, node }; stats infectedAt / infectedBy / lastVictim.
+function convertPlayer(state, pid, by) {
+  var p = state.players[pid];
+  p.team = TEAM_I;
+  p.alive = true;
+  p.hp = INFECT_HP;
+  p.weapon = false;
+  p.burst = 0;
+  p.speed = [];
+  p.shield = false;
+  p.mines = 0;
+  if (p.epic) {   // hitPlayer already ended it on death; a convert never keeps one
+    pushFx(state, { type: 'epicExpire', pid: pid, cat: p.epic.cat, tier: p.epic.tier, died: true });
+    p.epic = null;
+  }
+  var list = state.mines || [];
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].owner !== pid) continue;
+    var m = list.splice(i--, 1)[0];
+    pushFx(state, { type: 'mineGone', owner: m.owner, node: m.node, hidden: m.hidden, conv: true });
+  }
+  state.stats.infectedAt[pid] = state.round;
+  state.stats.infectedBy[pid] = Number.isInteger(by) ? by : null;
+  state.stats.lastVictim = pid;
+  pushFx(state, { type: 'infect', pid: pid, by: by, node: p.node });
+  state.log.push('P' + pid + ' infected by P' + by + ' at ' + p.node);
+}
+
+// afterHit(state, tid, by) — infection, after a hit (shot, strike, mine; by = shooter / striker / mine owner)
+// left seat tid dead: an infected goes down (deathD = distance to the nearest human, kill credit to by,
+// fx 'infectDown'); a human converts (convertPlayer). No-op in other modes or if tid is alive.
+function afterHit(state, tid, by) {
+  if (state.mode !== 'infection' || !Number.isInteger(tid)) return;
+  var p = state.players[tid];
+  if (!p || p.alive) return;
+  if (!isInfected(state, tid)) { convertPlayer(state, tid, by); return; }
+  var d = nearestHumanD(humanDists(state), p.node);
+  p.deathD = d === Infinity ? 0 : d;
+  if (Number.isInteger(by) && state.stats.kills[by] !== undefined) state.stats.kills[by]++;
+  pushFx(state, { type: 'infectDown', pid: tid, by: by, node: p.node });
+  state.log.push('P' + tid + ' down at ' + p.node);
+}
+
+// infectTarget(state, node, skipNode) -> { pid, dist, path } | null — like zombieTarget, for an infected on node:
+// the nearest living human (BFS; ties: lowest seat) whose node can take the mover (no other figure there;
+// a human on node itself counts), skipping humans on skipNode (e.g. the mover's node once its bites are used).
+// Fallback: the nearest such human ignoring the "can take" rule (the mover then waits next to it).
+function infectTarget(state, node, skipNode) {
+  var dist = distances(state.map, node), best = null, any = null;
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (!p.alive || teamOf(state, i) !== TEAM_H || p.node === skipNode || dist[p.node] === undefined) continue;
+    var d = dist[p.node];
+    if (!any || d < any.dist) any = { pid: i, dist: d };
+    if ((p.node === node || figuresAt(state, p.node, i).length === 0) && (!best || d < best.dist)) best = { pid: i, dist: d };
+  }
+  best = best || any;
+  if (best) best.path = shortestPath(state.map, node, state.players[best.pid].node);
+  return best;
+}
+
+// infectWon(state) -> [boolean per seat] | null (game running / not infection). Humans won: the seats still
+// human; the infection won: every infected seat except the last victim (converted by the final bite).
+function infectWon(state) {
+  if (state.mode !== 'infection' || state.over === null) return null;
+  var out = [];
+  for (var i = 0; i < state.players.length; i++) {
+    out.push(state.winTeam === TEAM_H ? teamOf(state, i) === TEAM_H :
+             state.winTeam === TEAM_I && teamOf(state, i) === TEAM_I && i !== state.stats.lastVictim);
+  }
+  return out;
 }
 
 // --- co-op (zombie survival) ---

@@ -3402,7 +3402,7 @@ function pairState(G2, sNode, tNode, mNode) {   // P0 on sNode, teammate P2 on m
 
 test('teams: team field per mode, MODES exported', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection']);
   const v = G2.newGame('ACTG', G2.makeRng(5));
   assert.deepStrictEqual(Array.from(v.players, p => p.team), [0, 1, 2, 3]);
   const c = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'coop' });
@@ -3872,4 +3872,470 @@ test('web: room team groups', async () => {
   assert.deepStrictEqual(h.map(x => x.seats.map(y => y && y.name)), [['A', 'B', 'C', 'D'], [null, null]]);
   assert.deepStrictEqual(h.map(x => x.over), [true, false]);
   assert.deepStrictEqual(h.map(x => x.team), [0, 1]);
+});
+
+// --- infection (asymmetric: one infected seat, converts humans) ---
+// infectionState: 4 human seats, mode infection, no items / epics / mines; seats in `inf` are infected
+// (team 1, INFECT_HP), the rest human (team 0, MAX_HP); P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P, round 5, P0 to act.
+function infectionState(G2, inf) {
+  inf = inf || [0];
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'infection' });
+  s.items = {}; s.epics = []; s.mines = []; s.fx = [];
+  ['L0.P', 'R0.P', 'L2.P', 'R2.P'].forEach((n, i) => { s.players[i].node = n; });
+  s.players.forEach((p, i) => {
+    p.weapon = false; p.burst = 0; p.shield = false; p.speed = []; p.mines = 0; p.epic = null; p.alive = true;
+    p.team = inf.includes(i) ? G2.TEAM_I : G2.TEAM_H;
+    p.hp = inf.includes(i) ? G2.INFECT_HP : G2.MAX_HP;
+  });
+  s.round = 5; s.turn = 0; s.actions = 6; s.freeMoves = 0; s.shots = 0; s.bites = 0;
+  return s;
+}
+const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
+const fxTypes = s => plain(G.drainFx(s)).map(f => f.type);
+
+test('infection: constants and MODES', () => {
+  const G2 = load();
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection']);
+  assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_LONE_DICE, G2.INFECT_PACK_DICE,
+    G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [15, 4, 2, 2, 1, 1, 3, 0, 1]);
+});
+
+test('infection: newGame: one infected seat from infectSeed, teams set; all 4 seats occur over 40 seeds; same seed → same seat; versus/coop rng draws unchanged', () => {
+  const G2 = load();
+  const seen = {};
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'infection' });
+    assert.strictEqual(s.mode, 'infection');
+    const inf = s.players.filter(p => p.team === G2.TEAM_I).map(p => p.id);
+    assert.strictEqual(inf.length, 1, 'one infected');
+    assert.strictEqual(s.stats.firstInfected, inf[0]);
+    seen[inf[0]] = true;
+    s.players.forEach(p => {
+      assert.strictEqual(p.hp, p.team === G2.TEAM_I ? G2.INFECT_HP : G2.MAX_HP);
+      assert.ok(p.alive);
+      assert.ok(p.team === G2.TEAM_I || p.team === G2.TEAM_H);
+    });
+    assert.strictEqual(typeof s.infectSeed, 'number');
+    assert.strictEqual(s.winTeam, null);
+    assert.strictEqual(s.bites, 0);
+    const again = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'infection' });
+    assert.deepStrictEqual(plain(again.players.map(p => p.team)), plain(s.players.map(p => p.team)), 'same seed, same seat');
+    // starts / items / profiles / item and epic streams as versus, and the rng is left at the same point
+    const r1 = G2.makeRng(seed), r2 = G2.makeRng(seed);
+    const v = G2.newGame('ACTG', r1), i2 = G2.newGame('ACTG', r2, null, { mode: 'infection' });
+    assert.deepStrictEqual(plain(i2.players.map(p => [p.node, p.profile])), plain(v.players.map(p => [p.node, p.profile])));
+    assert.deepStrictEqual(plain(i2.items), plain(v.items));
+    assert.deepStrictEqual([i2.itemSeed, i2.epicSeed], [v.itemSeed, v.epicSeed]);
+    assert.deepStrictEqual([r1(), r1()], [r2(), r2()]);
+  }
+  assert.deepStrictEqual(Object.keys(seen).sort(), ['0', '1', '2', '3'], 'every seat occurs');
+  const s = G2.newGame('ACTG', G2.makeRng(3), null, { mode: 'infection' });
+  const f = s.stats.firstInfected;
+  assert.deepStrictEqual(plain(s.stats), {
+    firstInfected: f, infectedAt: { 0: f === 0 ? 1 : null, 1: f === 1 ? 1 : null, 2: f === 2 ? 1 : null, 3: f === 3 ? 1 : null },
+    infectedBy: { 0: null, 1: null, 2: null, 3: null }, lastVictim: null,
+    kills: { 0: 0, 1: 0, 2: 0, 3: 0 }, bites: { 0: 0, 1: 0, 2: 0, 3: 0 }, roundsSurvived: 0 });
+  // other modes carry no infection fields
+  for (const mode of ['versus', 'coop', 'teams']) {
+    const o = G2.newGame('ACTG', G2.makeRng(3), null, { mode });
+    for (const k of ['infectSeed', 'bites']) assert.ok(!(k in o), mode + ' has no ' + k);
+  }
+});
+
+test('infection: isInfected / infectedCount / seatActs', () => {
+  const G2 = load();
+  const s = infectionState(G2, [0, 2]);
+  assert.deepStrictEqual([0, 1, 2, 3, -1, 4, 'z1', null].map(i => G2.isInfected(s, i)), [true, false, true, false, false, false, false, false]);
+  assert.strictEqual(G2.infectedCount(s), 2);
+  s.players[2].alive = false;
+  assert.strictEqual(G2.infectedCount(s), 2, 'a down member counts');
+  assert.strictEqual(G2.seatActs(s, 2), true, 'a down infected still acts');
+  s.players[1].alive = false;
+  assert.strictEqual(G2.seatActs(s, 1), false);
+  // teams mode: team 1 is no infection
+  const t = G2.newGame('ACTG', G2.makeRng(3), null, { mode: 'teams' });
+  assert.strictEqual(G2.isInfected(t, 1), false);
+  t.players[1].alive = false;
+  assert.strictEqual(G2.seatActs(t, 1), false);
+});
+
+test('infection: dice: 1 member 2d4; 2 and 3 members 1d4+1 = 2..5 (a down member counts); mid-turn conversion keeps the rolled steps', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  assert.strictEqual(G2.rollActions(s, seq([0.0, 0.99])), 5);
+  assert.deepStrictEqual(plain([s.lastDice, s.lastRoll, s.actions, s.freeMoves]), [[1, 4], 5, 5, 0]);
+  // a human rolls 2d4 as today
+  s.turn = 1;
+  G2.rollActions(s, seq([0.5, 0.5]));
+  assert.deepStrictEqual(plain([s.lastDice, s.actions]), [[3, 3], 6]);
+  // two members: 1d4 + 1
+  for (const inf of [[0, 1], [0, 1, 2]]) {
+    const p = infectionState(G2, inf);
+    assert.strictEqual(G2.rollActions(p, () => 0.0), 2);
+    assert.deepStrictEqual(plain(p.lastDice), [1]);
+    assert.strictEqual(G2.rollActions(p, () => 0.99), 5);
+    assert.deepStrictEqual(plain([p.lastDice, p.lastRoll, p.freeMoves]), [[4], 5, 0]);
+    const rng = G2.makeRng(9), got = {};
+    for (let k = 0; k < 200; k++) got[G2.rollActions(p, rng)] = true;
+    assert.deepStrictEqual(Object.keys(got).sort(), ['2', '3', '4', '5']);
+  }
+  const d = infectionState(G2, [0, 3]);
+  d.players[3].alive = false;
+  G2.rollActions(d, () => 0.99);
+  assert.deepStrictEqual(plain([d.lastDice, d.actions]), [[4], 5], 'a down member counts');
+  // the lone infected rolls 8, converts a human with its first bite: its steps stay
+  const c = infectionState(G2);
+  c.players[1].node = 'L0.P'; c.players[1].hp = 1;
+  G2.rollActions(c, () => 0.99);
+  assert.strictEqual(c.actions, 8);
+  assert.ok(G2.bite(c, 0, 1).converted);
+  assert.strictEqual(G2.infectedCount(c), 2);
+  assert.deepStrictEqual(plain([c.actions, c.lastDice]), [7, [4, 4]]);
+});
+
+test('infection: infected cannot shoot, mine, jump, strike or pick up items/drops/epics; epic landing on a node with an infected and a human goes to the human, either seat order', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.players[1].node = 'L0.C5';   // dist 2
+  assert.strictEqual(G2.canShoot(s, 0, 1), false);
+  assert.strictEqual(G2.shoot(s, 0, 1, ROLL6), null);
+  assert.strictEqual(G2.hitChance(s, 0, 1), 0);
+  s.players[0].mines = 3;
+  assert.strictEqual(G2.canPlaceMine(s, 0), false);
+  assert.strictEqual(G2.placeMine(s, 0), false);
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+  const jt = G2.jumpTargets(s, 0);
+  assert.ok(Array.isArray(jt) && jt.length === 0, 'jumpTargets is []');
+  assert.strictEqual(G2.jump(s, 0, 'L0.C4'), false);
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.canStrikeNow(s, 0), false);
+  assert.deepStrictEqual(plain(G2.strikeTargets(s, 0)), {});
+  s.players[1].node = 'L0.P';
+  assert.strictEqual(G2.canSwordStrike(s, 0, 1), false);
+  assert.strictEqual(G2.swordStrike(s, 0, 1), null);
+  assert.strictEqual(s.over, null, 'game still on');
+  assert.strictEqual(s.actions, 6);
+  s.players[0].epic = null; s.players[1].node = 'R0.P';
+  // items, drops and epics on the way are left lying
+  s.players[0].hp = 3;
+  s.items['L0.O5'] = { type: 'heal', readyAt: 1 };
+  s.items['L0.C5'] = { type: 'weapon', readyAt: 1 };
+  s.drops = [{ node: 'L0.C5', type: 'shield', round: 5 }];
+  s.epics = [{ node: 'L0.C4', cat: 'weapon', tier: 'gold', landRound: 4, landSeat: 0, landed: true }];
+  assert.ok(G2.move(s, 0, 'L0.C4'));
+  assert.deepStrictEqual(plain([s.players[0].hp, s.players[0].weapon, s.players[0].shield, s.players[0].epic]), [3, false, false, null]);
+  assert.deepStrictEqual(plain([s.items['L0.O5'].readyAt, s.items['L0.C5'].readyAt, s.drops.length]), [1, 1, 1]);
+  assert.ok(G2.epicAt(s, 'L0.C4'), 'the epic stays');
+  // landing: infected + human on the node -> the human, whatever the seat order
+  for (const [inf, hum] of [[0, 1], [1, 0]]) {
+    const l = infectionState(G2, [inf]);
+    l.players[inf].node = 'L0.C4'; l.players[hum].node = 'L0.C4';
+    l.epics = [{ node: 'L0.C4', cat: 'weapon', tier: 'silver', landRound: 5, landSeat: 0, landed: false }];
+    G2.landEpics(l);
+    assert.strictEqual(l.players[hum].epic.cat, 'weapon');
+    assert.strictEqual(l.players[inf].epic, null);
+    assert.deepStrictEqual(plain([l.players[inf].node, l.players[hum].node]), ['L0.C4', 'L0.C4'], 'nobody stepped off');
+  }
+  // an infected alone: the epic lies on the node
+  const a = infectionState(G2);
+  a.players[0].node = 'L0.C4';
+  a.epics = [{ node: 'L0.C4', cat: 'weapon', tier: 'silver', landRound: 5, landSeat: 0, landed: false }];
+  G2.landEpics(a);
+  assert.strictEqual(a.players[0].epic, null);
+  assert.strictEqual(a.epics[0].landed, true);
+});
+
+test('infection: reachable for infected: free + exactly-one-human nodes; not 2-figure or infected-only nodes', () => {
+  const G2 = load();
+  const s = infectionState(G2, [0, 3]);
+  s.actions = 2;
+  s.players[1].node = 'L0.C5';    // human, dist 2
+  s.players[2].node = 'L0.OP1';   // human, dist 1
+  s.players[3].node = 'L0.OP2';   // infected, dist 1
+  let r = plain(G2.reachable(s, 0));
+  assert.deepStrictEqual(r, { 'L0.OP1': 1, 'L0.OP3': 1, 'L0.O5': 1, 'L0.C5': 2 });
+  s.players[3].node = 'L0.OP1';   // human + infected
+  r = plain(G2.reachable(s, 0));
+  assert.deepStrictEqual(r, { 'L0.OP2': 1, 'L0.OP3': 1, 'L0.O5': 1, 'L0.C5': 2 });
+  assert.strictEqual(G2.move(s, 0, 'L0.OP1'), false);
+  // a human still never ends on an occupied node (no sword)
+  s.turn = 1; s.actions = 6;
+  const h = plain(G2.reachable(s, 1));
+  for (const n of ['L0.OP1', 'L0.P']) assert.strictEqual(h[n], undefined, n);
+});
+
+test('infection: infected move onto a human across an epic: no swordHit, human HP, state.struck and bites unchanged', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.actions = 3;
+  s.players[1].node = 'L0.C5';
+  s.epics = [{ node: 'L0.O5', cat: 'sword', tier: 'gold', landRound: 4, landSeat: 0, landed: true }];
+  assert.strictEqual(G2.strikeVictim(s, 0, 'L0.C5'), null);
+  assert.deepStrictEqual(plain(G2.walkedPath(s, 0, 'L0.C5')), ['L0.P', 'L0.O5', 'L0.C5']);
+  assert.ok(G2.move(s, 0, 'L0.C5'));
+  assert.strictEqual(s.players[0].node, 'L0.C5');
+  assert.deepStrictEqual(plain([s.players[1].hp, s.players[1].node, s.struck, s.bites, s.actions]), [G2.MAX_HP, 'L0.C5', false, 0, 1]);
+  const t = fxTypes(s);
+  assert.ok(!t.includes('swordHit') && !t.includes('epicPick'), t.join());
+  assert.ok(G2.epicAt(s, 'L0.O5'));
+});
+
+test('infection: bite: 1 step, 1 dmg, shield epic then shield absorb and count, cap 2, same node only; steps left usable after', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.actions = 4;
+  s.players[1].node = 'L0.P';
+  s.players[2].node = 'L0.O5';
+  assert.strictEqual(G2.canBite(s, 0, 2), false, 'not on its node');
+  for (const bad of ['1', -1, 4, null, undefined, 1.5, 'z1', 0]) assert.strictEqual(G2.canBite(s, 0, bad), false, String(bad));
+  assert.strictEqual(G2.bite(s, 0, 2), null);
+  assert.ok(G2.canBite(s, 0, 1));
+  assert.deepStrictEqual(plain(G2.bite(s, 0, 1)), { damage: 1, shielded: false, epicShield: false, converted: false });
+  assert.deepStrictEqual(plain([s.players[1].hp, s.actions, s.bites, s.stats.bites[0]]), [G2.MAX_HP - 1, 3, 1, 1]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'bite', pid: 0, target: 1, damage: 1, shielded: false, converted: false }]);
+  // the silver shield epic absorbs and the bite still counts
+  G2.giveEpic(s, 1, { cat: 'shield', tier: 'silver' });
+  assert.deepStrictEqual(plain(G2.bite(s, 0, 1)), { damage: 0, shielded: true, epicShield: true, converted: false });
+  assert.deepStrictEqual(plain([s.players[1].hp, s.actions, s.bites]), [G2.MAX_HP - 1, 2, 2]);
+  assert.strictEqual(G2.canBite(s, 0, 1), false, 'cap 2');
+  assert.strictEqual(G2.bite(s, 0, 1), null);
+  // steps left: the infected walks on
+  assert.ok(G2.move(s, 0, 'L0.C5'));
+  assert.strictEqual(s.actions, 0);
+  // next turn (counter resets with the roll): the normal shield absorbs, counted
+  s.turn = 1; G2.endTurn(s);
+  while (s.turn !== 0) G2.endTurn(s);
+  assert.strictEqual(s.bites, 0);
+  s.players[0].node = 'L0.P'; s.players[1].epic = null; s.players[1].shield = true;
+  G2.rollActions(s, () => 0.5);
+  assert.strictEqual(s.bites, 0);
+  assert.deepStrictEqual(plain(G2.bite(s, 0, 1)), { damage: 0, shielded: true, epicShield: false, converted: false });
+  assert.deepStrictEqual(plain([s.players[1].shield, s.players[1].hp, s.bites]), [false, G2.MAX_HP - 1, 1]);
+  // no bite with 0 steps, out of turn, on an infected, by a human
+  s.actions = 0;
+  assert.strictEqual(G2.canBite(s, 0, 1), false);
+  s.actions = 3; s.turn = 1;
+  assert.strictEqual(G2.canBite(s, 0, 1), false, 'not its turn');
+  assert.strictEqual(G2.canBite(s, 1, 0), false, 'a human cannot bite');
+  const v = infectionState(G2, [0, 1]);
+  v.players[1].node = 'L0.P';
+  assert.strictEqual(G2.canBite(v, 0, 1), false, 'no bite on an infected');
+  // other modes: never
+  const c = coopState(G2);
+  c.players[1].node = 'L0.P';
+  assert.strictEqual(G2.canBite(c, 0, 1), false);
+});
+
+test('infection: bite kill converts: alive, team I, hp 4, items/charges cleared, epic expired, own mines removed (fx mineGone conv), fx infect', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  const v = s.players[1];
+  v.node = 'L0.P'; v.hp = 1; v.weapon = true; v.burst = 3; v.speed = [3]; v.mines = 2;
+  G2.giveEpic(s, 1, { cat: 'weapon', tier: 'gold' });
+  s.mines = [{ owner: 1, node: 'R0.O5', until: 9, hidden: false }, { owner: 2, node: 'L2.O5', until: 9, hidden: true },
+             { owner: 1, node: 'R1.O5', until: 9, hidden: true }];
+  const r = G2.bite(s, 0, 1);
+  assert.deepStrictEqual(plain(r), { damage: 1, shielded: false, epicShield: false, converted: true });
+  assert.deepStrictEqual(plain([v.alive, v.team, v.hp, v.weapon, v.burst, v.speed, v.shield, v.mines, v.epic, v.node]),
+    [true, G2.TEAM_I, G2.INFECT_HP, false, 0, [], false, 0, null, 'L0.P']);
+  assert.deepStrictEqual(plain(s.mines), [{ owner: 2, node: 'L2.O5', until: 9, hidden: true }], 'only its own mines removed');
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [
+    { type: 'epicExpire', pid: 1, cat: 'weapon', tier: 'gold', died: true },
+    { type: 'bite', pid: 0, target: 1, damage: 1, shielded: false, converted: true },
+    { type: 'mineGone', owner: 1, node: 'R0.O5', hidden: false, conv: true },
+    { type: 'mineGone', owner: 1, node: 'R1.O5', hidden: true, conv: true },
+    { type: 'infect', pid: 1, by: 0, node: 'L0.P' }]);
+  assert.deepStrictEqual(plain([s.stats.infectedAt[1], s.stats.infectedBy[1], s.stats.lastVictim, s.stats.bites[0]]), [5, 0, 1, 1]);
+  assert.strictEqual(s.over, null);
+  assert.strictEqual(G2.isInfected(s, 1), true);
+  assert.strictEqual(G2.canBite(s, 0, 1), false, 'now a teammate');
+});
+
+test('infection: final bite on the last human: over, winTeam I, lastVictim set, won[] false for lastVictim, roundsSurvived set, no further turn/roll', () => {
+  const G2 = load();
+  const s = infectionState(G2, [0, 1, 2]);
+  s.round = 7;
+  s.players[3].node = 'L0.P'; s.players[3].hp = 2;
+  assert.strictEqual(G2.bite(s, 0, 3).converted, false);
+  assert.strictEqual(s.over, null);
+  assert.strictEqual(G2.bite(s, 0, 3).converted, true);
+  assert.deepStrictEqual(plain([s.over, s.winTeam, s.winner, s.stats.lastVictim, s.stats.roundsSurvived]), ['end', G2.TEAM_I, null, 3, 6]);
+  assert.deepStrictEqual(plain(G2.infectWon(s)), [true, true, true, false]);
+  assert.strictEqual(G2.canBite(s, 0, 3), false);
+  const before = plain([s.turn, s.round, s.actions]);
+  G2.endTurn(s);
+  assert.deepStrictEqual(plain([s.turn, s.round, s.actions]), before, 'no further turn');
+  assert.strictEqual(G2.move(s, 0, 'L0.O5'), false);
+  // multiplayer flag does not matter, nor real humans being alive
+  const m = infectionState(G2, [1, 2, 3]);
+  m.multi = false;
+  m.turn = 1; m.players[0].node = 'R0.P'; m.players[0].hp = 1;
+  G2.bite(m, 1, 0);
+  assert.deepStrictEqual(plain([m.over, m.winTeam]), ['end', G2.TEAM_I]);
+  assert.strictEqual(G2.infectWon(infectionState(G2)), null, 'no result while running');
+});
+
+test('infection: survival: round 15 fully played with a human left → winTeam H, round 15; a down infected in seat 0 does not respawn at that wrap', () => {
+  const G2 = load();
+  const mk = round => {
+    const s = infectionState(G2);
+    s.round = round; s.turn = 3;
+    s.players[0].alive = false; s.players[0].hp = 0; s.players[0].deathD = 3;
+    s.epics = [{ node: 'L1.C4', cat: 'heal', tier: 'gold', landRound: round + 1, landSeat: 0, landed: false }];
+    return s;
+  };
+  const s = mk(G2.INFECT_ROUNDS);
+  G2.endTurn(s);
+  assert.deepStrictEqual(plain([s.over, s.winTeam, s.winner, s.round, s.stats.roundsSurvived]), ['end', G2.TEAM_H, null, 15, 15]);
+  assert.strictEqual(s.players[0].alive, false, 'no respawn');
+  assert.strictEqual(s.epics[0].landed, false, 'no landing');
+  assert.ok(!fxTypes(s).includes('infectRise'));
+  assert.deepStrictEqual(plain(G2.infectWon(s)), [false, true, true, true]);
+  // one round earlier: the wrap respawns seat 0, which plays
+  const e = mk(G2.INFECT_ROUNDS - 1);
+  G2.endTurn(e);
+  assert.deepStrictEqual(plain([e.over, e.round, e.turn, e.players[0].alive]), [null, 15, 0, true]);
+  assert.ok(fxTypes(e).includes('infectRise'));
+  // humans (team H) of a versus game never end it this way
+  const v = G2.newGame('ACTG', G2.makeRng(2));
+  v.round = 15; v.turn = 3; G2.endTurn(v);
+  assert.deepStrictEqual([v.over, v.round], [null, 16]);
+});
+
+test('infection: converted seat acts later in the same round as infected with 1d4+1', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.players[2].node = 'L0.P'; s.players[2].hp = 1;
+  assert.ok(G2.bite(s, 0, 2).converted);
+  G2.endTurn(s);
+  assert.strictEqual(s.turn, 1);
+  G2.rollActions(s, seq([0.0, 0.99]));
+  assert.deepStrictEqual(plain(s.lastDice), [1, 4], 'human: 2d4');
+  G2.endTurn(s);
+  assert.deepStrictEqual([s.turn, s.round], [2, 5]);
+  G2.rollActions(s, () => 0.99);
+  assert.deepStrictEqual(plain([s.lastDice, s.actions]), [[4], 5]);
+  assert.strictEqual(G2.reachable(s, 2)['L0.OP1'], 1, 'moves as infected');
+});
+
+test('infection: down/respawn: fx infectDown with kill credit (shot, strike, mine owner); respawn at its next turn in [max(3,deathD), +1] of the nearest human, empty node, seeded', () => {
+  const G2 = load();
+  // shot
+  const s = infectionState(G2);
+  s.players[0].hp = 1; s.turn = 1; s.players[1].node = 'L0.C5';
+  const r = G2.shoot(s, 1, 0, ROLL6);
+  assert.strictEqual(r.damage, 1);
+  assert.deepStrictEqual(plain([s.players[0].alive, s.players[0].deathD, s.stats.kills[1], s.over]), [false, 2, 1, null]);
+  assert.deepStrictEqual(plain(G2.drainFx(s)).filter(f => f.type === 'infectDown'), [{ type: 'infectDown', pid: 0, by: 1, node: 'L0.P' }]);
+  // a down infected is no target
+  s.actions = 6;
+  assert.strictEqual(G2.canShoot(s, 1, 0), false);
+  // strike
+  const k = infectionState(G2);
+  k.turn = 1; k.players[1].node = 'L0.C5'; k.players[0].node = 'L0.O5'; k.players[0].hp = 2;
+  G2.giveEpic(k, 1, { cat: 'sword', tier: 'gold' });
+  assert.ok(G2.move(k, 1, 'L0.O5'));
+  assert.deepStrictEqual(plain([k.players[0].alive, k.stats.kills[1], k.players[1].node]), [false, 1, 'L0.O5']);
+  assert.deepStrictEqual(plain(G2.drainFx(k)).filter(f => f.type === 'infectDown'), [{ type: 'infectDown', pid: 0, by: 1, node: 'L0.O5' }]);
+  // mine: credit to its owner, the move stops there, no steps left
+  const m = infectionState(G2);
+  m.players[0].hp = 1;
+  m.mines = [{ owner: 2, node: 'L0.O5', until: 9, hidden: true }];
+  assert.ok(G2.move(m, 0, 'L0.C5'));
+  assert.deepStrictEqual(plain([m.players[0].alive, m.players[0].node, m.stats.kills[2], m.actions, m.over]), [false, 'L0.O5', 1, 0, null]);
+  assert.deepStrictEqual(plain(G2.drainFx(m)).filter(f => f.type === 'infectDown'), [{ type: 'infectDown', pid: 0, by: 2, node: 'L0.O5' }]);
+  // respawn at its own next turn (seatActs: the down seat is not skipped)
+  for (const deathD of [2, 3, 7]) {
+    const t = infectionState(G2, [3]);
+    t.players[3].alive = false; t.players[3].hp = 0; t.players[3].deathD = deathD;
+    t.turn = 2;
+    t.mines = [{ owner: 1, node: 'L1.C4', until: 9, hidden: false }];
+    t.epics = [{ node: 'L1.C3', cat: 'heal', tier: 'gold', landRound: 4, landSeat: 0, landed: true }];
+    const copy = plain(t);
+    G2.endTurn(t);
+    assert.deepStrictEqual([t.turn, t.round], [3, 5]);
+    const p = t.players[3];
+    assert.deepStrictEqual(plain([p.alive, p.hp]), [true, G2.INFECT_HP]);
+    assert.ok(!('deathD' in p), 'deathD cleared');
+    const lo = Math.max(3, deathD);
+    const near = Math.min(...[0, 1, 2].map(i => G2.distances(t.map, t.players[i].node)[p.node]));
+    assert.ok(near >= lo && near <= lo + 1, 'deathD ' + deathD + ': ' + near);
+    assert.ok(!t.map.itemIds.includes(p.node) && p.node !== 'L1.C4' && p.node !== 'L1.C3');
+    assert.ok([0, 1, 2].every(i => t.players[i].node !== p.node));
+    assert.deepStrictEqual(plain(G2.drainFx(t)).filter(f => f.type === 'infectRise'), [{ type: 'infectRise', pid: 3, node: p.node }]);
+    // seeded: the same state gives the same node; another infectSeed may not
+    G2.endTurn(copy);
+    assert.strictEqual(copy.players[3].node, p.node);
+  }
+  const nodes = {};
+  for (let seed = 1; seed <= 20; seed++) {
+    const t = infectionState(G2, [3]);
+    t.players[3].alive = false; t.players[3].deathD = 0; t.turn = 2; t.infectSeed = seed;
+    G2.endTurn(t);
+    nodes[t.players[3].node] = true;
+  }
+  assert.ok(Object.keys(nodes).length > 1, 'drawn from infectSeed');
+  // respawnInfected directly; fallback when nothing lies in the window: farther nodes are fine
+  const f = infectionState(G2, [0]);
+  f.players[0].alive = false; f.players[0].deathD = 40;
+  const node = G2.respawnInfected(f, 0);
+  assert.strictEqual(f.players[0].node, node);
+  const fd = Math.min(...[1, 2, 3].map(i => G2.distances(f.map, f.players[i].node)[node]));
+  const empty = Object.keys(f.map.nodes).filter(id => !f.map.itemIds.includes(id) && [1, 2, 3].every(i => f.players[i].node !== id));
+  const far = Math.max(...empty.map(id => Math.min(...[1, 2, 3].map(i => G2.distances(f.map, f.players[i].node)[id]))));
+  assert.strictEqual(fd, far, 'farthest empty node');
+});
+
+test('infection: humans cannot shoot/strike each other; human mines hurt infected only; infected stops on a mine, keeps remaining steps; mine under a standing human stays armed', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.turn = 1; s.players[1].node = 'L0.C5'; s.players[2].node = 'L0.C4';
+  assert.strictEqual(G2.canShoot(s, 1, 2), false);
+  assert.strictEqual(G2.hitChance(s, 1, 2), 0);
+  s.players[0].node = 'L1.P';
+  G2.giveEpic(s, 1, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.strikeTargets(s, 1)['L0.C4'], undefined);
+  // a human walks over another human's mine
+  s.mines = [{ owner: 1, node: 'L0.O5', until: 9, hidden: false }];
+  s.turn = 2; s.actions = 6;
+  assert.ok(G2.move(s, 2, 'L0.P'));
+  assert.deepStrictEqual(plain([s.players[2].hp, s.mines.length]), [G2.MAX_HP, 1]);
+  // the infected stops on it, keeps its other steps
+  const t = infectionState(G2);
+  t.mines = [{ owner: 1, node: 'L0.O5', until: 9, hidden: true }];
+  t.actions = 5;
+  assert.ok(G2.move(t, 0, 'L0.C4'));
+  assert.deepStrictEqual(plain([t.players[0].node, t.players[0].hp, t.actions, t.mines.length]), ['L0.O5', G2.INFECT_HP - 1, 4, 0]);
+  assert.ok(G2.move(t, 0, 'L0.C4'), 'steps left are usable');
+  assert.strictEqual(t.actions, 2);
+  // a mine under a standing human: the infected joins the human, the mine stays armed
+  const u = infectionState(G2);
+  u.players[1].node = 'L0.O5';
+  u.mines = [{ owner: 1, node: 'L0.O5', until: 9, hidden: false }];
+  assert.ok(G2.move(u, 0, 'L0.O5'));
+  assert.deepStrictEqual(plain([u.players[0].node, u.players[0].hp, u.mines.length]), ['L0.O5', G2.INFECT_HP, 1]);
+});
+
+test('infection: swordCheck leaves a human sharing with an infected in place when its epic expires', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.players[1].node = 'L0.P';
+  G2.giveEpic(s, 1, { cat: 'sword', tier: 'gold' });
+  s.round = s.players[1].epic.until;
+  G2.expireEpics(s);
+  assert.deepStrictEqual(plain([s.players[0].node, s.players[1].node, s.players[1].epic]), ['L0.P', 'L0.P', null]);
+  assert.ok(!fxTypes(s).includes('swordStep'));
+});
+
+test('infection: hitChance vs an infected on an A base: no defence bonus', () => {
+  const G2 = load();
+  const s = infectionState(G2);
+  s.turn = 1; s.players[1].node = 'L0.C1'; s.players[0].node = 'L0.B';   // L0.B: A base, dist 1
+  assert.strictEqual(G2.hitChance(s, 1, 0), 5 / 6);
+  const r = G2.shoot(s, 1, 0, () => 0.2);   // roll 2: hits only without the A bonus
+  assert.strictEqual(r.hit, true);
+  assert.strictEqual(s.players[0].hp, G2.INFECT_HP - 1);
+  // a human on an A base keeps the bonus (versus)
+  const v = duel(G2, 'L0.C1', 'L0.B');
+  assert.strictEqual(G2.hitChance(v, 0, 1), 4 / 6);
 });
