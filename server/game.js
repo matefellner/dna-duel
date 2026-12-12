@@ -42,7 +42,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
   // mineSet / mineGone of a hidden mine go to the owner's side only (mineHit reveals it to everyone).
   // Infection: a conversion's mineGone (conv) goes to human viewers only, even when the final bite ended the game.
   const seesEvent = (e, viewer) => {
-    if (e.type === 'mineGone' && e.conv && infection()) return humanViewer(viewer);
+    if (e.type === 'mineGone' && e.conv && e.hidden && infection()) return humanViewer(viewer);
     return !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
       ownSideOf(e.type === 'mineSet' ? e.pid : e.owner, viewer) || state.over !== null || state.mode === 'coop';
   };

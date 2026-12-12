@@ -2355,6 +2355,42 @@ test('infection: hidden mines to human viewers only (snapshots and events); a co
   g.hub.dispose();
 });
 
+test('infection: conv mineGone for a public mine reaches infected viewers; hidden conv mineGone does not', (t) => {
+  let bobPublicMine = null, bobHiddenMine = null;
+  const r = withInfection([H, H, I, H], state => {
+    const [a, b, c] = state.players;
+    frail(b);
+    b.node = c.node;
+    bobPublicMine = freeNode(state, [a.node]);
+    bobHiddenMine = freeNode(state, [a.node, bobPublicMine]);
+    state.mines = [
+      { owner: 1, node: bobPublicMine, until: state.round + 5, hidden: false },
+      { owner: 1, node: bobHiddenMine, until: state.round + 5, hidden: true },
+    ];
+  });
+  const g = infectionRoom(t, 4, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob, carol, dave] = g.ps;
+  g.hub.message(alice.cid, { t: 'end' });
+  g.hub.message(bob.cid, { t: 'end' });
+  assert.equal(lastOf(carol.msgs, 'state').state.turn, 2);
+  g.hub.message(carol.cid, { t: 'bite', target: 1 });
+  assert.ok(last(carol.msgs).events.some(e => e.type === 'infect' && e.pid === 1), 'bite converted bob');
+  // humans get conv mineGone for both public and hidden mines
+  for (const who of [alice, dave]) {
+    const ev = last(who.msgs).events;
+    assert.ok(ev.some(e => e.type === 'mineGone' && e.conv && e.owner === 1 && e.node === bobPublicMine), 'human sees public conv mineGone');
+    assert.ok(ev.some(e => e.type === 'mineGone' && e.conv && e.owner === 1 && e.node === bobHiddenMine), 'human sees hidden conv mineGone');
+  }
+  // infected viewers get conv mineGone for the public mine, but NOT the hidden one
+  for (const who of [carol, bob]) {
+    const ev = last(who.msgs).events;
+    assert.ok(ev.some(e => e.type === 'mineGone' && e.conv && e.owner === 1 && e.node === bobPublicMine), 'infected sees public conv mineGone');
+    assert.ok(!ev.some(e => e.type === 'mineGone' && e.conv && e.owner === 1 && e.node === bobHiddenMine), 'infected does not see hidden conv mineGone');
+  }
+  g.hub.dispose();
+});
+
 test('infection: a spectator sees no hidden mine (state, mineSet, uses left); a human non-owner does', (t) => {
   const r = withInfection([H, H, I, H], state => {
     state.players[0].epic = { cat: 'mine', tier: 'gold', left: 4, until: state.round + 8, ticks: 0 };

@@ -1049,6 +1049,7 @@ aside > .log-title, aside > .log { order: 3; }
       inf_team_infected: 'Fertőzöttek',
       inf_down: 'elesett — a következő körében visszatér',
       inf_down_you: 'Elestél — a következő körödben visszatérsz.',
+      inf_down_waiting: 'Elestél — {name} jön.',
       tip_infected: 'Fertőzött — csak lép és harap.',
       btn_bite: 'Harapás ({n})',
       btn_bite_title: 'Harapás (B): 1 lépés, 1 sebzés a veled egy mezőn álló emberre',
@@ -1405,6 +1406,7 @@ aside > .log-title, aside > .log { order: 3; }
       inf_team_infected: 'Infected',
       inf_down: 'down — rises at its next turn',
       inf_down_you: 'You are down — you rise again at your next turn.',
+      inf_down_waiting: 'You are down — {name}…',
       tip_infected: 'Infected — only walks and bites.',
       btn_bite: 'Bite ({n} left)',
       btn_bite_title: 'Bite (B): 1 step, 1 damage to the human on your node',
@@ -2333,7 +2335,7 @@ aside > .log-title, aside > .log { order: 3; }
     var infection = s.mode === 'infection', infOut = infection ? infectionOutcome() : null;
     if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
     else if (infOut) st = t(infOut.key, { n: infOut.n });
-    else if (infection && !s.players[ME].alive) st = t('inf_down_you') + ' ' + pname(s.turn) + '…';
+    else if (infection && !s.players[ME].alive) st = t('inf_down_waiting', { name: pname(s.turn) });
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');
@@ -3014,7 +3016,7 @@ aside > .log-title, aside > .log { order: 3; }
         case 'epicExpire': if (!ev.died) pushEvent({ type: 'epicExpire', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'epicVanish': pushEvent({ type: 'epicVanish', node: ev.node, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
-        case 'mineGone': if (!foreignHidden && !ev.conv) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
+        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
         case 'mineHit': {
           var dead = !s.players[ev.pid].alive;
           pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
@@ -3036,7 +3038,7 @@ aside > .log-title, aside > .log { order: 3; }
         case 'swordStep':
           pushEvent({ type: 'swordStep', pid: ev.pid, to: ev.to, cls: 'sys' });
           anims.push(ev); break;
-        // infection (as web/src/Game.jsx); a convert's removed mines (mineGone conv) are not logged
+        // infection (as web/src/Game.jsx); public conv mineGone IS logged (visible mines only); hidden conv mineGone skipped by foreignHidden
         case 'bite':
           pushEvent({ type: 'bite', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded,
             epicShield: !!ui.absorbed[ev.target], cls: ev.shielded ? '' : 'hit' });
@@ -3516,7 +3518,7 @@ aside > .log-title, aside > .log { order: 3; }
         if (r.won) li.className = 'won';
         var role = r.first ? t('inf_res_first') : r.infectedAt !== null ? t('inf_res_infected_at', { r: r.infectedAt }) : t('inf_res_human');
         li.innerHTML = '<span><span class="chip' + (r.infected ? ' inf' : '') + '" style="background:' + figColor(r.pid) + '">' + (r.pid === ME ? t('you') : r.pid) + '</span>' +
-          pname(r.pid) + '<span class="meta"> · ' + role + '</span></span><b>' + t('inf_res_row', { s: r.survived, k: r.kills, b: r.bites }) + '</b>';
+          (r.pid === ME ? '' : pname(r.pid)) + '<span class="meta"> · ' + role + '</span></span><b>' + t('inf_res_row', { s: r.survived, k: r.kills, b: r.bites }) + '</b>';
         res.appendChild(li);
       });
       return;
