@@ -9,6 +9,7 @@ import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
 import { coopResult, teamsResult, teamOutcome, infectionResult, infectionOutcome, infectionRows } from './teams.mjs';
 import { relayResult, relayOutcome, relayRows, relayHud, relayHint } from './relay.mjs';
+import { modeOf, bossResult, bossOutcome, bossRows, bossHud } from './boss.mjs';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf, canSwordStrike (rules.js)
@@ -106,6 +107,7 @@ function canActFor(s, me, blocked) {
 // What displayName needs, snapshotted when the event is logged, so a later language switch
 // re-translates the name while "(bot)" / profile stay historically accurate.
 function snap(st, pid) {
+  if (isZid(pid)) return st && st.boss && st.boss.id !== null && 'z' + st.boss.id === pid ? { boss: true } : null;   // Polymerase
   const p = st && st.players[pid];
   return p ? { human: p.human, isBot: p.isBot, profile: p.profile, name: p.name } : null;
 }
@@ -127,7 +129,7 @@ const tierCat = (tr, d) => ({ tier: tr('epic_tier_' + d.tier), cat: tr('epic_cat
 function renderLogEntry(entry, ctx) {
   const { t: tr, map, me, seats } = ctx;
   const { tag, data } = entry;
-  const nm = (pid, sn) => isZid(pid) ? tr('zombie_name', { n: pid.slice(1) }) : displayName(sn, seats[pid], pid, me, tr);
+  const nm = (pid, sn) => isZid(pid) ? (sn && sn.boss ? tr('boss_name') : tr('zombie_name', { n: pid.slice(1) })) : displayName(sn, seats[pid], pid, me, tr);
   if (tag === 'turn') {
     const rollTxt = rollText(data, tr);
     return data.pid === me
@@ -221,15 +223,26 @@ function renderLogEntry(entry, ctx) {
     if (data.dmg) parts.push(tr('z_out_dmg', { dmg: data.dmg }));
     if (data.shielded) parts.push(tr('z_out_shield', { n: data.shielded }));
     const outcome = parts.join(', ') || tr('z_out_none');
+    if (data.boss) return data.pid === me ? tr('log_boss_attack_you', { outcome }) : tr('log_boss_attack', { name: nm(data.pid, data.who), outcome });
     return data.pid === me ? tr('log_z_attack_you', { n: data.id, outcome }) : tr('log_z_attack', { n: data.id, name: nm(data.pid, data.who), outcome });
   }
+  if (tag === 'zmine' && data.boss) return tr(data.owner === me ? 'log_boss_mine_you' : 'log_boss_mine', { owner: nm(data.owner, data.ow), node });
   if (tag === 'zmine') return tr(data.owner === me ? 'log_z_mine_you' : 'log_z_mine', { n: data.id, owner: nm(data.owner, data.ow), node });
   if (tag === 'zdie') {
     const drop = data.drop ? tr('log_z_drop', { item: tr('item_' + data.drop + '_name') }) : '';
+    if (data.boss) return data.mine ? tr(data.by === me ? 'log_boss_die_mine_you' : 'log_boss_die_mine', { name: nm(data.by, data.bw) })
+      : tr(data.by === me ? 'log_boss_die_you' : 'log_boss_die', { name: nm(data.by, data.bw) });
     if (data.mine) return tr(data.by === me ? 'log_z_die_mine_you' : 'log_z_die_mine', { n: data.id, name: nm(data.by, data.bw), drop });
     return tr(data.by === me ? 'log_z_die_you' : 'log_z_die', { n: data.id, name: nm(data.by, data.bw), drop });
   }
   if (tag === 'zspawn') return tr('log_z_spawn', { n: data.n });
+  // Polymerase (boss variant)
+  if (tag === 'bossEnter') return tr('log_boss_enter', { hp: data.hp });
+  if (tag === 'bossShed') return tr('log_boss_shed', { n: data.n });
+  if (tag === 'bossMove') return tr('log_boss_move', { n: data.n, pos: data.pos, len: data.len });
+  if (tag === 'bossSkip') return tr('log_boss_skip');
+  if (tag === 'bossStall') return tr('log_boss_stall', { hp: data.hp });
+  if (tag === 'overBoss') return tr(data.key, { n: data.n });
   if (tag === 'dpick') return tr(you('log_drop_pick', data.pid), { name: nm(data.pid, data.who), item: tr('item_' + data.item + '_name') });
   if (tag === 'dgone') return tr('log_drop_gone', { n: data.n });
   if (tag === 'zover') return tr('log_z_over', { n: data.rounds, k: data.zombiesKilled });
@@ -264,6 +277,7 @@ export default function Game({ room, code, onLeave }) {
   const [now, setNow] = useState(() => Date.now());
   const [jumpMode, setJumpMode] = useState(false);   // "Jump" toggle: board shows only jump targets
   const [strikeMode, setStrikeMode] = useState(false);   // "Strike" toggle (K): board shows only strike targets
+  const [bossFlash, setBossFlash] = useState(0);   // bumped by each bossStall fx: the boss bar flashes
 
   const svgRef = useRef(null);
   const rulesBtnRef = useRef(null);
@@ -341,7 +355,7 @@ export default function Game({ room, code, onLeave }) {
     function showDie(tag, data) { setDie({ value: data.roll, tag, data, n: ++dieN }); }
     let absorbed = {};   // pid -> an epic shield absorbed the hit that the next shot / mineHit line reports
     // Co-op log merging: one line per attacking zombie (its hits summed), spawns and vanished drops per message.
-    let zacc = null, zspawn = 0, dgone = 0, zmineAt = {};
+    let zacc = null, zspawn = 0, bshed = 0, dgone = 0, zmineAt = {};
     function flushAttack() {
       if (!zacc) return;
       const a = zacc;
@@ -352,6 +366,7 @@ export default function Game({ room, code, onLeave }) {
     function flushZ() {
       flushAttack();
       if (zspawn) { pushLog([{ tag: 'zspawn', data: { n: zspawn }, cls: 'sys' }]); zspawn = 0; }
+      if (bshed) { pushLog([{ tag: 'bossShed', data: { n: bshed }, cls: 'sys' }]); bshed = 0; }
       if (dgone) { pushLog([{ tag: 'dgone', data: { n: dgone }, cls: 'sys' }]); dgone = 0; }
     }
 
@@ -366,7 +381,7 @@ export default function Game({ room, code, onLeave }) {
         return;
       }
       if (ev.type === 'zombieHit') {
-        if (!zacc || zacc.id !== ev.id || zacc.pid !== pid) { flushAttack(); zacc = { id: ev.id, pid, who, hits: 0, dmg: 0, shielded: 0, killed: false }; }
+        if (!zacc || zacc.id !== ev.id || zacc.pid !== pid) { flushAttack(); zacc = { id: ev.id, pid, who, hits: 0, dmg: 0, shielded: 0, killed: false, boss: !!ev.boss }; }
         zacc.hits++;
         zacc.dmg += ev.damage || 0;
         if (ev.shielded) zacc.shielded++;
@@ -376,16 +391,25 @@ export default function Game({ room, code, onLeave }) {
       }
       if (ev.type === 'zombieMine') {
         zmineAt[ev.id] = true;
-        pushLog([{ tag: 'zmine', data: { id: ev.id, owner: ev.owner, ow: snap(st, ev.owner), node: ev.node }, cls: 'hit' }]);
+        pushLog([{ tag: 'zmine', data: { id: ev.id, owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, boss: !!ev.boss }, cls: 'hit' }]);
         return;
       }
       if (ev.type === 'zombieDie') {
         const mine = !!zmineAt[ev.id];
         delete zmineAt[ev.id];
-        pushLog([{ tag: 'zdie', data: { id: ev.id, by: ev.by, bw: snap(st, ev.by), drop: ev.drop || null, mine }, cls: ev.by === L.me ? 'big' : 'hit' }]);
+        pushLog([{ tag: 'zdie', data: { id: ev.id, by: ev.by, bw: snap(st, ev.by), drop: ev.drop || null, mine, boss: !!ev.boss }, cls: ev.boss || ev.by === L.me ? 'big' : 'hit' }]);
         return;
       }
+      if (ev.type === 'zombieSpawn' && ev.boss) { pushLog([{ tag: 'bossEnter', data: { hp: ev.hp }, cls: 'big' }]); return; }
+      if (ev.type === 'zombieSpawn' && ev.from !== undefined && ev.from !== null) { bshed++; return; }
       if (ev.type === 'zombieSpawn') { zspawn++; return; }
+      if (ev.type === 'zombieMove' && ev.boss) {
+        const path = ev.path || [], route = (st.boss && st.boss.route) || [];
+        if (ev.stalled) pushLog([{ tag: 'bossSkip', data: {}, cls: 'sys' }]);
+        else pushLog([{ tag: 'bossMove', data: { n: Math.max(0, path.length - 1), pos: route.indexOf(path[path.length - 1]), len: route.length - 1 }, cls: 'sys' }]);
+        return;
+      }
+      if (ev.type === 'bossStall') { pushLog([{ tag: 'bossStall', data: { hp: ev.hp }, cls: 'big' }]); setBossFlash(f => f + 1); return; }
       if (ev.type === 'dropGone') { dgone++; return; }
       if (ev.type === 'dropPick') { pushLog([{ tag: 'dpick', data: { pid, who, item: ev.item }, cls: 'sys' }]); return; }
       if (ev.type === 'turn') {
@@ -458,6 +482,9 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'takeover', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'humanBack') {
         pushLog([{ tag: 'humanBack', data: { pid, who }, cls: 'sys' }]);
+      } else if (ev.type === 'over' && ev.result && ev.result.mode === 'coop' && ev.result.boss) {
+        const o = bossOutcome(ev.result);
+        if (o) pushLog([{ tag: 'overBoss', data: { key: o.key, n: o.n }, cls: 'big' }]);
       } else if (ev.type === 'over' && ev.result && ev.result.mode === 'coop') {
         pushLog([{ tag: 'zover', data: { rounds: ev.result.rounds, zombiesKilled: ev.result.zombiesKilled }, cls: 'big' }]);
       } else if (ev.type === 'bite') {
@@ -695,7 +722,7 @@ export default function Game({ room, code, onLeave }) {
   const recDone = useRef(false);
   const vs = view ? view.state : null;
   const overNow = room.status === 'ended' || (vs && vs.over !== null);
-  const coopOver = !!overNow && ((vs ? vs.mode : room.mode) === 'coop');
+  const coopOver = !!overNow && ((vs ? modeOf(vs) : room.mode) === 'coop');   // survival co-op only (no Polymerase record)
   useEffect(() => {
     if (!coopOver) { recDone.current = false; setRecord(null); return; }
     if (recDone.current || me < 0) return;
@@ -760,9 +787,12 @@ export default function Game({ room, code, onLeave }) {
   const isOver = room.status === 'ended' || (s && s.over !== null);
   const winner = room.status === 'ended' ? room.winner : (s && s.winner !== undefined ? s.winner : null);
   const isHost = me >= 0 && room.hostSeat === me;
-  const coop = (s ? s.mode : room.mode) === 'coop';
-  const teams = (s ? s.mode : room.mode) === 'teams';
-  const infection = (s ? s.mode : room.mode) === 'infection';
+  // mode for badges / panels: a live Polymerase game is engine mode 'coop' + state.boss (modeOf says 'boss')
+  const gmode = (s ? modeOf(s) : room.mode) || 'versus';
+  const boss = gmode === 'boss';
+  const coop = gmode === 'coop' || boss;   // the co-op rules (zombies, kills, drops) hold in the boss variant too
+  const teams = gmode === 'teams';
+  const infection = gmode === 'infection';
   // infection: the local seat's faction now (players[me].team, never room seat.team), the bite on offer, the end result
   const infMe = infection && me >= 0 && isInf(s, me);
   const biteTid = infMe && myTurnOpen ? biteTarget(s, me) : -1;
@@ -771,15 +801,20 @@ export default function Game({ room, code, onLeave }) {
   const infRes = infection && isOver ? infectionResult(room, s) : null;
   const infOut = infRes ? infectionOutcome(infRes, me) : null;
   // relay: the end result (score per seat, cap / draw) and the HUD (primer whereabouts, scores, hold)
-  const relay = (s ? s.mode : room.mode) === 'relay';
+  const relay = gmode === 'relay';
   const relRes = relay && isOver ? relayResult(room, s, G.RELAY_WIN) : null;
   const relOut = relRes ? relayOutcome(relRes) : null;
   const zphase = !!(s && s.zphase && s.over === null);
-  const result = coop && isOver ? coopResult(room, s) : null;
+  const result = coop && !boss && isOver ? coopResult(room, s) : null;
+  // Polymerase: the raid result (outcome, round, boss HP, damage per seat) and the HUD bar
+  const bRes = boss && isOver ? bossResult(room, s, G.BOSS_HP_PER) : null;
+  const bOut = bRes ? bossOutcome(bRes) : null;
+  const bh = boss && s ? bossHud(s, G.BOSS_HP_PER, G.BOSS_SEG, G.BOSS_ENTRY_ROUND) : null;
   // teams: outcome from the match result's teams (seat.team may already be changed for the rematch)
   const teamOut = teams && isOver ? teamOutcome(teamsResult(room, s), me) : null;
   const endTitle = isOver
-    ? (coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
+    ? (boss ? (bOut ? t(bOut.key, { n: bOut.n }) : t('end_match_over'))
+       : coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
        : teams ? (teamOut ? t(teamOut.key, { n: teamOut.n }) : t('end_match_over'))
        : infection ? (infOut ? t(infOut.key, { n: infOut.n }) : t('end_match_over'))
        : relay ? (!relOut ? t('end_match_over') : relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
@@ -822,6 +857,29 @@ export default function Game({ room, code, onLeave }) {
     </div>
   ) : null;
   const myKills = coop && s && s.stats && me >= 0 ? (s.stats.kills && s.stats.kills[me]) || 0 : null;
+  const myBossDmg = boss && s && s.stats && me >= 0 ? (s.stats.bossDmg && s.stats.bossDmg[me]) || 0 : null;
+  // Boss bar: top of the board (pointer-events none, visible on phones too): segmented HP (BOSS_SEG HP per
+  // cell) with the HP number, then the route progress pos / last with the 3' goal at the right.
+  const bossBar = bh && !isOver ? (
+    <div className={'boss-bar' + (bh.stall ? ' stalled' : '') + (bh.entered ? '' : ' waiting')} key={'bb' + bossFlash}
+      data-flash={bossFlash ? '1' : undefined} aria-label={t('boss_bar_aria', { hp: bh.hp, max: bh.maxHp, pos: bh.pos, len: bh.last })}>
+      <div className="boss-bar-head">
+        <b>{t('boss_name')}</b>
+        <span className="boss-hp-num">{t('z_hp', { n: bh.hp, max: bh.maxHp })}</span>
+        {bh.stall && <span className="boss-stall-chip">{t('boss_stalled')}</span>}
+        {!bh.entered && <span className="boss-wait">{t('boss_enters', { n: bh.enterRound })}</span>}
+      </div>
+      <div className="boss-cells">
+        {bh.cells.map((c, i) => (
+          <span key={i} className="boss-cell" style={{ flexGrow: c.size }}><i style={{ width: Math.round(c.fill * 100) + '%' }} /></span>
+        ))}
+      </div>
+      <div className="boss-route-bar" title={t('boss_route', { pos: bh.pos, len: bh.last })}>
+        <i style={{ width: Math.round(bh.progress * 100) + '%' }} />
+        <span className="boss-goal-mark">{t('boss_goal')}</span>
+      </div>
+    </div>
+  ) : null;
   function doBite() { if (live.current.bite) live.current.bite(); }
   const infCount = infection && s ? s.players.filter(p => isInf(s, p.id)).length : 0;
   function endTurn() { if (live.current.intent) live.current.intent({ t: 'end' }); }
@@ -866,7 +924,7 @@ export default function Game({ room, code, onLeave }) {
   return (
     <div className="page game-page">
       <header>
-        <Title sub={<>{code}<ModeBadge mode={s ? s.mode : room.mode} /></>} />
+        <Title sub={<>{code}<ModeBadge mode={gmode} /></>} />
         <div className="hdr-right">
           <button type="button" className="rules-btn" ref={rulesBtnRef} aria-haspopup="dialog" onClick={() => openRules()}>{t('tut0_title')}</button>
           <LangSwitch />
@@ -875,13 +933,22 @@ export default function Game({ room, code, onLeave }) {
         </div>
       </header>
       <main className="game-main">
-        <div className={'board-wrap' + (busy ? ' busy' : '') + (zphase ? ' zphase' : '')}>
+        <div className={'board-wrap' + (busy ? ' busy' : '') + (zphase ? ' zphase' : '') + (bossBar ? ' has-boss' : '')}>
           <svg ref={svgRef} className="board-svg" xmlns="http://www.w3.org/2000/svg" aria-label={t('game_loading')} />
           {!s && <p className="muted board-wait">{t('game_loading')}</p>}
+          {bossBar}
         </div>
         <aside className="game-aside">
           <div className={'status' + (zphase ? ' zphase' : '')} role="status">{status}</div>
-          {coop && s && s.stats && (
+          {boss && s && s.stats && bh && (
+            <div className="coop-stats boss-stats">
+              <span>{t('boss_round')} <b>{s.round}</b></span>
+              <span className="zcount">{t('boss_adds')} <b>{bh.adds}</b></span>
+              <span>{t('coop_team_kills')} <b>{s.stats.zombiesKilled || 0}</b></span>
+              {myBossDmg !== null && <span>{t('boss_my_dmg')} <b>{myBossDmg}</b></span>}
+            </div>
+          )}
+          {coop && !boss && s && s.stats && (
             <div className="coop-stats">
               <span>{t('coop_survived')} <b>{s.stats.roundsSurvived || 0}</b></span>
               <span className="zcount">{t('coop_zombies')} <b>{(s.zombies || []).length}</b></span>
@@ -1025,7 +1092,19 @@ export default function Game({ room, code, onLeave }) {
         <div className="overlay show" role="dialog" aria-modal="true" aria-labelledby="ov-title">
           <div className="card">
             <h2 id="ov-title">{endTitle}</h2>
-            {coop && result ? (
+            {boss && bRes ? (
+              <>
+                {bOut && !bOut.won && <p>{t('boss_res_hp', { hp: bRes.boss.hp, max: bRes.boss.maxHp })}</p>}
+                <ul className="coop-result boss-result">
+                  {bossRows(bRes).map(r => (
+                    <li key={r.pid}>
+                      <span><span className="chip" style={{ background: figColor(r.pid), display: 'inline-flex', verticalAlign: 'middle', marginRight: 6 }}>{r.pid === me ? t('you') : r.pid + 1}</span>{r.pid === me ? ((room.seats[r.pid] && room.seats[r.pid].name) || pname(r.pid)) : pname(r.pid)}</span>
+                      <b>{t('boss_res_row', { d: r.dmg, k: r.kills })}</b>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : coop && result ? (
               <>
                 <p>{t('coop_end_killed', { n: result.zombiesKilled })}</p>
                 <ul className="coop-result">

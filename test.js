@@ -4027,6 +4027,61 @@ test('web: relay HUD and hint from the state', async () => {
   assert.deepStrictEqual([h.kind, h.node, h.next], ['spot', 'L1.B', 'R1.B']);
 });
 
+// --- polymerase boss: web client helpers (web/src/boss.mjs) ---
+const loadBossUi = () => import('./web/src/boss.mjs');
+
+test('web: boss modeOf, result read only for boss, outcome titles, rows', async () => {
+  const { modeOf, isBossResult, bossResult, bossOutcome, bossRows } = await loadBossUi();
+  const { coopResult } = await loadTeamsUi();
+  assert.strictEqual(modeOf(null), null);
+  assert.strictEqual(modeOf({ mode: 'coop', boss: { id: null } }), 'boss');
+  assert.strictEqual(modeOf({ mode: 'coop', boss: null }), 'coop');
+  assert.strictEqual(modeOf({ mode: 'relay' }), 'relay');
+  const res = { mode: 'coop', rounds: 9, zombiesKilled: 3, kills: [1, 0, 2, 0], deaths: [null, null, null, null], round: 9,
+    boss: { outcome: 'killed', hp: 0, maxHp: 36, pos: 14, len: 25, dmg: [10, 4, 20, 2] } };
+  assert.ok(isBossResult(res));
+  assert.ok(!isBossResult({ mode: 'coop', rounds: 3, zombiesKilled: 0, kills: [] }));
+  assert.deepStrictEqual(bossResult({ result: res }, null, 9), res);
+  assert.strictEqual(bossResult({ result: { mode: 'coop', rounds: 3, zombiesKilled: 0, kills: [] } }, null, 9), null);
+  // a boss result is still a co-op shaped result (coopResult reads it), so callers check boss first
+  assert.ok(coopResult({ result: res }, null));
+  assert.deepStrictEqual(bossOutcome(res), { key: 'boss_end_killed', n: 9, won: true });
+  assert.deepStrictEqual(bossOutcome({ ...res, boss: { ...res.boss, outcome: 'arrived' } }), { key: 'boss_end_arrived', n: 9, won: false });
+  assert.deepStrictEqual(bossOutcome({ ...res, boss: { ...res.boss, outcome: 'wiped' } }), { key: 'boss_end_wiped', n: 9, won: false });
+  assert.strictEqual(bossOutcome(null), null);
+  assert.deepStrictEqual(bossRows(res).map(r => [r.pid, r.dmg, r.kills]), [[2, 20, 2], [0, 10, 1], [1, 4, 0], [3, 2, 0]]);
+  assert.deepStrictEqual(bossRows(null), []);
+});
+
+test('web: boss result from an over engine state matches the server shape; HUD and bar cells', async () => {
+  const { bossResult, bossHud, bossCells, bossSegsLeft } = await loadBossUi();
+  const s = G.newGame('ACTG', G.makeRng(3), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'boss' });
+  assert.strictEqual(s.mode, 'coop');
+  // before entry: planned HP, no progress
+  let h = bossHud(s, G.BOSS_HP_PER, G.BOSS_SEG, G.BOSS_ENTRY_ROUND);
+  assert.deepStrictEqual([h.entered, h.hp, h.maxHp, h.pos, h.last, h.segsLeft, h.cells.length, h.enterRound],
+    [false, 36, 36, 0, 24, 4, 4, 3]);
+  assert.strictEqual(bossHud({ mode: 'coop', players: [] }, 9, 9, 3), null);
+  // entered: hp from the zombie, pos on the route
+  s.boss.id = 7; s.boss.maxHp = 36; s.boss.pos = 12; s.boss.enter = 3; s.boss.stall = true;
+  s.zombies = [{ id: 7, node: s.boss.route[12], hp: 20, boss: true }, { id: 8, node: s.boss.route[12], hp: 4 }];
+  h = bossHud(s, G.BOSS_HP_PER, G.BOSS_SEG, G.BOSS_ENTRY_ROUND);
+  assert.deepStrictEqual([h.entered, h.hp, h.pos, h.progress, h.stall, h.adds, h.segsLeft], [true, 20, 12, 0.5, true, 1, 3]);
+  assert.deepStrictEqual(h.cells.map(c => Math.round(c.fill * 9)), [9, 9, 2, 0]);
+  assert.deepStrictEqual(bossCells(27, 27, 9).length, 3);
+  assert.deepStrictEqual(bossCells(5, 10, 9).map(c => [c.size, c.fill]), [[9, 5 / 9], [1, 0]]);
+  assert.deepStrictEqual(bossCells(5, 0, 9), []);
+  assert.strictEqual(bossSegsLeft(0, 9), 0);
+  assert.strictEqual(bossSegsLeft(28, 9), 4);
+  // not over → no client result; over → same shape as server getResult
+  assert.strictEqual(bossResult({ result: null }, s, G.BOSS_HP_PER), null);
+  s.over = 'end'; s.boss.outcome = 'arrived'; s.stats.bossDmg[1] = 16;
+  const r = bossResult({ result: null }, s, G.BOSS_HP_PER);
+  assert.deepStrictEqual(Object.keys(r).sort(), ['boss', 'kills', 'mode', 'round', 'rounds', 'zombiesKilled']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.boss)), { outcome: 'arrived', hp: 20, maxHp: 36, pos: 12, len: 25, dmg: [0, 16, 0, 0] });
+  assert.strictEqual(r.round, s.round);
+});
+
 // --- infection (asymmetric: one infected seat, converts humans) ---
 // infectionState: 4 human seats, mode infection, no items / epics / mines; seats in `inf` are infected
 // (team 1, INFECT_HP), the rest human (team 0, MAX_HP); P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P, round 5, P0 to act.

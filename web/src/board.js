@@ -26,6 +26,8 @@
 // Relay: the primer token lies on its spot (or where it was dropped), the other spot carries a dimmed "next"
 // marker, the carrier wears a primer badge, every player's home phosphate is outlined in its colour and the
 // carrier's home glows (state.relay; the relay* fx update it during the animations).
+// Polymerase (co-op + state.boss): its route is drawn under the figures (renderRoute), the boss is a larger
+// zombie token (z.boss, no HP bar), the bossStall fx shows "Stalled!" on it.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
 
@@ -41,6 +43,7 @@ export const JUMP_MS = 420;   // jump epic hop
 export const Z_STEP_MS = 90;  // zombie walk per bond (a zombie beat is 500 ms on the server)
 export const Z_HIT_MS = 170;  // one zombie attack
 export const ZOMBIE_R = 15;   // zombie body radius (players are 24)
+export const BOSS_R = 22;     // Polymerase boss body radius
 const FIG_VAR = ['--f0', '--f1', '--f2', '--f3'];
 const FIG_R = 24;             // figure body radius (atoms are 13, P is 17)
 // ITEMS: type → colour only; display text fetched via t('item_TYPE_title') etc.
@@ -185,6 +188,17 @@ export function drawFigToken(g, pid, label) {
   el('circle', { r: FIG_R, 'class': 'body', fill: figColor(pid) }, token);   // dark outer outline (CSS)
   el('circle', { r: FIG_R - 3.5, 'class': 'inner' }, token);                   // light inner ring
   el('text', { y: 0.5 }, token, label);
+  return token;
+}
+// Polymerase boss token centred on 0,0: a violet clamp (ring with an open jaw gripping a strand) and two eyes.
+// No HP bar: the HUD's boss bar is the bar.
+export function drawBossToken(g) {
+  const token = el('g', { filter: 'url(#fig-shadow)' }, g);
+  el('circle', { r: BOSS_R, 'class': 'b-body' }, token);
+  el('path', { d: 'M-13 9 A14 14 0 1 1 13 9', 'class': 'b-clamp' }, token);
+  el('path', { d: 'M-19 12 H19', 'class': 'b-strand' }, token);
+  el('circle', { cx: -6, cy: -4, r: 3.2, 'class': 'b-eye' }, token);
+  el('circle', { cx: 6, cy: -4, r: 3.2, 'class': 'b-eye' }, token);
   return token;
 }
 // Zombie token centred on 0,0: a sickly green head with red eyes and a jagged mouth, HP bar below.
@@ -383,7 +397,7 @@ export function createBoard(svg, opts) {
   const defs = el('defs', {}, svg);
   defs.innerHTML = SVG_DEFS;   // static markup, no player data
   const L = {};
-  ['sugar', 'bonds', 'nodes', 'relay', 'items', 'drops', 'mines', 'path', 'zombies', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
+  ['sugar', 'bonds', 'nodes', 'route', 'relay', 'items', 'drops', 'mines', 'path', 'zombies', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
 
   const tip = document.createElement('div');
   tip.className = 'tip';
@@ -447,9 +461,10 @@ export function createBoard(svg, opts) {
     clear(L.zombies);
     zEls = {};
     (S.zombies || []).forEach(z => {
-      const g = el('g', { 'class': 'zombie', 'data-zid': z.id }, L.zombies);
-      el('circle', { r: ZOMBIE_R + 6, 'class': 'ring' }, g);
-      drawZombieToken(g, Math.max(0, z.hp), G.ZOMBIE_HP || 6);
+      const g = el('g', { 'class': 'zombie' + (z.boss ? ' boss' : ''), 'data-zid': z.id }, L.zombies);
+      el('circle', { r: (z.boss ? BOSS_R : ZOMBIE_R) + 6, 'class': 'ring' }, g);
+      if (z.boss) drawBossToken(g);
+      else drawZombieToken(g, Math.max(0, z.hp), G.ZOMBIE_HP || 6);
       g.addEventListener('mouseenter', e => { if (!touchPtr) onZombieHover(z.id, e); });
       g.addEventListener('mousemove', e => { if (!touchPtr) moveTip(e); });
       g.addEventListener('mouseleave', () => { if (!touchPtr) clearHover(); });
@@ -652,6 +667,34 @@ export function createBoard(svg, opts) {
       drawPrimer(bg, 0, -36, 0.85);
     }
   }
+  // Polymerase (boss variant, state.boss): its fixed route as a dashed line along the backbone, the part ahead
+  // of the boss brighter, the last node ringed as the goal (3' end); before entry the first node carries an
+  // "enters in round N" marker. The board keeps its own copy of state.boss (spawn / move fx update it).
+  function bossS() { return S && S.boss && Array.isArray(S.boss.route) && S.boss.route.length > 1 ? S.boss : null; }
+  function renderRoute() {
+    clear(L.route);
+    const b = bossS();
+    if (!b) return;
+    const pts = ids => ids.filter(id => nodes[id]).map(id => { const q = nodePos(id); return q.x + ',' + q.y; }).join(' ');
+    const entered = b.id !== null && b.id !== undefined;
+    el('polyline', { points: pts(b.route), 'class': 'boss-route' }, L.route);
+    el('polyline', { points: pts(b.route.slice(entered ? b.pos : 0)), 'class': 'boss-route ahead' }, L.route);
+    const goal = nodes[b.route[b.route.length - 1]];
+    // labels go on the board's inner side of the node (the strand ends sit at the left / right edges)
+    const lbl = (n, dy, cls, txt) => {
+      const inner = n.x < 500;
+      el('text', { x: n.x + (inner ? 30 : -30), y: n.y + dy, 'class': cls, 'text-anchor': inner ? 'start' : 'end' }, L.route, txt);
+    };
+    if (goal) {
+      el('circle', { cx: goal.x, cy: goal.y, r: 30, 'class': 'boss-goal' }, L.route);
+      lbl(goal, -28, 'boss-goal-lbl', tr('boss_goal'));
+    }
+    const first = nodes[b.route[0]];
+    if (!entered && first) {
+      el('circle', { cx: first.x, cy: first.y, r: 28, 'class': 'boss-entry' }, L.route);
+      lbl(first, -28, 'boss-entry-lbl', tr('boss_enter_mark', { n: G.BOSS_ENTRY_ROUND || 3 }));
+    }
+  }
   // Relay: every home outlined in its player's colour, the carrier's home glowing; the token on its node
   // (pending: dashed until it goes live), the other spot as a dimmed "next" marker.
   function renderRelay() {
@@ -775,7 +818,8 @@ export function createBoard(svg, opts) {
     const drops = (state.drops || []).map(d => Object.assign({}, d));
     // relay: own copy too (the relay* fx and a walk over the token update it during the animations)
     const relayCopy = state.relay ? Object.assign({}, state.relay, { score: (state.relay.score || []).slice() }) : state.relay;
-    S = Object.assign({}, state, { map, players, zombies, drops, relay: relayCopy });
+    const bossCopy = state.boss ? Object.assign({}, state.boss) : state.boss;
+    S = Object.assign({}, state, { map, players, zombies, drops, relay: relayCopy, boss: bossCopy });
     if (mySeat !== me || figEls.length !== players.length) { me = mySeat; buildFigs(); }
     clear(L.fx);
     renderFigs();
@@ -784,6 +828,7 @@ export function createBoard(svg, opts) {
     renderDrops();
     renderMines();
     renderRelay();
+    renderRoute();
     renderInteractive();
   }
 
@@ -881,6 +926,13 @@ export function createBoard(svg, opts) {
       lines.push([['b', tr('tip_drop', { name: tr('item_' + d.type + '_name') }) + ':'], ' ' + tr('item_' + d.type + '_desc') +
         (left !== null ? ' ' + tr('tip_drop_vanish', { n: Math.max(0, left) }) : '')]);
     });
+    const bs = bossS();
+    if (bs && bs.route.indexOf(id) >= 0) {
+      const k = bs.route.indexOf(id), last = bs.route.length - 1;
+      if (k === last) lines.push([['warn', tr('tip_boss_goal')]]);
+      else if (k === 0 && (bs.id === null || bs.id === undefined)) lines.push([['b', tr('tip_boss_entry', { n: G.BOSS_ENTRY_ROUND || 3 })]]);
+      else lines.push([tr('tip_boss_route', { k, n: last })]);
+    }
     const r = relay();
     if (r) {
       if (tokenNode() === id) lines.push([['b', tr('tip_relay_token')]].concat(r.live ? [] : [' ' + tr('relay_pending_tip')]));
@@ -1045,6 +1097,13 @@ export function createBoard(svg, opts) {
     const tid = 'z' + z.id;
     clear(L.path);
     const lines = [[['b', tr('zombie_name', { n: z.id })], ' — ' + tr('z_hp', { n: Math.max(0, z.hp), max: G.ZOMBIE_HP || 6 })]];
+    if (z.boss) {
+      const seg = G.BOSS_SEG || 9, max = (S.boss && S.boss.maxHp) || z.hp;
+      lines[0] = [['b', tr('boss_name')], ' — ' + tr('z_hp', { n: Math.max(0, z.hp), max })];
+      lines.push([tr('tip_boss_segs', { n: Math.ceil(Math.max(0, z.hp) / seg), seg })]);
+      lines.push([tr('tip_boss_moves')]);
+      if (S.boss && S.boss.stall) lines.push([['warn', tr('boss_stalled_next')]]);
+    }
     const zs = S.zombies.filter(q => q.node === z.node);
     if (zs.length > 1) lines.push([tr('tip_node_zombies', { n: zs.length })]);
     if (canAct()) {
@@ -1125,7 +1184,7 @@ export function createBoard(svg, opts) {
       if (!zg) return;
       if (actionable && !(zg.classList.contains('target') || zg.classList.contains('strike'))) return;
       const q = zPlace(z);
-      out.push({ x: q.x, y: q.y, r: ZOMBIE_R * q.k, tgt: true, act: e => onZombieClick(z.id, e), hover: e => onZombieHover(z.id, e) });
+      out.push({ x: q.x, y: q.y, r: (z.boss ? BOSS_R : ZOMBIE_R) * q.k, tgt: true, act: e => onZombieClick(z.id, e), hover: e => onZombieHover(z.id, e) });
     });
     return out;
   }
@@ -1363,7 +1422,8 @@ export function createBoard(svg, opts) {
   // ---- zombie phase / co-op animations (the next render() redraws everything from the state)
   async function playZombieMove(ev) {
     const z = zById(ev.id), g = z && zEls[z.id];
-    const path = ev.path || [];
+    const path = ev.path || [];   // the walked nodes (a boss's steps is the raw roll, it may stop early)
+    if (ev.boss && ev.stalled && S.boss) S.boss.stall = false;   // the stall is spent on this skipped action
     if (!z || !g || path.length < 2) return;
     g.classList.add('walking');
     for (let i = 1; i < path.length; i++) {
@@ -1375,6 +1435,18 @@ export function createBoard(svg, opts) {
     g.classList.remove('walking');
     z.node = path[path.length - 1];
     placeZombies();
+    if (z.boss && S.boss && S.boss.route) { const k = S.boss.route.indexOf(z.node); if (k >= 0) S.boss.pos = k; renderRoute(); }
+  }
+  // Boss stall: a "Stalled!" text over the boss token (the HUD bar flashes on the same fx).
+  async function playBossStall(ev) {
+    if (S.boss) S.boss.stall = true;
+    const z = zById(ev.id);
+    if (!z) return;
+    const p = zPlace(z);
+    const txt = el('text', { x: p.x, y: p.y - BOSS_R - 14, 'class': 'shot-text shield boss-stall' }, L.fx, tr('boss_stalled'));
+    await sleep(520);
+    if (destroyed) return;
+    txt.remove();
   }
   async function playZombieHit(ev) {
     const p = S.players[ev.pid], fg = figEls[ev.pid];
@@ -1421,7 +1493,8 @@ export function createBoard(svg, opts) {
     if (!n || zById(ev.id)) return;
     const p = figPos(ev.node);
     const ring = el('circle', { cx: p.x, cy: p.y, r: 22, 'class': 'z-spawn-ring' }, L.fx);
-    S.zombies.push({ id: ev.id, node: ev.node, hp: G.ZOMBIE_HP || 6 });
+    S.zombies.push(ev.boss ? { id: ev.id, node: ev.node, hp: ev.hp, boss: true } : { id: ev.id, node: ev.node, hp: ev.hp || G.ZOMBIE_HP || 6 });
+    if (ev.boss && S.boss) { Object.assign(S.boss, { id: ev.id, maxHp: ev.hp, pos: 0, enter: S.round }); renderRoute(); }
     renderZombies();
     if (zEls[ev.id]) zEls[ev.id].classList.add('spawn');
     await sleep(240);
@@ -1538,6 +1611,7 @@ export function createBoard(svg, opts) {
     if (ev.type === 'zombieMine') return playZombieMine(ev);
     if (ev.type === 'zombieDie') return playZombieDie(ev);
     if (ev.type === 'zombieSpawn') return playZombieSpawn(ev);
+    if (ev.type === 'bossStall') return playBossStall(ev);
     if (ev.type === 'dropPick' || ev.type === 'dropGone') { removeDrop(ev.node, ev.item); return Promise.resolve(); }
     if (ev.type === 'turn') {
       // active ring moves to the new player right away

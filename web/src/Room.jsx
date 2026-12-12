@@ -5,6 +5,7 @@ import Game from './Game.jsx';
 import { useLang } from './i18n.js';
 import { isCoopResult, isTeamsResult, isInfectionResult, teamOutcome, teamGroups, infectionOutcome } from './teams.mjs';
 import { isRelayResult, relayOutcome } from './relay.mjs';
+import { isBossResult, bossOutcome } from './boss.mjs';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 const MAX_SEATS = 4;
@@ -251,7 +252,10 @@ export default function Room({ code, navigate }) {
             const to = isTeamsResult(res) ? teamOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
             const io = isInfectionResult(res) ? infectionOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
             const ro = isRelayResult(res) ? relayOutcome(res) : null;
-            const winnerLine = ro
+            const bo = isBossResult(res) ? bossOutcome(res) : null;   // Polymerase: a co-op result with boss + round
+            const winnerLine = bo
+              ? t(bo.key, { n: bo.n })
+              : ro
               ? (ro.winner === null ? t(ro.key, { n: ro.n })
                 : (ro.winner === myIdx ? t('end_you_win') : t('end_other_win', { name: room.seats[ro.winner]?.name || String(ro.winner + 1) }))
                   + ' · ' + t(ro.key, { n: ro.n }))

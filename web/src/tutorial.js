@@ -8,7 +8,7 @@
 // openTutorial(returnFocusEl, onClose) -> close()   — one dialog at a time; Esc / × / backdrop close it.
 
 import { el, drawRoom, drawP, drawAtom, drawFigToken, drawItem, drawCountdown, drawBadge, ROOM_W,
-  drawEpic, drawEpicWarn, drawEpicItem, drawEpicBadge, drawMine, EPIC_CATS, figColor, drawZombieToken } from './board.js';
+  drawEpic, drawEpicWarn, drawEpicItem, drawEpicBadge, drawMine, EPIC_CATS, figColor, drawZombieToken, drawBossToken } from './board.js';
 
 function tSvg(w, h) { return el('svg', { viewBox: '0 0 ' + w + ' ' + h, 'class': 'tut-svg', 'aria-hidden': 'true', focusable: 'false' }); }
 function tText(g, x, y, txt, cls) { return el('text', { x, y, 'class': 'tut-lbl ' + (cls || '') }, g, txt); }
@@ -337,6 +337,28 @@ return [
       tText(s, xs[0], y + 45, lbls[0], 'mid muted');
       tText(s, xs[2] + 20, y + 45, lbls[1], 'mid muted');
       tText(s, xs[2], y - 40, lbls[2], 'mid big hit');
+      return s;
+    }
+  },
+  {
+    title: tr('tut_boss_title'),
+    text: tr('tut_boss_body').split('|'),
+    pic() {
+      const lbls = tr('tut_boss_lbl').split('|');
+      const s = tSvg(600, 150);
+      // Polymerase: the boss on its dashed route, a mine ahead that stops it, the 3' end ringed as the goal
+      const y = 70, xs = [70, 190, 310, 430, 540];
+      el('polyline', { points: xs.map(x => x + ',' + y).join(' '), 'class': 'boss-route' }, s);
+      el('polyline', { points: xs.slice(1).map(x => x + ',' + y).join(' '), 'class': 'boss-route ahead' }, s);
+      xs.forEach(x => drawAtom(s, x, y, ''));
+      el('circle', { cx: xs[4], cy: y, r: 30, 'class': 'boss-goal' }, s);
+      drawMine(s, xs[2], y, 0.9);
+      const b = el('g', { 'class': 'zombie boss', transform: 'translate(' + xs[1] + ' ' + y + ')' }, s);
+      drawBossToken(b);
+      tText(s, xs[1], y + 46, lbls[0], 'mid muted');
+      tText(s, (xs[2] + xs[3]) / 2, y - 30, lbls[1], 'mid muted');
+      tText(s, xs[4], y + 48, lbls[2], 'mid big hit');
+      tText(s, xs[2], y + 46, lbls[3], 'mid muted');
       return s;
     }
   }

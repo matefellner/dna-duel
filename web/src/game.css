@@ -562,3 +562,42 @@ main.game-main {
   .actbar .relay-score { min-width: 0; height: 18px; padding: 0 5px; font-size: 11px; }
   .actbar .relay-score small { display: none; }
 }
+
+/* ---- Polymerase (boss variant): route, token, HUD bar ---- */
+.boss-route { fill: none; stroke: var(--boss); stroke-width: 5; stroke-dasharray: 10 8; stroke-linecap: round; stroke-linejoin: round; opacity: .28; pointer-events: none; }
+.boss-route.ahead { opacity: .75; }
+.boss-goal { fill: var(--boss-soft); stroke: var(--boss-ink); stroke-width: 3.5; pointer-events: none; }
+.boss-goal-lbl, .boss-entry-lbl { fill: var(--boss-ink); font-size: 17px; font-weight: 800; pointer-events: none; }
+.boss-entry { fill: none; stroke: var(--boss-ink); stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
+.zombie.boss .b-body { fill: var(--boss); stroke: var(--boss-edge); stroke-width: 3; }
+.zombie.boss .b-clamp { fill: none; stroke: var(--boss-edge); stroke-width: 3.2; stroke-linecap: round; }
+.zombie.boss .b-strand { stroke: var(--boss-edge); stroke-width: 2.4; stroke-dasharray: 3 3; }
+.zombie.boss .b-eye { fill: #fff; stroke: var(--boss-edge); stroke-width: 1.2; }
+.zombie.boss.flash .b-body { animation: flash .5s ease-out 2; }
+.shot-text.boss-stall { font-size: 20px; }
+.boss-bar {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none;
+  width: min(440px, calc(100% - 16px)); padding: 5px 10px 6px; border-radius: 10px;
+  background: var(--panel); border: 1.5px solid var(--boss-ink); box-shadow: var(--shadow); font-size: 13px;
+}
+.boss-bar-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.boss-bar-head b { color: var(--boss-ink); }
+.boss-hp-num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.boss-wait { color: var(--muted); font-size: 12px; }
+.boss-stall-chip { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--btn-text); background: var(--boss-ink); border-radius: 999px; padding: 1px 7px; }
+.boss-cells { display: flex; gap: 3px; margin-top: 4px; }
+.boss-cell { flex: 1 1 0; height: 10px; border-radius: 3px; background: var(--bg2); overflow: hidden; }
+.boss-cell i { display: block; height: 100%; background: var(--boss); transition: width .3s ease-out; }
+.boss-bar.waiting .boss-cell i { opacity: .45; }
+.boss-route-bar { position: relative; margin-top: 4px; height: 4px; border-radius: 2px; background: var(--bg2); margin-right: 34px; }
+.boss-route-bar i { display: block; height: 100%; border-radius: 2px; background: var(--hit, #d63838); }
+.boss-goal-mark { position: absolute; right: -34px; top: -6px; font-size: 10px; font-weight: 800; color: var(--boss-ink); }
+.boss-bar[data-flash] { animation: bossflash .6s ease-out 1; }
+@keyframes bossflash { 0% { box-shadow: 0 0 0 0 var(--boss); } 40% { box-shadow: 0 0 0 6px var(--boss-soft); background: var(--boss-soft); } 100% { box-shadow: var(--shadow); } }
+@media (prefers-reduced-motion: reduce) { .boss-bar[data-flash] { animation: none; } .boss-cell i { transition: none; } }
+/* phones: the board moves down under the bar so the route's top nodes stay visible */
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  .boss-bar { top: 4px; padding: 3px 8px 4px; font-size: 12px; }
+  .boss-cell { height: 7px; }
+  .board-wrap.has-boss { padding-top: 50px; }
+}
