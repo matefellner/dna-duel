@@ -203,6 +203,18 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     if (state.mode === 'teams') {
       return { mode: 'teams', winTeam: state.winTeam, teams: state.players.map(p => p.team) };
     }
+    if (state.mode === 'relay') {
+      const r = state.relay;
+      const cap = !r.score.some(s => s >= rules.RELAY_WIN);
+      const w = state.winner === undefined ? null : state.winner;
+      return {
+        mode: 'relay',
+        score: r.score.slice(),
+        rounds: state.round,
+        cap,
+        draw: w === null
+      };
+    }
     if (state.mode !== 'coop') return null;
     const st = state.stats;
     return {

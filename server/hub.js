@@ -24,7 +24,7 @@ const { createGame } = require('./game.js');
 function createHub({ rules, rng, log } = {}) {
   if (typeof rng !== 'function') rng = () => Math.random();
   if (typeof log !== 'function') log = err => console.error('[hub]', err);
-  const MODES = rules.MODES;   // 'versus' | 'coop' | 'teams' | 'infection' (rules.js)
+  const MODES = rules.MODES;   // 'versus' | 'coop' | 'teams' | 'infection' | 'relay' (rules.js)
 
   const conns      = new Map(); // cid  -> conn
   const rooms      = new Map(); // code -> room

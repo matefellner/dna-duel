@@ -2568,3 +2568,195 @@ test('infection: a played-out match ends with a result matching the final state'
   assert.deepEqual(lastOf(alice.msgs, 'room').result, over.result);
   g.hub.dispose();
 });
+
+// ======================= relay (Primer Relay) =======================
+function relayRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  const g = gameRoom(t, nHumans, seed, rulesObj);
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'relay' });
+  return g;
+}
+
+test('relay: create/mode relay accepted; mode relay in room and lobby', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = mkHub();
+  const obs = stranger(hub, 'Zed');
+
+  // create with mode relay directly
+  const a = stranger(hub, 'Alice');
+  hub.message(a.cid, { t: 'create', public: true, mode: 'relay' });
+  assert.equal(lastOf(a.msgs, 'room').mode, 'relay', 'room.mode = relay on create');
+  assert.ok(lastOf(obs.msgs, 'lobby').rooms.some(r => r.mode === 'relay'), 'lobby lists relay room');
+
+  // mode switch to relay on a waiting room
+  const b = stranger(hub, 'Bob');
+  hub.message(b.cid, { t: 'create', public: true });
+  hub.message(b.cid, { t: 'mode', mode: 'relay' });
+  assert.equal(lastOf(b.msgs, 'room').mode, 'relay', 'mode switch to relay');
+
+  hub.dispose();
+});
+
+test('relay: snapshot and stateMsg carry relay for owner, opponent, spectator', (t) => {
+  const g = relayRoom(t, 2);
+  const [alice, bob] = g.ps;
+  g.hub.message(alice.cid, { t: 'start' });
+
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });   // spectator
+
+  for (const [who, label] of [[alice, 'owner'], [bob, 'opponent']]) {
+    const st = lastOf(who.msgs, 'state');
+    assert.ok(st && st.state.relay, label + ' snapshot has relay');
+    assert.strictEqual(st.state.relay.carrier, null, label + ' carrier null at start');
+    assert.equal(typeof st.state.relay.spot, 'number', label + ' spot is number');
+    assert.ok(Array.isArray(st.state.relay.score) && st.state.relay.score.length === 4, label + ' score[4]');
+    assert.equal(typeof st.state.relay.live, 'boolean', label + ' live is boolean');
+  }
+  const dSt = lastOf(dave.msgs, 'state');
+  assert.ok(dSt && dSt.state.relay, 'spectator snapshot has relay');
+
+  g.hub.dispose();
+});
+
+test('relay: getResult relay shape; room carries result', (t) => {
+  const g = relayRoom(t, 1, 7);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'relay game ended');
+  const r = over.result;
+  assert.equal(r.mode, 'relay');
+  assert.ok(Array.isArray(r.score) && r.score.length === 4, 'score array[4]');
+  assert.ok(r.score.every(Number.isInteger), 'score entries are integers');
+  assert.ok(typeof r.rounds === 'number' && r.rounds >= 1 && r.rounds <= rules.RELAY_ROUNDS, 'rounds in range');
+  assert.equal(typeof r.cap, 'boolean', 'cap is boolean');
+  assert.equal(typeof r.draw, 'boolean', 'draw is boolean');
+  if (r.cap)  assert.ok(r.score.every(s => s < rules.RELAY_WIN), 'cap: nobody reached RELAY_WIN');
+  if (!r.cap) assert.ok(r.score.some(s => s >= rules.RELAY_WIN), '!cap: someone reached RELAY_WIN');
+  assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room carries result');
+  g.hub.dispose();
+});
+
+test('relay: co-op getResult unchanged', (t) => {
+  const gc = coopRoom(t, 1, 7);
+  gc.hub.message(gc.ps[0].cid, { t: 'start' });
+  const overC = playOut(t, gc.ps[0].msgs);
+  assert.ok(overC, 'coop game ended');
+  assert.equal(overC.result.mode, 'coop', 'coop result mode unchanged');
+  assert.ok(Array.isArray(overC.result.kills), 'coop kills array');
+  gc.hub.dispose();
+});
+
+test('relay: disconnected carrier → bot takeover keeps the token', (t) => {
+  // Set up: Alice (pid 0) is the carrier at her first turn
+  const r = withSetup(state => {
+    if (state.mode !== 'relay') return;
+    state.relay.carrier = 0;
+    state.relay.at = null;
+    state.relay.live = false;
+  });
+  const g = relayRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+
+  // After rollActions fires setup, Alice is the carrier
+  const st0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(st0.relay.carrier, 0, 'Alice is the carrier');
+
+  // Alice disconnects
+  g.hub.close(alice.cid);
+  assert.equal(lastOf(bob.msgs, 'room').seats[0].connected, false, 'Alice seat disconnected');
+
+  // Before grace: no takeover
+  t.mock.timers.tick(GRACE_MS - 1);
+  assert.ok(!eventsOf(bob.msgs).some(e => e.type === 'botTakeover' && e.pid === 0));
+
+  // Grace expires: bot takes over
+  t.mock.timers.tick(1);
+  const st1 = lastOf(bob.msgs, 'state');
+  assert.ok(st1.events.some(e => e.type === 'botTakeover' && e.pid === 0));
+  // Token still with Alice's figure (pid 0 — now bot-driven)
+  assert.equal(st1.state.relay.carrier, 0, 'token stays with seat 0 after takeover');
+
+  g.hub.dispose();
+});
+
+test('relay: reconnect within grace while awaiting respawn', (t) => {
+  // Kill Alice (pid 0) at her first turn via withSetup
+  const r = withSetup(state => {
+    if (state.mode !== 'relay') return;
+    state.players[0].alive = false;
+    state.players[0].hp = 0;
+    // If Alice were the carrier, drop the token (relay ensures valid state)
+    if (state.relay && state.relay.carrier === 0) {
+      state.relay.carrier = null;
+      state.relay.at = state.players[0].node;
+    }
+  });
+  const g = relayRoom(t, 2, 7, r);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+
+  // Alice's first turn fires setup: she's dead
+  const st0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(st0.players[0].alive, false, 'Alice starts dead');
+
+  // Alice disconnects
+  g.hub.close(alice.cid);
+
+  // Reconnect within grace: no takeover yet
+  t.mock.timers.tick(GRACE_MS - 1);
+  const { fn, msgs } = mkSend();
+  const cid = g.hub.open(fn);
+  g.hub.message(cid, { t: 'hello', token: 'tok0', name: 'Alice' });
+  const rm = lastOf(msgs, 'room');
+  assert.equal(rm.status, 'playing', 'room still playing');
+  assert.equal(rm.seats[0].connected, true, 'Alice reconnected');
+  assert.equal(rm.seats[0].isBot, false, 'Alice is human, not bot-taken-over');
+  // No botTakeover for Alice
+  assert.ok(!eventsOf(alice.msgs).some(e => e.type === 'botTakeover' && e.pid === 0));
+
+  g.hub.dispose();
+});
+
+test('relay: last competing human leaves with spectator → match continues; nobody left → room deleted', (t) => {
+  const g = relayRoom(t, 1);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });
+  assert.equal(lastOf(dave.msgs, 'room').seats.length, 5, 'Dave spectating');
+
+  // Alice (last competing human) leaves
+  g.hub.message(alice.cid, { t: 'leave' });
+  assert.equal(g.hub.roomCount(), 1, 'room survives: Dave still there');
+  assert.equal(lastOf(dave.msgs, 'room').status, 'playing', 'match still playing');
+
+  // Dave also leaves → nobody left → abandon timer fires
+  g.hub.message(dave.cid, { t: 'leave' });
+  advance(t, ABANDON_MS + 1000, 1000);
+  assert.equal(g.hub.roomCount(), 0, 'room deleted after everyone left');
+});
+
+test('relay: played-out match ends with relay result; winner, cap, draw consistent with final state', (t) => {
+  // 1 human + 3 bots: plays to completion (multi=true so state.over is always 'end')
+  const g = relayRoom(t, 1, 7);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'game ended');
+  const r = over.result;
+  assert.equal(r.mode, 'relay', 'relay mode on result');
+  const finSt = alice.msgs.find(m => m.t === 'state' && m.events.some(e => e.type === 'over')).state;
+  assert.equal(finSt.over, 'end', 'multiplayer: state.over is always end');
+  // winner consistency
+  assert.equal(finSt.winner, over.winner, 'finSt.winner matches over.winner');
+  // cap/draw consistency
+  assert.equal(r.cap ? r.score.every(s => s < rules.RELAY_WIN) : r.score.some(s => s >= rules.RELAY_WIN), true, 'cap consistent with scores');
+  assert.equal(r.draw, over.winner === null, 'draw ↔ winner null');
+  // rounds: at most RELAY_ROUNDS
+  assert.ok(r.rounds <= rules.RELAY_ROUNDS, 'rounds ≤ RELAY_ROUNDS');
+  assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room result matches over.result');
+  g.hub.dispose();
+});

@@ -81,7 +81,7 @@ export function joinRoom(code) {
 }
 
 // Game modes a room can have (rules.js MODES); anything else is sent as 'versus'.
-export const MODES = ['versus', 'teams', 'coop', 'infection'];
+export const MODES = ['versus', 'teams', 'coop', 'infection', 'relay'];
 
 export function createRoom(isPublic, mode) {
   leftCode = null;
