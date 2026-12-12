@@ -1,5 +1,5 @@
 import { useState, useEffect, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate } from './net.js';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, createRoom as netCreate, MODES } from './net.js';
 import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import { useLang } from './i18n.js';
 import Demo from './Demo.jsx';
@@ -21,7 +21,7 @@ export default function Lobby({ navigate }) {
   const [nameError, setNameError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [codeInput, setCodeInput] = useState('');
-  const [mode, setMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === 'coop' ? 'coop' : 'versus'; } catch { return 'versus'; } });
+  const [mode, setMode] = useState(() => { try { const m = localStorage.getItem(MODE_KEY); return MODES.includes(m) ? m : 'versus'; } catch { return 'versus'; } });
   function pickMode(m) { setMode(m); try { localStorage.setItem(MODE_KEY, m); } catch {} }
 
   function submitName(e) {

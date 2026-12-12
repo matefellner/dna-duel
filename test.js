@@ -3798,3 +3798,62 @@ test('teams bots: skip enemy public mines, walk over a teammate\'s', () => {
     assert.notStrictEqual(G2.botAction(foe, 0).type, 'move', prof + ': no walk through enemy mines');
   }
 });
+
+// --- teams 2v2: web client result helpers (web/src/teams.mjs, pure ESM) ---
+const loadTeamsUi = () => import('./web/src/teams.mjs');
+
+test('web: co-op record ignores a teams result', async () => {
+  const { coopResult } = await loadTeamsUi();
+  const coopState = { mode: 'coop', players: [{ id: 0 }, { id: 1 }], stats: { roundsSurvived: 7, zombiesKilled: 3, kills: { 0: 2, 1: 1 } } };
+  // a co-op result from the server is used as is
+  const res = { mode: 'coop', rounds: 9, zombiesKilled: 4, kills: [3, 1] };
+  assert.deepStrictEqual(coopResult({ result: res }, coopState), res);
+  // a teams result (host switched the rematch to co-op) never becomes a co-op record
+  const teams = { mode: 'teams', winTeam: 1, teams: [0, 1, 0, 1] };
+  assert.strictEqual(coopResult({ result: teams }, null), null);
+  assert.strictEqual(coopResult({ result: teams }, coopState), null);
+  // a result without mode / without numeric rounds is not a co-op result either
+  assert.strictEqual(coopResult({ result: { rounds: 'x', mode: 'coop' } }, null), null);
+  assert.strictEqual(coopResult({ result: { rounds: 4 } }, null), null);
+  // no server result yet: built from the co-op state's stats, but never from a non-co-op state
+  assert.deepStrictEqual(coopResult({ result: null }, coopState), { rounds: 7, zombiesKilled: 3, kills: [2, 1] });
+  assert.strictEqual(coopResult({ result: null }, { mode: 'teams', players: [], stats: { roundsSurvived: 2 } }), null);
+  assert.strictEqual(coopResult({}, null), null);
+});
+
+test('web: teams outcome from result.teams, not seat.team', async () => {
+  const { teamsResult, teamOutcome } = await loadTeamsUi();
+  const res = { mode: 'teams', winTeam: 1, teams: [0, 1, 0, 1] };
+  // room.result wins; a co-op / null room.result falls back to the over state
+  assert.deepStrictEqual(teamsResult({ result: res }, null), res);
+  const st = { mode: 'teams', over: 'end', winTeam: 0, players: [{ team: 0 }, { team: 1 }, { team: 0 }, { team: 1 }] };
+  assert.deepStrictEqual(teamsResult({ result: null }, st), { mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] });
+  assert.deepStrictEqual(teamsResult({ result: { mode: 'coop', rounds: 3 } }, st), { mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] });
+  assert.strictEqual(teamsResult({ result: null }, { mode: 'teams', over: null, winTeam: null, players: [] }), null);
+  assert.strictEqual(teamsResult({ result: { mode: 'coop', rounds: 3 } }, null), null);
+  // match seats: win / lose by their team in the result
+  assert.deepStrictEqual(teamOutcome(res, 1), { key: 'end_team_win', n: 2 });
+  assert.deepStrictEqual(teamOutcome(res, 3), { key: 'end_team_win', n: 2 });
+  assert.deepStrictEqual(teamOutcome(res, 0), { key: 'end_team_lose', n: 2 });
+  // spectators / newcomers (no match seat): "Team n won"
+  assert.deepStrictEqual(teamOutcome(res, -1), { key: 'end_team_n_win', n: 2 });
+  assert.deepStrictEqual(teamOutcome(res, 5), { key: 'end_team_n_win', n: 2 });
+  // no winner (cannot happen in play) / no result
+  assert.deepStrictEqual(teamOutcome({ mode: 'teams', winTeam: null, teams: [0, 1, 0, 1] }, 0), { key: 'end_match_over', n: 0 });
+  assert.strictEqual(teamOutcome(null, 0), null);
+  assert.strictEqual(teamOutcome({ mode: 'coop', rounds: 2 }, 0), null);
+});
+
+test('web: room team groups', async () => {
+  const { teamGroups } = await loadTeamsUi();
+  const s = (name, team, you) => ({ name, team, you: !!you });
+  const g = teamGroups([s('A', 0, true), s('B', 1), s('C', 0)]);
+  assert.deepStrictEqual(g.map(x => x.seats.map(y => y && y.name)), [['A', 'C'], ['B', null]]);
+  assert.deepStrictEqual(g.map(x => x.mine), [true, false]);
+  assert.deepStrictEqual(g.map(x => x.over), [false, false]);
+  // re-pairing: a group may hold 3 (over-full), the other shows two bot slots; null / missing team counts as team 0
+  const h = teamGroups([s('A', 0), s('B', 0), s('C', 0, true), s('D', null)]);
+  assert.deepStrictEqual(h.map(x => x.seats.map(y => y && y.name)), [['A', 'B', 'C', 'D'], [null, null]]);
+  assert.deepStrictEqual(h.map(x => x.over), [true, false]);
+  assert.deepStrictEqual(h.map(x => x.team), [0, 1]);
+});

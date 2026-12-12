@@ -302,14 +302,16 @@ export function epicInfo(s, p, me, t) {
   const ep = G.epicOf ? G.epicOf(s, p.id) : null;
   if (!ep) return null;
   const own = me === p.id;
+  // teams: a teammate's mine epic also shows its uses left (the server sends them to the team only)
+  const allyMine = !own && s.mode === 'teams' && ep.cat === 'mine' && me >= 0 && !!G.sameTeam && G.sameTeam(s, p.id, me);
   const tier = tr('epic_tier_' + ep.tier), cat = tr('epic_cat_' + ep.cat);
   const left = own ? Math.max(0, ep.until - s.round) : null;
-  const uses = own && ep.left !== null && ep.left !== undefined ? tr('bonus_epic_uses', { n: ep.left }) : '';
+  const uses = (own || allyMine) && ep.left !== null && ep.left !== undefined ? tr('bonus_epic_uses', { n: ep.left }) : '';
   return {
     type: 'epic', cat: ep.cat, tier: ep.tier, left, short: '',
-    chip: own ? tr('bonus_epic_chip_own', { tier, cat, n: left }) + uses : tr('bonus_epic_chip', { tier, cat }),
+    chip: own ? tr('bonus_epic_chip_own', { tier, cat, n: left }) + uses : tr('bonus_epic_chip', { tier, cat }) + uses,
     title: tr('bonus_epic_title', { tier, cat, desc: tr('epic_' + ep.cat + '_' + ep.tier) }) +
-      (own ? ' ' + tr('bonus_epic_title_own', { n: left }) + uses : '')
+      (own ? ' ' + tr('bonus_epic_title_own', { n: left }) + uses : uses)
   };
 }
 
@@ -485,9 +487,19 @@ export function createBoard(svg, opts) {
     return r;
   }
   // Mines the local viewer may see (the server already strips foreign hidden ones; the demo does not).
-  // Co-op: teammates' hidden mines are shown too.
+  // Co-op and teams: teammates' hidden mines are shown too.
   function visibleMines() {
-    return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || S.over !== null || S.mode === 'coop'));
+    return (S.mines || []).filter(m => S.round < m.until && (!m.hidden || m.owner === me || mateOf(m.owner) || S.over !== null || S.mode === 'coop'));
+  }
+  // pid is on the local player's team (me included); spectators (me = -1) have no team.
+  function mateOf(pid) { return me >= 0 && (pid === me || (!!G.sameTeam && G.sameTeam(S, pid, me))); }
+  // pid is a teammate other than me (ally tip, no target / strike hints)
+  function allyOf(pid) { return pid !== me && mateOf(pid); }
+  // Walk / strike preview: a visible mine on nid stops the local player (mirrors rules.js mineTrap:
+  // not a teammate's mine, and no other living figure stands on it).
+  function trapAt(nid, vm) {
+    if (!vm.some(m => m.node === nid && !mateOf(m.owner))) return false;
+    return !S.players.some(p => p.id !== me && p.alive && p.node === nid);
   }
 
   // ---------------------------------------------------------------- board build
@@ -549,6 +561,7 @@ export function createBoard(svg, opts) {
     figEls = S.players.map(p => {
       const g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
+      el('circle', { r: FIG_R + 3.5, 'class': 'team-ring' }, g);   // teams mode only (renderFigs)
       drawFigToken(g, p.id, p.id === me ? tr('you') : String(p.id + 1));
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === me) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
@@ -570,6 +583,10 @@ export function createBoard(svg, opts) {
       g.style.display = p.alive ? '' : 'none';
       setFig(p.id, figPlace(p.id));
       g.classList.toggle('active', S.over === null && S.turn === p.id);
+      const team = S.mode === 'teams' && G.teamOf ? G.teamOf(S, p.id) : null;
+      const ring = g.querySelector('.team-ring');
+      ring.setAttribute('class', 'team-ring' + (team === 0 || team === 1 ? ' t' + team : ''));
+      ring.style.display = team === 0 || team === 1 ? '' : 'none';
       renderBadges(p);
     });
   }
@@ -780,8 +797,12 @@ export function createBoard(svg, opts) {
     visibleMines().forEach(m => {
       if (m.node !== id) return;
       const n = m.until - S.round;
-      if (m.owner === me) lines.push([['warn', tr(m.hidden && S.mode !== 'coop' ? 'tip_mine_own_hidden' : 'tip_mine_own', { n })]]);
-      else lines.push([['b', tr('tip_mine', { name: opts.name ? opts.name(m.owner) : String(m.owner + 1), n })]]);
+      const name = opts.name ? opts.name(m.owner) : String(m.owner + 1);
+      if (m.owner === me) {
+        const key = !m.hidden || S.mode === 'coop' ? 'tip_mine_own' : S.mode === 'teams' ? 'tip_mine_own_hidden_team' : 'tip_mine_own_hidden';
+        lines.push([['warn', tr(key, { n })]]);
+      } else if (allyOf(m.owner)) lines.push([tr('tip_mine_ally', { name, n })]);
+      else lines.push([['b', tr('tip_mine', { name, n })]]);
     });
     return lines;
   }
@@ -814,7 +835,7 @@ export function createBoard(svg, opts) {
         lines.push([tr('tip_move', { cost: r[id], free, left: S.actions - (r[id] - freeUse) })]);
         // Warn if the path crosses a visible enemy mine (the walk will stop there).
         const vm = visibleMines();
-        const hasMineOnPath = path.slice(1).some(nid => vm.some(m => m.node === nid && m.owner !== me));
+        const hasMineOnPath = path.slice(1).some(nid => trapAt(nid, vm));
         if (hasMineOnPath) lines.push([['warn', tr('tip_move_mine')]]);
       } else if (jumpMode()) {
         if (id !== S.players[me].node) lines.push([['warn', tr('tip_jump_out')]]);
@@ -831,7 +852,7 @@ export function createBoard(svg, opts) {
   // strike path warnings: a visible enemy mine or an epic on the way ends the move before the strike
   function strikeWarn(path, lines) {
     const vm = visibleMines(), way = path.slice(1, -1);
-    if (way.some(nid => vm.some(m => m.node === nid && m.owner !== me))) lines.push([['warn', tr('tip_move_mine')]]);
+    if (way.some(nid => trapAt(nid, vm))) lines.push([['warn', tr('tip_move_mine')]]);
     if (G.epicAt && way.some(nid => G.epicAt(S, nid))) lines.push([['warn', tr('tip_strike_epic')]]);
   }
 
@@ -851,8 +872,9 @@ export function createBoard(svg, opts) {
     if (bl.length) lines.push([tr('tip_fig_bonus', { bonuses: bl.map(x => x.chip).join(' · ') })]);
     const b = G.baseAt(S, pid);
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
-    if (S.mode === 'coop' && pid !== me) lines.push([tr('tip_ally')]);
-    if (pid !== me && canAct() && S.mode !== 'coop') {
+    const ally = pid !== me && (S.mode === 'coop' || allyOf(pid));
+    if (ally) lines.push([tr('tip_ally')]);
+    if (pid !== me && canAct() && !ally) {
       const sk = strikeSet()[p.node];
       if (sk !== undefined) {
         lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
@@ -997,7 +1019,24 @@ export function createBoard(svg, opts) {
       if (d > Math.max(c.r, tol)) return;
       // a tap inside a figure/zombie body picks it over the node underneath (nodes are as big or bigger)
       const score = d - c.r - (c.tgt && d <= c.r ? 1e4 : 0);
-      if (score < bestScore) { bestScore = score; best = c; }
+      if (score < bestScore) { bestScore = score; best = Object.assign({}, c, { d, inBody: d <= c.r }); }
+    });
+    return best;
+  }
+  // Teams: the teammate whose body the tap hits (nearest centre), or null. Checked before the actionable
+  // candidates so a reachable node within tap tolerance never wins a tap on a teammate and spends a move.
+  // (Co-op keeps its old behaviour: zombies stand on players' nodes there.)
+  function allyTap(cx, cy) {
+    if (!S || destroyed || S.mode === 'coop') return null;
+    const pt = toSvg(cx, cy);
+    if (!pt) return null;
+    let best = null;
+    S.players.forEach(p => {
+      const fg = figEls[p.id];
+      if (!p.alive || !fg || fg.style.display === 'none' || !allyOf(p.id)) return;
+      const q = figPlace(p.id);
+      const d = Math.hypot(q.x - pt.x, q.y - pt.y);
+      if (d <= FIG_R * q.k && (!best || d < best.d)) best = { d, hover: ev => onFigHover(p.id, ev) };
     });
     return best;
   }
@@ -1025,6 +1064,8 @@ export function createBoard(svg, opts) {
     e.stopPropagation();
     if (lpFired) { lpFired = false; return; }   // a long press shows the tooltip only
     const a = touchPick(e.clientX, e.clientY, true);
+    const mate = allyTap(e.clientX, e.clientY);
+    if (mate && !(a && a.tgt && a.inBody && a.d < mate.d)) { mate.hover(e); return; }
     if (a) { a.act(e); return; }
     const c = touchPick(e.clientX, e.clientY, false);
     if (c) c.hover(e); else clearHover();

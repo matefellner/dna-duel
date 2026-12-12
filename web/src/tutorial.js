@@ -290,6 +290,31 @@ return [
       tText(s, 300, 160, lbls[5], 'mid');
       return s;
     }
+  },
+  {
+    title: tr('tut10_title'),
+    text: tr('tut10_text').split('|'),
+    pic() {
+      const lbls = tr('tut10_lbl').split('|');
+      const s = tSvg(600, 170);
+      // teams 2v2: one strand per team (front + back start), team rings; no shot between teammates
+      const rows = [{ y: 50, team: 0, pids: [0, 2] }, { y: 125, team: 1, pids: [1, 3] }];
+      const xs = [180, 355, 530];
+      rows.forEach(r => {
+        tBond(s, [xs[0] - 40, r.y], [xs[2] + 40, r.y]);
+        [xs[0], xs[2]].forEach((x, k) => {
+          const f = el('g', { 'class': 'fig', transform: 'translate(' + x + ' ' + r.y + ') scale(0.8)' }, s);
+          el('circle', { r: 27.5, 'class': 'team-ring t' + r.team }, f);
+          drawFigToken(f, r.pids[k], r.pids[k] === 0 && figLabel ? figLabel[0] : String(r.pids[k] + 1));   // board labels
+        });
+        tText(s, 60, r.y, lbls[r.team], 'mid big');
+      });
+      // teammates 0 and 2: an aim line, crossed out
+      el('line', { x1: xs[0] + 26, y1: 50, x2: xs[2] - 26, y2: 50, 'class': 'aim' }, s);
+      el('path', { d: 'M' + (xs[1] - 12) + ' 38L' + (xs[1] + 12) + ' 62M' + (xs[1] + 12) + ' 38L' + (xs[1] - 12) + ' 62', 'class': 'tut-x' }, s);
+      tText(s, xs[1], 85, lbls[2], 'mid hit');
+      return s;
+    }
   }
 ];}  // end buildTUT
 

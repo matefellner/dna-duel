@@ -80,14 +80,22 @@ export function joinRoom(code) {
   return send({ t: 'join', code });
 }
 
+// Game modes a room can have (rules.js MODES); anything else is sent as 'versus'.
+export const MODES = ['versus', 'teams', 'coop'];
+
 export function createRoom(isPublic, mode) {
   leftCode = null;
-  return send({ t: 'create', public: isPublic, mode: mode === 'coop' ? 'coop' : 'versus' });
+  return send({ t: 'create', public: isPublic, mode: MODES.includes(mode) ? mode : 'versus' });
 }
 
-// Host only, room not playing: switch the next match's mode ('versus' | 'coop').
+// Host only, room not playing: switch the next match's mode (one of MODES).
 export function setRoomMode(mode) {
   return send({ t: 'mode', mode });
+}
+
+// Room not playing: own team for the next teams match (0 = Team 1, 1 = Team 2).
+export function setTeam(team) {
+  return send({ t: 'team', team });
 }
 
 export function clearError() {

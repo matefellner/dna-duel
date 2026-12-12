@@ -8,6 +8,7 @@
   --shadow: 0 6px 24px rgba(60, 45, 20, .12);
   --f0: #ec2f8c; --f1: #0ea5b7; --f2: #ff6d1a; --f3: #7cc414;
   --zombie: #8fae5a; --zombie-edge: #2f3d1a; --zombie-ink: #3f6212; --zombie-soft: rgba(132, 204, 22, .14); --zombie-eye: #b91c1c;
+  --team-0: #2563eb; --team-1: #b45309; --team-0-soft: rgba(37, 99, 235, .10); --team-1-soft: rgba(180, 83, 9, .10);
 }
 :root[data-theme="dark"] {
   --bg: #0e1120; --bg2: #1b2038;
@@ -18,6 +19,7 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, .35);
   --f0: #ff3d9a; --f1: #14bccf; --f2: #ff7a2e; --f3: #8fd61f;
   --zombie: #7d9a4a; --zombie-edge: #0b1006; --zombie-ink: #bef264; --zombie-soft: rgba(132, 204, 22, .16); --zombie-eye: #ff4d4d;
+  --team-0: #6ea8ff; --team-1: #fbbf24; --team-0-soft: rgba(110, 168, 255, .12); --team-1-soft: rgba(251, 191, 36, .12);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -257,13 +259,31 @@ main.room-loading, main.room-notice, main.room-name-prompt {
   padding: 2px 8px; border-radius: 999px; border: 1px solid var(--panel-border); color: var(--muted); vertical-align: middle;
 }
 .mode-badge.coop { color: var(--zombie-ink); border-color: var(--zombie-ink); background: var(--zombie-soft); }
+.mode-badge.teams { color: var(--team-0); border-color: var(--team-0); background: var(--team-0-soft); }
 h1 small .mode-badge { margin-left: 8px; font-size: 10px; }
 .room-table .mode-badge { margin-left: 6px; }
 .mode-switch { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }
 .mode-switch button { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; cursor: pointer; }
-.mode-switch button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+.mode-switch button[aria-pressed="true"], .mode-switch button[aria-checked="true"] { background: var(--btn); color: var(--btn-text); }
 .mode-switch button:disabled { cursor: default; opacity: .6; }
 .mode-switch button:focus-visible { outline: 2.5px solid var(--reach); outline-offset: -2px; }
 .create-menu .mode-switch { margin-bottom: 4px; }
 .mode-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mode-row .mode-desc { font-size: 13px; }
+.mode-switch button { white-space: nowrap; }
+@media (max-width: 420px) { .mode-switch button { padding: 6px 9px; font-size: 12.5px; } }
+
+/* ---- Teams 2v2: waiting-room groups ---- */
+.team-groups { display: flex; flex-direction: column; gap: 10px; }
+.team-group { border: 1px solid var(--panel-border); border-left: 4px solid var(--team-0); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.team-group.t1 { border-left-color: var(--team-1); }
+.team-group.mine { background: var(--team-0-soft); }
+.team-group.t1.mine { background: var(--team-1-soft); }
+.team-group.over { border-color: #d63838; border-left-width: 4px; }
+.team-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 700; }
+.team-head .team-name { color: var(--team-0); }
+.team-group.t1 .team-head .team-name { color: var(--team-1); }
+.team-head .team-mine { font-weight: 400; color: var(--muted); }
+.team-head .team-over { font-weight: 600; color: #d63838; }
+.team-head .btn { margin-left: auto; }
+.seat.bot { opacity: .6; border-style: dashed; background: transparent; }

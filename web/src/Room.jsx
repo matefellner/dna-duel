@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom, setRoomMode } from './net.js';
+import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom, setRoomMode, setTeam } from './net.js';
 import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import Game from './Game.jsx';
 import { useLang } from './i18n.js';
+import { isCoopResult, isTeamsResult, teamOutcome, teamGroups } from './teams.mjs';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 const MAX_SEATS = 4;
@@ -188,6 +189,30 @@ export default function Room({ code, navigate }) {
 
   const nextSeats = ended ? room.seats.filter(s => s.next) : room.seats;
   const slots = Array.from({ length: MAX_SEATS }, (_, i) => nextSeats[i] || null);
+  const teams = room.mode === 'teams';
+  const mySeat = nextSeats.find(x => x.you) || null;   // holds a seat for the next match: may pick a team
+  // One seat row. Teams: the number is the match seat the player will get (team 0 → 1, 3; team 1 → 2, 4;
+  // only while the group is not over-full), an empty slot is a bot.
+  function seatItem(seat, idx, teamSlot) {
+    const num = teamSlot && idx >= MAX_SEATS ? '' : idx + 1;
+    return (
+      <li key={idx} className={`seat ${seat ? 'occupied' : teamSlot ? 'empty bot' : 'empty'} ${seat?.you ? 'you' : ''} ${!seat?.connected && seat ? 'disconnected' : ''}`}>
+        <span className="seat-num">{num}</span>
+        {seat ? (
+          <>
+            <span className="seat-name">
+              {seat.name}
+              {seat.you && <span className="you-tag">{t('you_tag')}</span>}
+              {seat === hostSeat && <span className="host-tag"> ★</span>}
+            </span>
+            {!seat.connected && <span className="seat-status muted">{t('reconnecting_tag')}</span>}
+          </>
+        ) : (
+          <span className="seat-name muted">{teamSlot ? t('team_slot_bot') : t('seat_empty')}</span>
+        )}
+      </li>
+    );
+  }
 
   return (
     <div className="page">
@@ -215,13 +240,17 @@ export default function Room({ code, navigate }) {
             {isHost
               ? <ModeSwitch mode={room.mode} onPick={m => { clearError(); setRoomMode(m); }} />
               : <ModeBadge mode={room.mode} />}
-            <span className="muted mode-desc">{t(room.mode === 'coop' ? 'mode_coop_desc' : 'mode_versus_desc')}</span>
+            <span className="muted mode-desc">{t('mode_' + (['coop', 'teams'].includes(room.mode) ? room.mode : 'versus') + '_desc')}</span>
           </div>
 
           {ended && (() => {
             const w = room.winner;
             const res = room.result;
-            const winnerLine = res
+            // the result's own mode decides (the host may already have switched the next match's mode)
+            const to = isTeamsResult(res) ? teamOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
+            const winnerLine = to
+              ? t(to.key, { n: to.n })
+              : isCoopResult(res)
               ? t('coop_end_title', { n: res.rounds })
               : w === null || w === undefined
               ? t('end_bots_win')
@@ -230,28 +259,32 @@ export default function Room({ code, navigate }) {
           })()}
           {errMsg && <p className="field-error" role="alert">{errMsg}</p>}
 
-          <ul className="seat-list" aria-label={t('col_players')}>
-            {slots.map((seat, i) => (
-              <li key={i} className={`seat ${seat ? 'occupied' : 'empty'} ${seat?.you ? 'you' : ''} ${!seat?.connected && seat ? 'disconnected' : ''}`}>
-                {seat ? (
-                  <>
-                    <span className="seat-num">{i + 1}</span>
-                    <span className="seat-name">
-                      {seat.name}
-                      {seat.you && <span className="you-tag">{t('you_tag')}</span>}
-                      {seat === hostSeat && <span className="host-tag"> ★</span>}
-                    </span>
-                    {!seat.connected && <span className="seat-status muted">{t('reconnecting_tag')}</span>}
-                  </>
-                ) : (
-                  <>
-                    <span className="seat-num">{i + 1}</span>
-                    <span className="seat-name muted">{t('seat_empty')}</span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          {teams ? (
+            <div className="team-groups">
+              {teamGroups(nextSeats).map(g => (
+                <section key={g.team} className={'team-group t' + g.team + (g.mine ? ' mine' : '') + (g.over ? ' over' : '')}
+                  aria-label={t(g.team ? 'team_2' : 'team_1')}>
+                  <div className="team-head">
+                    <span className="team-name">{t(g.team ? 'team_2' : 'team_1')}</span>
+                    {g.mine && <span className="team-mine">· {t('team_yours')}</span>}
+                    {g.over && <span className="team-over">· {t('team_overfull')}</span>}
+                    {mySeat && !g.mine && (
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => { clearError(); setTeam(g.team); }}>
+                        {t('team_switch')}
+                      </button>
+                    )}
+                  </div>
+                  <ul className="seat-list">
+                    {g.seats.map((seat, i) => seatItem(seat, g.team + 2 * i, true))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <ul className="seat-list" aria-label={t('col_players')}>
+              {slots.map((seat, i) => seatItem(seat, i, false))}
+            </ul>
+          )}
 
           <div className="waiting-actions">
             {isHost && (

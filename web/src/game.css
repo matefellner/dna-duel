@@ -14,6 +14,7 @@
   --room-text: #ffffff; --hbond: #5d6272;
   --f0: #ec2f8c; --f1: #0ea5b7; --f2: #ff6d1a; --f3: #7cc414;
   --fig-outer: #141726; --fig-inner: #ffffff;
+  --team-0: #2563eb; --team-1: #b45309;
   --reach: #e8368f; --reach-fill: rgba(232, 54, 143, .16);
   --heal: #e23b4e; --weapon: #2b2f3a; --burst: #f59e0b; --burst-dark: #7a4a00; --speed: #0891b2; --speed-ink: #ffffff;
   --shield: #aeb8c6; --shield-shine: #f1f4f8; --shield-edge: #36404f; --shield-ring: #64748b;
@@ -39,6 +40,7 @@
   --room-text: #ffffff; --hbond: #b6bdd0;
   --f0: #ff3d9a; --f1: #14bccf; --f2: #ff7a2e; --f3: #8fd61f;
   --fig-outer: #05060c; --fig-inner: #ffffff;
+  --team-0: #6ea8ff; --team-1: #fbbf24;
   --reach: #ff4fa3; --reach-fill: rgba(255, 79, 163, .18);
   --heal: #ff5468; --weapon: #3a3f4d; --burst: #fbbf24; --burst-dark: #4a2c00; --speed: #22d3ee; --speed-ink: #062a33;
   --shield: #b9c3d1; --shield-shine: #ffffff; --shield-edge: #05060c; --shield-ring: #b9c3d1;
@@ -100,6 +102,7 @@
 .tut-lbl.muted { fill: var(--muted); font-weight: 500; }
 .tut-lbl.big { font-size: 17px; font-weight: 800; }
 .tut-lbl.hit { fill: var(--hit); }
+.tut-x { fill: none; stroke: var(--hit); stroke-width: 4; stroke-linecap: round; }
 .tut-lead { stroke: var(--muted); stroke-width: 1.2; fill: none; }
 .tut-die { fill: var(--atom-bg); stroke: var(--panel-border); stroke-width: 2; }
 .tut-die.hit { stroke: var(--hit); stroke-width: 3; }
@@ -140,7 +143,7 @@ main.game-main {
 .timer.mine { font-size: 17px; font-weight: 600; color: var(--text); padding: 6px 10px; border-radius: 10px; border: 1px solid var(--reach); background: var(--reach-fill); }
 .timer.mine b { font-size: 20px; }
 .timer.low b { color: var(--hit); }
-.end-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--panel-border); background: var(--bg); }
+.end-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--panel-border); background: var(--bg); }
 .ov-buttons { display: flex; flex-direction: column; gap: 8px; }
 .overlay button.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }
 .overlay button:focus-visible, .buttons button:focus-visible { outline: 2.5px solid var(--reach); outline-offset: 2px; }
@@ -289,6 +292,10 @@ main.game-main {
 .fig text { fill: #ffffff; font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none;
   paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-width: 3px; }
 .fig .ring { fill: none; stroke-width: 3; opacity: 0; }
+/* teams 2v2: solid team ring just outside the body (under the badges; the pulsing turn ring sits further out) */
+.fig .team-ring { fill: none; stroke-width: 4.5; pointer-events: none; }
+.fig .team-ring.t0 { stroke: var(--team-0); }
+.fig .team-ring.t1 { stroke: var(--team-1); }
 .fig.active .ring { opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { stroke-opacity: .9; } 50% { stroke-opacity: .2; } }
 .fig.target { cursor: crosshair; }
@@ -391,6 +398,8 @@ main.game-main {
   .tut { padding: 8px; }
   .tut-card { padding: 14px 14px 12px; max-height: calc(100vh - 16px); }
   .tut-btn { min-width: 0; }
+  .tut-dots { flex-wrap: wrap; justify-content: center; min-width: 0; }
+  .tut-dots button { width: 18px; }
 }
 /* portrait phone: the turn controls become a fixed bottom bar; the page pads for it */
 @media (max-width: 700px) and (min-height: 501px) {
@@ -474,3 +483,15 @@ main.game-main {
 .end-banner .mode-switch button { padding: 4px 10px; font-size: 12px; }
 .overlay .mode-switch button { flex: none; border-radius: 0; padding: 6px 14px; font-size: 14px; background: transparent; color: var(--text); }
 .overlay .mode-switch button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+
+/* --- teams 2v2: player list groups, chips, team pick on the end screen --- */
+.players li.team-head { display: flex; gap: 6px; padding: 4px 8px 0; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .5px; color: var(--team-0); border: 0; text-decoration: none; opacity: 1; }
+.players li.team-head.t1 { color: var(--team-1); }
+.chip.team-0 { outline: 3px solid var(--team-0); outline-offset: 1px; }
+.chip.team-1 { outline: 3px solid var(--team-1); outline-offset: 1px; }
+.team-pick { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+.team-pick .team-name { font-weight: 700; color: var(--team-0); }
+.team-pick .team-name.t1 { color: var(--team-1); }
+.team-pick button { flex: none; padding: 4px 10px; font-size: 13px; }
+.end-banner .team-pick { margin-top: 0; justify-content: flex-start; font-size: 13px; }

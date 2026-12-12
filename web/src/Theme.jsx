@@ -74,22 +74,24 @@ export function Title({ sub }) {
   );
 }
 
-// Game mode (multiplayer rooms): a small badge, and the host's two-button switch.
+// Game mode (multiplayer rooms): a small badge, and the host's three-button switch.
+const MODE_LIST = ['versus', 'teams', 'coop'];
+const modeKey = m => (MODE_LIST.includes(m) ? m : 'versus');
 export function ModeBadge({ mode }) {
   const [, , t] = useLang();
-  const coop = mode === 'coop';
-  return <span className={'mode-badge ' + (coop ? 'coop' : 'versus')} title={t(coop ? 'mode_coop_desc' : 'mode_versus_desc')}>{t(coop ? 'mode_coop' : 'mode_versus')}</span>;
+  const m = modeKey(mode);
+  return <span className={'mode-badge ' + m} title={t('mode_' + m + '_desc')}>{t('mode_' + m)}</span>;
 }
 // inMenu: rendered inside a role="menu" (lobby create menu): the buttons are menuitemradio items of a group.
 export function ModeSwitch({ mode, onPick, disabled, inMenu }) {
   const [, , t] = useLang();
   return (
     <div className="mode-switch" role="group" aria-label={t('mode_aria')}>
-      {['versus', 'coop'].map(m => (
+      {MODE_LIST.map(m => (
         <button key={m} type="button" disabled={disabled}
           {...(inMenu ? { role: 'menuitemradio', 'aria-checked': mode === m } : { 'aria-pressed': mode === m })}
-          title={t(m === 'coop' ? 'mode_coop_desc' : 'mode_versus_desc')}
-          onClick={() => { if (mode !== m) onPick(m); }}>{t(m === 'coop' ? 'mode_coop' : 'mode_versus')}</button>
+          title={t('mode_' + m + '_desc')}
+          onClick={() => { if (mode !== m) onPick(m); }}>{t('mode_' + m)}</button>
       ))}
     </div>
   );

@@ -2,11 +2,12 @@
 // The server is the only source of truth: clicks send intents (move / shoot / jump / mine / strike / end) and the
 // next `state` message decides. Engine globals from /rules.js are used for display only.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { subscribe, getSnapshot, send, setRoomMode } from './net.js';
+import { subscribe, getSnapshot, send, setRoomMode, setTeam } from './net.js';
 import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import { createBoard, bonusList, describeNode, BASES, ITEMS, figColor, boltPath, chevronPath, crossPath, shieldPath, drawItem, drawEpic } from './board.js';
 import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
+import { coopResult, teamsResult, teamOutcome } from './teams.mjs';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf, canSwordStrike (rules.js)
@@ -20,13 +21,6 @@ const isZid = tid => typeof tid === 'string' && tid[0] === 'z';
 
 function readRecord() {
   try { const r = JSON.parse(localStorage.getItem(RECORD_KEY) || 'null'); return r && typeof r.rounds === 'number' ? r : null; } catch { return null; }
-}
-// Co-op result: the server's (over event / room.result), else built from the state's stats.
-function coopResult(room, s) {
-  if (room.result) return room.result;
-  if (!s || !s.stats) return null;
-  const st = s.stats;
-  return { rounds: st.roundsSurvived || 0, zombiesKilled: st.zombiesKilled || 0, kills: s.players.map(p => (st.kills && st.kills[p.id]) || 0) };
 }
 
 // Icons drawn with the board's SVG helpers (mine item, tier-framed epic) for the side panel.
@@ -61,6 +55,22 @@ function Icon({ type }) {
 function BonusIcon({ b }) {
   if (b.type === 'epic') return <DrawnIcon cls="big" draw={n => drawEpic(n, b.cat, b.tier, 0, 0, 1)} />;
   return <Icon type={b.type} />;
+}
+
+// Player list order: teams mode groups the list (own team first with "Your team" / "Opponents" headers;
+// spectators "Team 1" / "Team 2"); other modes keep seat order. Header rows are { head, team }.
+function playerOrder(s, me, teams) {
+  if (!teams) return s.players;
+  const mine = me >= 0 && s.players[me] ? s.players[me].team : null;
+  const first = mine === 1 ? 1 : 0;
+  const out = [];
+  [first, 1 - first].forEach(tm => {
+    const ps = s.players.filter(p => (p.team === 1 ? 1 : 0) === tm);
+    if (!ps.length) return;
+    out.push({ head: mine === null ? (tm ? 'team_2' : 'team_1') : tm === mine ? 'team_yours' : 'team_opponents', team: tm });
+    out.push(...ps);
+  });
+  return out;
 }
 
 // Shared display-name logic: profile name for pure bots, name+(bot) for taken-over seats.
@@ -133,8 +143,11 @@ function renderLogEntry(entry, ctx) {
   if (tag === 'epicHeal') return tr(you('log_epic_heal', data.pid), { name: nm(data.pid, data.who) });
   if (tag === 'epicExpire') return tr(you('log_epic_expire', data.pid), { ...tierCat(tr, data), name: nm(data.pid, data.who) });
   if (tag === 'epicVanish') return tr('log_epic_vanish', { ...tierCat(tr, data), node });
-  if (tag === 'mineSet') return tr(you(data.hidden ? 'log_mine_set_hidden' : 'log_mine_set', data.pid), { name: nm(data.pid, data.who), node });
-  if (tag === 'mineGone') return tr(you(data.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', data.owner), { name: nm(data.owner, data.ow), node });
+  // teams: the owner's hidden-mine lines say "only your team sees it"
+  if (tag === 'mineSet') return tr(data.hidden && data.team && data.pid === me ? 'log_mine_set_hidden_team'
+    : you(data.hidden ? 'log_mine_set_hidden' : 'log_mine_set', data.pid), { name: nm(data.pid, data.who), node });
+  if (tag === 'mineGone') return tr(data.hidden && data.team && data.owner === me ? 'log_mine_gone_hidden_team'
+    : you(data.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', data.owner), { name: nm(data.owner, data.ow), node });
   if (tag === 'swordHit') {
     const outcome = !data.shielded ? tr('log_sword_dmg', { dmg: data.damage })
       : data.epicShield ? tr('log_sword_epic_shielded') : tr('log_sword_shielded');
@@ -160,6 +173,7 @@ function renderLogEntry(entry, ctx) {
     if (w === me) return tr('log_over_you');
     return tr('log_over_other', { name: nm(w, data.who) });
   }
+  if (tag === 'overTeam') return data.winTeam === 0 || data.winTeam === 1 ? tr('log_over_team', { n: data.winTeam + 1 }) : tr('end_match_over');
   if (tag === 'newmatch') return tr('log_newmatch_mp', { you: tr('you') });
   // co-op: zombie lines (one per attacking zombie, spawns / vanished drops merged per message)
   if (tag === 'zphase') return tr('log_z_phase', { n: data.n });
@@ -375,9 +389,9 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'epicVanish', data: { node: ev.node, cat: ev.cat, tier: ev.tier }, cls: 'sys' }]);
       } else if (ev.type === 'mineSet') {
         // co-op: hidden mines are seen by the whole team, so the log does not say "only you see it"
-        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop' }, cls: 'sys' }]);
+        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' }, cls: 'sys' }]);
       } else if (ev.type === 'mineGone') {
-        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop' }, cls: 'sys' }]);
+        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' }, cls: 'sys' }]);
       } else if (ev.type === 'swordHit') {
         const tgt = snap(st, ev.target);
         const data = { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] };
@@ -398,8 +412,10 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'takeover', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'humanBack') {
         pushLog([{ tag: 'humanBack', data: { pid, who }, cls: 'sys' }]);
-      } else if (ev.type === 'over' && ev.result) {
+      } else if (ev.type === 'over' && ev.result && ev.result.mode === 'coop') {
         pushLog([{ tag: 'zover', data: { rounds: ev.result.rounds, zombiesKilled: ev.result.zombiesKilled }, cls: 'big' }]);
+      } else if (ev.type === 'over' && ev.result && ev.result.mode === 'teams') {
+        pushLog([{ tag: 'overTeam', data: { winTeam: ev.result.winTeam }, cls: 'big' }]);
       } else if (ev.type === 'over') {
         const w = ev.winner;
         pushLog([{ tag: 'over', data: { winner: w, who: w != null ? snap(st, w) : null }, cls: 'big' }]);
@@ -676,16 +692,22 @@ export default function Game({ room, code, onLeave }) {
   const winner = room.status === 'ended' ? room.winner : (s && s.winner !== undefined ? s.winner : null);
   const isHost = me >= 0 && room.hostSeat === me;
   const coop = (s ? s.mode : room.mode) === 'coop';
+  const teams = (s ? s.mode : room.mode) === 'teams';
   const zphase = !!(s && s.zphase && s.over === null);
   const result = coop && isOver ? coopResult(room, s) : null;
+  // teams: outcome from the match result's teams (seat.team may already be changed for the rematch)
+  const teamOut = teams && isOver ? teamOutcome(teamsResult(room, s), me) : null;
   const endTitle = isOver
     ? (coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
+       : teams ? (teamOut ? t(teamOut.key, { n: teamOut.n }) : t('end_match_over'))
        : winner === null || winner === undefined ? t('end_bots_win')
        : winner === me ? t('end_you_win')
        : t('end_other_win', { name: pname(winner) }))
     : '';
   const showEnd = isOver && !busy && !endHidden;
   const meDead = s && me >= 0 && s.players[me] && !s.players[me].alive;
+  const myTeam = s && me >= 0 && s.players[me] ? s.players[me].team : null;
+  const mateAlive = teams && meDead && s.players.some(p => p.id !== me && p.alive && p.team === myTeam);
   const nextPlayers = room.status === 'ended' ? room.seats.filter(x => x.next) : [];
   const nextLine = nextPlayers.length
     ? t('next_match_line', { players: nextPlayers.map(x => (x.you ? t('you').toLowerCase() : x.name)).join(', '), bots: nextPlayers.length < 4 ? t('next_match_bots') : '' })
@@ -705,6 +727,16 @@ export default function Game({ room, code, onLeave }) {
   // Host: mode of the next match (only while the room is not playing).
   const modeSwitch = isHost && room.status === 'ended'
     ? <ModeSwitch mode={room.mode} onPick={m => setRoomMode(m)} /> : null;
+  // Teams rematch: own team for the next match (room seat; only while it holds a seat for it).
+  const nextSeat = room.status === 'ended' && myIdx >= 0 ? room.seats[myIdx] : null;
+  const nextTeam = nextSeat && nextSeat.next ? (nextSeat.team === 1 ? 1 : 0) : null;
+  const teamPick = room.mode === 'teams' && nextTeam !== null ? (
+    <div className="team-pick">
+      <span className="meta">{t('team_yours')}:</span>
+      <span className={'team-name t' + nextTeam}>{t(nextTeam ? 'team_2' : 'team_1')}</span>
+      <button type="button" className="secondary btn btn-sm btn-secondary" onClick={() => setTeam(1 - nextTeam)}>{t('team_switch')}</button>
+    </div>
+  ) : null;
   const myKills = coop && s && s.stats && me >= 0 ? (s.stats.kills && s.stats.kills[me]) || 0 : null;
   function endTurn() { if (live.current.intent) live.current.intent({ t: 'end' }); }
 
@@ -734,7 +766,7 @@ export default function Game({ room, code, onLeave }) {
               {myKills !== null && <span>{t('coop_my_kills')} <b>{myKills}</b></span>}
             </div>
           )}
-          {meDead && !isOver && <div className="meta">{t('dead_spectating')}</div>}
+          {meDead && !isOver && <div className="meta">{t(mateAlive ? 'teams_you_out' : 'dead_spectating')}</div>}
           {spectator && !isOver && <div className="meta">{t('spectating')}</div>}
           {/* actbar: the turn controls. Desktop: display: contents (same layout as before, ordered by CSS);
               phones: a fixed bottom bar (portrait) or a sticky panel footer (landscape). */}
@@ -788,7 +820,8 @@ export default function Game({ room, code, onLeave }) {
           </div>
           {s && (
             <ul className="players">
-              {s.players.map(p => {
+              {playerOrder(s, me, teams).map(p => {
+                if (p.head) return <li key={'h' + p.head} className={'team-head t' + p.team}>{t(p.head)}</li>;
                 const seat = room.seats[p.id];
                 const active = p.alive && s.over === null && s.turn === p.id;
                 const b = p.alive ? G.baseAt(s, p.id) : null;
@@ -799,7 +832,7 @@ export default function Game({ room, code, onLeave }) {
                 const h = Math.max(0, p.hp);
                 return (
                   <li key={p.id} className={!p.alive ? 'dead' : active ? 'active' : ''}>
-                    <span className="chip" style={{ background: figColor(p.id) }}>{p.id === me ? t('you') : p.id + 1}</span>
+                    <span className={'chip' + (teams && (p.team === 0 || p.team === 1) ? ' team-' + p.team : '')} style={{ background: figColor(p.id) }}>{p.id === me ? t('you') : p.id + 1}</span>
                     <div>
                       <div>
                         {pname(p.id)}
@@ -828,6 +861,7 @@ export default function Game({ room, code, onLeave }) {
               {isHost ? <button type="button" className="btn btn-primary btn-sm" onClick={newMatch}>{t('btn_new_match')}</button>
                 : <span className="meta">{t('in_game_nonhost')}</span>}
               {modeSwitch}
+              {teamPick}
               {nextLine && <span className="meta">{nextLine}</span>}
             </div>
           )}
@@ -857,6 +891,8 @@ export default function Game({ room, code, onLeave }) {
               <p>{meDead ? t('end_you_dead') : t('end_match_over')} {s ? t('end_round', { n: s.round }) : ''}</p>
             )}
             {modeSwitch && <div className="ov-mode"><span className="meta">{t('mode_next')}</span> {modeSwitch}</div>}
+            {teamPick}
+            {errMsg && <p className="field-error" role="alert">{errMsg}</p>}
             <div className="ov-buttons">
               {isHost && <button type="button" onClick={newMatch}>{t('btn_new_match')}</button>}
               <button type="button" className="secondary" onClick={() => setEndHidden(true)}>{t('back_room')}</button>
