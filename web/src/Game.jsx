@@ -801,7 +801,7 @@ export default function Game({ room, code, onLeave }) {
   const humanHere = infMe && myP && myP.alive && s.players.some(p => p.id !== me && p.alive && !isInf(s, p.id) && p.node === myP.node);
   const infRes = infection && isOver ? infectionResult(room, s) : null;
   const infOut = infRes ? infectionOutcome(infRes, me) : null;
-  // relay: the end result (score per seat, cap / draw) and the HUD (primer whereabouts, scores, hold)
+  // relay: the end result (score per seat, rounds; no cap / draw) and the HUD (primer whereabouts, scores, hold)
   const relay = gmode === 'relay';
   const relRes = relay && isOver ? relayResult(room, s, G.RELAY_WIN) : null;
   const relOut = relRes ? relayOutcome(relRes) : null;
@@ -818,7 +818,7 @@ export default function Game({ room, code, onLeave }) {
        : coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
        : teams ? (teamOut ? t(teamOut.key, { n: teamOut.n }) : t('end_match_over'))
        : infection ? (infOut ? t(infOut.key, { n: infOut.n }) : t('end_match_over'))
-       : relay ? (!relOut ? t('end_match_over') : relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
+       : relay ? (!relOut ? t('end_match_over')
          : relOut.winner === me ? t('end_you_win') : t('end_other_win', { name: pname(relOut.winner) }))
        : winner === null || winner === undefined ? t('end_bots_win')
        : winner === me ? t('end_you_win')
@@ -885,7 +885,7 @@ export default function Game({ room, code, onLeave }) {
   const infCount = infection && s ? s.players.filter(p => isInf(s, p.id)).length : 0;
   function endTurn() { if (live.current.intent) live.current.intent({ t: 'end' }); }
   // Relay HUD: where the primer is (its spot / pending spot / dropped / carried, bonds from the carrier's
-  // home), the next spot, deliveries per seat, round / RELAY_ROUNDS, the carrier's hold count; then the
+  // home), the next spot, deliveries per seat, the round number (no cap), the carrier's hold count; then the
   // local player's hint (desktop only; phones keep one compact line above the bottom bar).
   let relayHudEl = null;
   const rh = relay && s && !isOver ? relayHud(s, G.relaySpots(map)) : null;
@@ -910,7 +910,7 @@ export default function Game({ room, code, onLeave }) {
                 title={pname(pid)}>{sc}<small>/{G.RELAY_WIN}</small></span>
             ))}
           </span>
-          <span className="relay-round">{t('relay_round', { r: s.round, n: G.RELAY_ROUNDS })}</span>
+          <span className="relay-round">{t('relay_round', { r: s.round })}</span>
           {rh.carrier !== null && (
             <span className={'relay-hold' + (rh.held >= holdMax - 1 ? ' warn' : '')} title={t('relay_hold_title', { max: holdMax })}>
               {t('relay_hold', { n: rh.held, max: holdMax })}

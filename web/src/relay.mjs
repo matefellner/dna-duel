@@ -1,6 +1,7 @@
 // relay.mjs — pure Primer Relay helpers for the multiplayer client (no DOM, no React), tested by test.js.
-// The server's relay result is { mode: 'relay', score: [per seat], rounds, cap, draw }; it is only read in
-// its own mode (as teams.mjs does for the other modes). win = RELAY_WIN (rules.js), passed in by the caller.
+// The server's relay result is { mode: 'relay', score: [per seat], rounds }; it is only read in its own mode
+// (as teams.mjs does for the other modes). No round cap: a relay game is over only at RELAY_WIN deliveries,
+// so the winner is the unique top score. win = RELAY_WIN (rules.js), passed in by the caller (kept for the API).
 
 export const isRelayResult = r => !!r && r.mode === 'relay' && Array.isArray(r.score);
 
@@ -10,29 +11,27 @@ export function relayResult(room, s, win) {
   if (isRelayResult(r)) return r;
   if (!s || s.mode !== 'relay' || !s.relay || s.over === null || s.over === undefined) return null;
   const score = s.relay.score.slice();
-  return { mode: 'relay', score, rounds: s.round, cap: !score.some(x => x >= win), draw: relayTop(score) === null };
+  return { mode: 'relay', score, rounds: s.round };
 }
 
-// Seat with the unique top score, or null (tie).
+// Seat with the unique top score, or null (tie: only before anyone delivered, i.e. not over).
 function relayTop(score) {
   let top = -1, w = null;
   score.forEach((x, i) => { if (x > top) { top = x; w = i; } else if (x === top) w = null; });
   return w;
 }
 
-// The winning seat of a relay result (null on a draw).
+// The winning seat of a relay result (null if none).
 export function relayWinner(res) {
-  if (!isRelayResult(res) || res.draw) return null;
+  if (!isRelayResult(res)) return null;
   return relayTop(res.score);
 }
 
-// End line { winner, key, n }: a draw → relay_end_draw (n = rounds); a round-cap win → relay_end_cap
-// (n = rounds); else relay_end_win (n = the winner's deliveries).
+// End line { winner, key, n }: relay_end_win (n = the winner's deliveries); null without a winner.
 export function relayOutcome(res) {
   if (!isRelayResult(res)) return null;
   const winner = relayWinner(res);
-  if (winner === null) return { winner, key: 'relay_end_draw', n: res.rounds };
-  if (res.cap) return { winner, key: 'relay_end_cap', n: res.rounds };
+  if (winner === null) return null;
   return { winner, key: 'relay_end_win', n: res.score[winner] };
 }
 

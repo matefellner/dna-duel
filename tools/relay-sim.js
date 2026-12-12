@@ -2,7 +2,8 @@
 // tools/relay-sim.js — headless Primer Relay measurement (plan dna-game-relay, "Sim and balance").
 // 4 bots, the four profiles rotated over the seats (game g: seat i plays PROFILES[(i + g) % 4]), every seat
 // flagged human, mode 'relay', game g on seed S + g. Each turn: rollActions, the seat's bot acts until it ends
-// (cap 40 steps = failure), endTurn. Games end at RELAY_WIN deliveries or the round cap (RELAY_ROUNDS).
+// (cap 40 steps = failure), endTurn. Games end only at RELAY_WIN deliveries (no round cap, Máté 2026-12-12);
+// ROUND_GUARD stops a stuck game so it shows in the 'max rounds' bar instead of hanging the sim.
 // Counted from the moves: KO drops (the carrier before an action is dead after it, incl. a drop on a start
 // phosphate that resets), jump drops (fx relayDrop cause 'jump'), hold-limit resets (fx relayReset from endTurn),
 // pickups (fx relayPick); for each delivery the opponent turns played between the deliverer's pickup and the
@@ -23,7 +24,7 @@ const PROFILES = Array.from(ctx.PROFILES);
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const GAMES = parseInt(opt('--games', '500'), 10);
-const SEED0 = parseInt(opt('--seed', '1000'), 10), STEP_CAP = 40;
+const SEED0 = parseInt(opt('--seed', '1000'), 10), STEP_CAP = 40, ROUND_GUARD = 1000;
 const STALLER = args.includes('--staller');
 if (args.includes('--dice')) ctx.RELAY_CARRIER_DICE = parseInt(opt('--dice', '1'), 10);
 const STARTS = Array.from(ctx.relayStarts(ctx.buildMap('ACTG')));
@@ -48,7 +49,7 @@ function playGame(seed, rot, times) {
   let failures = 0, koDrops = 0, jumpDrops = 0, holdResets = 0, pickups = 0, stallerLed = false;
   const deliveries = [];   // { pid, opp } opp = opponent turns since the deliverer's pickup
   let since = null;        // { pid, opp } for the current carry
-  while (s.over === null) {
+  while (s.over === null && s.round <= ROUND_GUARD) {
     const pid = s.turn;
     if (since && since.pid !== pid) since.opp++;
     ctx.rollActions(s, rng);
@@ -79,8 +80,7 @@ function playGame(seed, rot, times) {
     for (const f of ctx.drainFx(s)) if (f.type === 'relayReset') holdResets++;
     if (s.relay.carrier === null) since = null;   // dropped / reset: the next pickup starts a new count
   }
-  const top = Math.max(...s.relay.score);
-  return { winner: s.winner, capped: top < ctx.RELAY_WIN, rounds: s.round, deliveries, koDrops, jumpDrops, holdResets,
+  return { winner: s.over === null ? null : s.winner, rounds: s.round, deliveries, koDrops, jumpDrops, holdResets,
            pickups, homes, profiles, failures, stallerLed };
 }
 
@@ -92,7 +92,8 @@ const pct = (x, n) => n ? (100 * x / n).toFixed(1) + ' %' : '—';
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
 const sum = f => res.reduce((x, r) => x + f(r), 0);
 const decided = res.filter(r => r.winner !== null);
-const draws = GAMES - decided.length, capped = res.filter(r => r.capped).length;
+const unfinished = GAMES - decided.length;   // only a game stopped by ROUND_GUARD
+const rs = res.map(r => r.rounds).sort((a, b) => a - b), q = f => rs[Math.min(rs.length - 1, Math.floor(rs.length * f))];
 const zero = res.filter(r => r.deliveries.length === 0).length;
 const dels = sum(r => r.deliveries.length), ko = sum(r => r.koDrops), jd = sum(r => r.jumpDrops);
 const holds = sum(r => r.holdResets), picks = sum(r => r.pickups), failures = sum(r => r.failures);
@@ -106,10 +107,9 @@ console.log(`relay sim: ${GAMES} games, seeds ${SEED0}..${SEED0 + GAMES - 1}, 4 
 console.log('');
 console.log('| metric | value |');
 console.log('|-|-|');
-console.log(`| draws (equal top score at the cap) | ${draws} (${pct(draws, GAMES)}) |`);
-console.log(`| cap-hit (game ended by the round cap) | ${capped} (${pct(capped, GAMES)}) |`);
+console.log(`| unfinished (stopped by the ${ROUND_GUARD}-round guard) | ${unfinished} |`);
 console.log(`| zero-delivery games | ${zero} (${pct(zero, GAMES)}) |`);
-console.log(`| mean rounds | ${mean(res.map(r => r.rounds)).toFixed(1)} |`);
+console.log(`| rounds: mean / p50 / p90 / max | ${mean(rs).toFixed(1)} / ${q(0.5)} / ${q(0.9)} / ${rs[rs.length - 1]} |`);
 console.log(`| deliveries per game | ${(dels / GAMES).toFixed(2)} |`);
 console.log(`| pickups per game | ${(picks / GAMES).toFixed(2)} |`);
 console.log(`| KO drops / delivery | ${(ko / dels).toFixed(3)} (${ko} / ${dels}) |`);
@@ -139,20 +139,19 @@ for (const st of STARTS) {
   console.log(`| ${st} | ${w} | ${pct(w, decided.length)} |`);
 }
 if (STALLER) {
-  const sw = decided.filter(r => r.winner === 0).length, scap = decided.filter(r => r.winner === 0 && r.capped).length;
-  const led = res.filter(r => r.stallerLed).length, ledCap = res.filter(r => r.stallerLed && r.winner === 0 && r.capped).length;
+  const sw = decided.filter(r => r.winner === 0).length;
+  const led = res.filter(r => r.stallerLed).length, ledWin = res.filter(r => r.stallerLed && r.winner === 0).length;
   console.log('');
   console.log('| staller (seat 0) | value |');
   console.log('|-|-|');
   console.log(`| wins | ${sw} (${pct(sw, GAMES)}) |`);
-  console.log(`| cap wins | ${scap} (${pct(scap, GAMES)}) |`);
-  console.log(`| games it led / cap wins among them | ${led} / ${ledCap} (${pct(ledCap, led)}) |`);
+  console.log(`| games it led / wins among them | ${led} / ${ledWin} (${pct(ledWin, led)}) |`);
 }
 console.log('');
 const mark = b => b ? 'PASS' : 'FAIL';
 console.log('Measurement bar:');
 for (const p of PROFILES) console.log(`- ${p} win % in 10–50 %: ${pct(profWin[p] * GAMES, GAMES)} ${mark(profWin[p] >= 0.1 && profWin[p] <= 0.5)}`);
-console.log(`- cap-hit ≤ 30 %: ${pct(capped, GAMES)} ${mark(capped / GAMES <= 0.3)}`);
+console.log(`- max rounds ≤ 150: ${rs[rs.length - 1]} ${mark(rs[rs.length - 1] <= 150)}`);
 console.log(`- KO drops / delivery ≥ 0.3: ${(ko / dels).toFixed(3)} ${mark(ko / dels >= 0.3)}`);
 for (const st of STARTS) console.log(`- start ${st} 20–30 % of decided wins: ${pct(startShare[st] * decided.length, decided.length)} ${mark(startShare[st] >= 0.2 && startShare[st] <= 0.3)}`);
 console.log(`- deliveries with < 2 opponent turns after pickup ≤ 30 %: ${pct(quick, dels)} ${mark(quick / dels <= 0.3)}`);

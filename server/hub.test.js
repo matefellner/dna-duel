@@ -2629,11 +2629,10 @@ test('relay: getResult relay shape; room carries result', (t) => {
   assert.equal(r.mode, 'relay');
   assert.ok(Array.isArray(r.score) && r.score.length === 4, 'score array[4]');
   assert.ok(r.score.every(Number.isInteger), 'score entries are integers');
-  assert.ok(typeof r.rounds === 'number' && r.rounds >= 1 && r.rounds <= rules.RELAY_ROUNDS, 'rounds in range');
-  assert.equal(typeof r.cap, 'boolean', 'cap is boolean');
-  assert.equal(typeof r.draw, 'boolean', 'draw is boolean');
-  if (r.cap)  assert.ok(r.score.every(s => s < rules.RELAY_WIN), 'cap: nobody reached RELAY_WIN');
-  if (!r.cap) assert.ok(r.score.some(s => s >= rules.RELAY_WIN), '!cap: someone reached RELAY_WIN');
+  assert.ok(Number.isInteger(r.rounds) && r.rounds >= 1, 'rounds is a positive integer');
+  // no round cap: the result is { mode, score, rounds } only, and someone reached RELAY_WIN
+  assert.deepEqual(Object.keys(r).sort(), ['mode', 'rounds', 'score'], 'no cap / draw fields');
+  assert.ok(r.score.some(s => s >= rules.RELAY_WIN), 'someone reached RELAY_WIN');
   assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room carries result');
   g.hub.dispose();
 });
@@ -2740,7 +2739,7 @@ test('relay: last competing human leaves with spectator → match continues; nob
   assert.equal(g.hub.roomCount(), 0, 'room deleted after everyone left');
 });
 
-test('relay: played-out match ends with relay result; winner, cap, draw consistent with final state', (t) => {
+test('relay: played-out match ends with relay result; winner consistent with final state (no round cap)', (t) => {
   // 1 human + 3 bots: plays to completion (multi=true so state.over is always 'end')
   const g = relayRoom(t, 1, 7);
   g.hub.message(g.ps[0].cid, { t: 'start' });
@@ -2753,11 +2752,10 @@ test('relay: played-out match ends with relay result; winner, cap, draw consiste
   assert.equal(finSt.over, 'end', 'multiplayer: state.over is always end');
   // winner consistency
   assert.equal(finSt.winner, over.winner, 'finSt.winner matches over.winner');
-  // cap/draw consistency
-  assert.equal(r.cap ? r.score.every(s => s < rules.RELAY_WIN) : r.score.some(s => s >= rules.RELAY_WIN), true, 'cap consistent with scores');
-  assert.equal(r.draw, over.winner === null, 'draw ↔ winner null');
-  // rounds: at most RELAY_ROUNDS
-  assert.ok(r.rounds <= rules.RELAY_ROUNDS, 'rounds ≤ RELAY_ROUNDS');
+  // no round cap: over only at RELAY_WIN deliveries, so there is always a winner and it holds RELAY_WIN
+  assert.ok(Number.isInteger(over.winner), 'always a winner (no draw)');
+  assert.equal(r.score[over.winner], rules.RELAY_WIN, 'the winner has RELAY_WIN deliveries');
+  assert.ok(r.score.filter(s => s >= rules.RELAY_WIN).length === 1, 'exactly one seat reached RELAY_WIN');
   assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room result matches over.result');
   g.hub.dispose();
 });
@@ -2796,8 +2794,8 @@ test('relay: seat-0 online winner (2 deliveries)', (t) => {
   assert.equal(over.winner, 0, 'seat 0 wins');
   assert.ok(over.result, 'result present');
   assert.equal(over.result.mode, 'relay');
-  assert.equal(over.result.draw, false, 'not a draw');
-  assert.equal(over.result.cap, false, 'not a cap (delivery win)');
+  assert.equal(over.result.draw, undefined, 'no draw field (no round cap)');
+  assert.equal(over.result.cap, undefined, 'no cap field (no round cap)');
   assert.equal(over.result.score[0], 2, 'score[0] = 2');
 
   g.hub.dispose();

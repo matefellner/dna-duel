@@ -1195,7 +1195,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_primer_pending: 'Primer a következő körtől: {node}',
       relay_carrier: '{name} viszi — {n} kötés hazáig',
       relay_next: 'következő hely: {node}',
-      relay_round: '{r}/{n}. kör',
+      relay_round: '{r}. kör',
       relay_hold: 'tartás {n}/{max}',
       relay_hold_title: 'Aki {max} saját körét a primerrel fejezi be, elveszti: visszakerül a helyére.',
       relay_scores_title: 'Leadások ({w} nyer)',
@@ -1203,8 +1203,6 @@ aside > .log-title, aside > .log { order: 3; }
       relay_hint_carry: 'Vidd haza: {n} kötés',
       relay_hint_stop: 'Üsd ki a vivőt: {name}',
       relay_end_win: '{n} leadással nyert.',
-      relay_end_cap: 'A {n}. kör után a legtöbb leadás nyert.',
-      relay_end_draw: 'Döntetlen: a {n}. kör után egyenlő a leadások száma',
       relay_res_row: '{s}/{w} leadás',
       relay_ko_you: 'Kiütöttek — a következő körödben otthon újraéledsz.',
       relay_ko_waiting: 'Kiütöttek — {name} jön…',
@@ -1640,7 +1638,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_primer_pending: 'Primer from next turn: {node}',
       relay_carrier: '{name} carries it — {n} bonds from home',
       relay_next: 'next spot: {node}',
-      relay_round: 'Round {r}/{n}',
+      relay_round: 'Round {r}',
       relay_hold: 'hold {n}/{max}',
       relay_hold_title: 'A carrier who ends {max} own turns holding the primer loses it: it goes back to its spot.',
       relay_scores_title: 'Deliveries ({w} win)',
@@ -1648,8 +1646,6 @@ aside > .log-title, aside > .log { order: 3; }
       relay_hint_carry: 'Take it home: {n} bonds',
       relay_hint_stop: 'Knock out the carrier: {name}',
       relay_end_win: 'Won with {n} deliveries.',
-      relay_end_cap: 'Most deliveries after round {n}.',
-      relay_end_draw: 'Draw: deliveries tied after round {n}',
       relay_res_row: '{s}/{w} deliveries',
       relay_ko_you: 'Knocked out — you respawn at home on your next turn.',
       relay_ko_waiting: 'Knocked out — {name} is playing…',
@@ -2781,7 +2777,7 @@ aside > .log-title, aside > .log { order: 3; }
   }
 
   // Relay HUD: where the primer is (its spot / pending spot / dropped / carried, bonds from the carrier's
-  // home), the next spot, deliveries per seat, round / RELAY_ROUNDS, the carrier's hold count; then ME's hint
+  // home), the next spot, deliveries per seat, the round number (no cap), the carrier's hold count; then ME's hint
   // (desktop only; phones keep one compact line above the bottom bar). As web/src/Game.jsx (relayHud / relayHint).
   function renderRelayHud() {
     var s = ui.state, r = relay(), hud = $('relay-hud');
@@ -2801,7 +2797,7 @@ aside > .log-title, aside > .log { order: 3; }
     hud.innerHTML = '<div class="relay-line"><span class="relay-where" title="' + escAttr(where) + '">' + where + '</span>' +
       '<span class="relay-next">' + t('relay_next', { node: describeNode(sp[1 - r.spot]) }) + '</span>' +
       '<span class="relay-scores" title="' + escAttr(t('relay_scores_title', { w: RELAY_WIN })) + '">' + scores + '</span>' +
-      '<span class="relay-round">' + t('relay_round', { r: s.round, n: RELAY_ROUNDS }) + '</span>' + hold + '</div>' +
+      '<span class="relay-round">' + t('relay_round', { r: s.round }) + '</span>' + hold + '</div>' +
       (hint ? '<div class="relay-hint">' + hint + '</div>' : '');
   }
 
@@ -2815,8 +2811,7 @@ aside > .log-title, aside > .log { order: 3; }
     else if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
     else if (infOut) st = t(infOut.key, { n: infOut.n });
     else if (infection && !s.players[ME].alive) st = t('inf_down_waiting', { name: pname(s.turn) });
-    else if (relOut) st = relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
-      : relOut.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(relOut.winner) });
+    else if (relOut) st = relOut.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(relOut.winner) });
     else if (relayMode && !s.players[ME].alive) st = t('relay_ko_waiting', { name: pname(s.turn) });
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
@@ -4070,17 +4065,14 @@ aside > .log-title, aside > .log { order: 3; }
         kills: st.kills[p.id] || 0, bites: st.bites[p.id] || 0, won: !!won[p.id], first: p.id === st.firstInfected };
     }).sort(function (a, b) { return b.survived - a.survived || a.pid - b.pid; });
   }
-  // Relay end (single player): the unique top score wins, a tie at the round cap is a draw (over 'draw').
-  // { winner (pid | null), key, n } as web/src/relay.mjs relayOutcome; null while running / other modes.
+  // Relay end (single player): no round cap, so over means a seat reached RELAY_WIN deliveries: it wins.
+  // { winner, key, n } as web/src/relay.mjs relayOutcome; null while running / other modes.
   function relayOutcome() {
     var s = ui.state;
     if (s.mode !== 'relay' || !s.relay || s.over === null) return null;
-    var sc = s.relay.score, top = -1, w = null;
-    sc.forEach(function (x, i) { if (x > top) { top = x; w = i; } else if (x === top) w = null; });
-    if (s.over === 'draw') w = null;
-    var cap = !sc.some(function (x) { return x >= RELAY_WIN; });
-    if (w === null) return { winner: null, key: 'relay_end_draw', n: s.round };
-    return cap ? { winner: w, key: 'relay_end_cap', n: s.round } : { winner: w, key: 'relay_end_win', n: sc[w] };
+    var sc = s.relay.score, w = -1;
+    sc.forEach(function (x, i) { if (w < 0 && x >= RELAY_WIN) w = i; });
+    return w < 0 ? null : { winner: w, key: 'relay_end_win', n: sc[w] };
   }
   function overlayText() {
     var s = ui.state, coop = s.mode === 'coop', io = s.mode === 'infection' ? infectionOutcome() : null;
@@ -4111,11 +4103,10 @@ aside > .log-title, aside > .log { order: 3; }
       return;
     }
     if (ro) {
-      // relay: winner / draw title, how it was won, one row per seat by deliveries
-      $('ov-title').textContent = ro.winner === null ? t('relay_end_draw', { n: ro.n })
-        : ro.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(ro.winner) });
-      $('ov-text').hidden = ro.winner === null;
-      $('ov-text').textContent = ro.winner === null ? '' : t(ro.key, { n: ro.n });
+      // relay: winner title, how it was won, one row per seat by deliveries
+      $('ov-title').textContent = ro.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(ro.winner) });
+      $('ov-text').hidden = false;
+      $('ov-text').textContent = t(ro.key, { n: ro.n });
       clear(res);
       s.relay.score.map(function (sc, pid) { return { pid: pid, score: sc }; })
         .sort(function (a, b) { return b.score - a.score || a.pid - b.pid; })

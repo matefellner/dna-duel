@@ -256,9 +256,8 @@ export default function Room({ code, navigate }) {
             const winnerLine = bo
               ? t(bo.key, { n: bo.n })
               : ro
-              ? (ro.winner === null ? t(ro.key, { n: ro.n })
-                : (ro.winner === myIdx ? t('end_you_win') : t('end_other_win', { name: room.seats[ro.winner]?.name || String(ro.winner + 1) }))
-                  + ' · ' + t(ro.key, { n: ro.n }))
+              ? (ro.winner === myIdx ? t('end_you_win') : t('end_other_win', { name: room.seats[ro.winner]?.name || String(ro.winner + 1) }))
+                + ' · ' + t(ro.key, { n: ro.n })
               : io
               ? t(io.key, { n: io.n }) + (io.you ? ' · ' + t(io.you) : '')
               : to

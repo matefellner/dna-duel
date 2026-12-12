@@ -786,7 +786,7 @@ function hitPlayer(state, tid, dmg) {
 // = the rounds fully played; the humans' survival win is set in advanceTurn. No real-human rule.
 // Relay: never over by deaths (knocked-out players respawn).
 function checkOver(state) {
-  if (state.mode === 'relay') return;   // relay never ends by deaths (respawn): relayCheckWin / relayFinish
+  if (state.mode === 'relay') return;   // relay never ends by deaths (respawn): relayCheckWin only
   if (state.mode === 'infection') {
     for (var hi0 = 0; hi0 < state.players.length; hi0++) if (teamOf(state, hi0) === TEAM_H) return;
     state.over = 'end';
@@ -1459,8 +1459,8 @@ function aliveTeams(state) {
 // through counts) delivers it: +1 score, the token appears on the other spot, live from the next turn on.
 // state.relay = { spot: 0|1 (index into relaySpots), live, carrier: null|pid, at: null|nodeId (dropped),
 // held: own turn ends of the carrier, score: [per seat] }. All relay data is public; no relay seed, no rng draw.
+// No round limit (Máté 2026-12-12): over is always a win by RELAY_WIN deliveries, never a draw.
 var RELAY_WIN = 2;            // deliveries to win
-var RELAY_ROUNDS = 24;        // round cap
 var RELAY_HOLD = 5;           // a carrier ending this many own turns still holding loses the token (reset to its spot)
 var RELAY_CARRIER_DICE = 1;   // d4 count the carrier rolls (others 2d4); Máté 2026-12-12, replaced RELAY_CARRIER_SLOW (2d4 - 1)
 
@@ -1612,27 +1612,8 @@ function relayRespawn(state, pid) {
   triggerMine(state, pid, node);
 }
 
-// relayFinish(state) — the round cap: a unique top score wins, an equal top score is a draw (winner null);
-// multiplayer 'end' + winner; single-player 'win' / 'lose' / 'draw'.
-function relayFinish(state) {
-  var sc = state.relay.score, top = -1, winner = null;
-  for (var i = 0; i < sc.length; i++) {
-    if (sc[i] > top) { top = sc[i]; winner = i; }
-    else if (sc[i] === top) winner = null;
-  }
-  state.actions = 0;
-  state.freeMoves = 0;
-  if (state.multi) {
-    state.over = 'end';
-    state.winner = winner;
-  } else {
-    state.over = winner === null ? 'draw' : winner === 0 ? 'win' : 'lose';
-  }
-  state.log.push('round cap: ' + (winner === null ? 'draw' : 'P' + winner + ' wins'));
-}
-
 // relayAdvance(state) — advanceTurn in relay: a cursor steps one seat at a time from state.turn. Stepping onto
-// seat 0 is a wrap: at round RELAY_ROUNDS the game ends (relayFinish, round unchanged), else round++ and the
+// seat 0 is a wrap: round++ (no round cap: the game ends only at RELAY_WIN deliveries) and the
 // round's effects (expiry, vanish, epic schedule) before any respawn of that round. A knocked-out seat
 // respawns (relayRespawn) and the cursor moves on; the first alive seat gets the turn (per-turn resets and effects as in advanceTurn; the token goes live). Respawned seats
 // are alive, so it ends within 2·n steps even with every player down.
@@ -1642,7 +1623,6 @@ function relayAdvance(state) {
   for (var step = 0; step <= 2 * n; step++) {
     seat = (seat + 1) % n;
     if (seat === 0) {
-      if (state.round >= RELAY_ROUNDS) { relayFinish(state); return; }
       state.round++;
       // the round's effects in advanceTurn's order (scheduleEpic reads state.epics); rerun at the turn: no-ops
       expireEpics(state);

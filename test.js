@@ -1484,7 +1484,7 @@ test('single: relay texts and controls in index.html', () => {
   const I18N = new Function(block + '\nreturn I18N;')();
   ['btn_new_relay', 'btn_new_relay_short', 'btn_new_relay_title', 'relay_primer_at', 'relay_primer_dropped', 'relay_primer_pending',
     'relay_carrier', 'relay_next', 'relay_round', 'relay_hold', 'relay_hold_title', 'relay_scores_title', 'relay_hint_pick',
-    'relay_hint_carry', 'relay_hint_stop', 'relay_end_win', 'relay_end_cap', 'relay_end_draw', 'relay_res_row', 'relay_ko_you', 'relay_ko_waiting',
+    'relay_hint_carry', 'relay_hint_stop', 'relay_end_win', 'relay_res_row', 'relay_ko_you', 'relay_ko_waiting',
     'relay_down', 'relay_pending_tip', 'tip_relay_token', 'tip_relay_home', 'tip_relay_target', 'tip_relay_next', 'tip_relay_carrier',
     'log_relay_ko', 'log_relay_ko_you', 'log_relay_pick', 'log_relay_pick_you', 'log_relay_drop', 'log_relay_drop_you',
     'log_relay_drop_jump', 'log_relay_drop_jump_you', 'log_relay_deliver', 'log_relay_deliver_you', 'log_relay_spot',
@@ -1492,7 +1492,9 @@ test('single: relay texts and controls in index.html', () => {
     'log_relay_over_you', 'log_relay_over_other'].forEach(k => {
     assert.ok(I18N.hu[k] && I18N.en[k], 'index.html I18N has ' + k);
   });
-  // the win / round / hold numbers are read from rules.js (RELAY_WIN / RELAY_ROUNDS / RELAY_HOLD), never written into a text
+  // no round cap (Máté 2026-12-12): the draw / round-cap end texts are gone
+  ['relay_end_cap', 'relay_end_draw'].forEach(k => assert.ok(!(k in I18N.hu) && !(k in I18N.en), k + ' removed'));
+  // the win / hold numbers are read from rules.js (RELAY_WIN / RELAY_HOLD), never written into a text
   Object.keys(I18N.en).filter(k => /relay/.test(k)).forEach(k => {
     assert.ok(!/\b(2|5|24)\b/.test(I18N.en[k] + I18N.hu[k]), k + ' has no hard-coded relay constant');
   });
@@ -1500,7 +1502,7 @@ test('single: relay texts and controls in index.html', () => {
     'relay controls present');
   assert.ok(/newGameUI\('relay'\)/.test(src), 'relay start wired');
   assert.ok(/mode === 'relay'/.test(src) && /relaySpots\(/.test(src), 'relay mode accepted and spots read from rules.js');
-  assert.ok(/'draw'/.test(src), 'relay draw handled');
+  assert.ok(!/RELAY_ROUNDS/.test(src) && !/relay_end_draw|relay_end_cap/.test(src), 'no relay round cap / draw left');
 });
 
 test('single: Polymerase boss texts and controls in index.html', () => {
@@ -4008,10 +4010,10 @@ test('web: infection end rows ranked by rounds survived as human', async () => {
 // --- relay: web client helpers (web/src/relay.mjs) ---
 const loadRelayUi = () => import('./web/src/relay.mjs');
 
-test('web: relay result read in its own mode; winner, cap and draw', async () => {
+test('web: relay result read in its own mode; winner (no cap / draw)', async () => {
   const { isRelayResult, relayResult, relayWinner, relayOutcome, relayRows } = await loadRelayUi();
   const { coopResult, teamsResult, infectionResult } = await loadTeamsUi();
-  const win = { mode: 'relay', score: [0, 2, 1, 0], rounds: 11, cap: false, draw: false };
+  const win = { mode: 'relay', score: [0, 2, 1, 0], rounds: 11 };
   assert.ok(isRelayResult(win));
   assert.deepStrictEqual(relayResult({ result: win }, null, 2), win);
   // a relay result is never read as another mode, nor another mode's result as relay
@@ -4021,21 +4023,19 @@ test('web: relay result read in its own mode; winner, cap and draw', async () =>
   assert.strictEqual(relayResult({ result: { mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] } }, null, 2), null);
   assert.strictEqual(relayWinner(win), 1);
   assert.deepStrictEqual(relayOutcome(win), { winner: 1, key: 'relay_end_win', n: 2 });
-  const cap = { mode: 'relay', score: [1, 0, 0, 0], rounds: 24, cap: true, draw: false };
-  assert.deepStrictEqual(relayOutcome(cap), { winner: 0, key: 'relay_end_cap', n: 24 });
-  const draw = { mode: 'relay', score: [1, 1, 0, 0], rounds: 24, cap: true, draw: true };
-  assert.deepStrictEqual(relayOutcome(draw), { winner: null, key: 'relay_end_draw', n: 24 });
+  // a late win (no round cap): still relay_end_win with the deliveries
+  const late = { mode: 'relay', score: [2, 1, 1, 0], rounds: 40 };
+  assert.deepStrictEqual(relayOutcome(late), { winner: 0, key: 'relay_end_win', n: 2 });
   assert.strictEqual(relayOutcome(null), null);
   assert.deepStrictEqual(relayRows(win).map(r => [r.pid, r.score, r.won]), [[1, 2, true], [2, 1, false], [0, 0, false], [3, 0, false]]);
-  assert.deepStrictEqual(relayRows(draw).filter(r => r.won), []);
   // no server result yet: built from an over relay state
-  const st = { mode: 'relay', over: 'end', round: 24, relay: { score: [1, 1, 0, 0] }, players: [] };
-  assert.deepStrictEqual(relayResult({ result: null }, st, 2), draw);
+  const st = { mode: 'relay', over: 'end', round: 40, relay: { score: [2, 1, 1, 0] }, players: [] };
+  assert.deepStrictEqual(relayResult({ result: null }, st, 2), late);
   assert.strictEqual(relayResult({ result: null }, Object.assign({}, st, { over: null }), 2), null);
   // the engine's result for the same state matches the client's
   const s2 = G.newGame('ACTG', G.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
   s2.relay.score = [0, 0, 2, 0]; s2.over = 'end'; s2.winner = 2;
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(relayResult({ result: null }, s2, G.RELAY_WIN))), { mode: 'relay', score: [0, 0, 2, 0], rounds: s2.round, cap: false, draw: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(relayResult({ result: null }, s2, G.RELAY_WIN))), { mode: 'relay', score: [0, 0, 2, 0], rounds: s2.round });
 });
 
 test('web: relay HUD and hint from the state', async () => {
@@ -4783,7 +4783,8 @@ const toHome = ['L1.B', 'L1.C1', 'L1.O4', 'L1.C4', 'L1.C5', 'L1.O5', 'L1.P'];
 test('relay: constants and MODES', () => {
   const G2 = load();
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
-  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_DICE], [2, 24, 5, 1]);   // RELAY_CARRIER_DICE replaced RELAY_CARRIER_SLOW (2026-12-12)
+  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_HOLD, G2.RELAY_CARRIER_DICE], [2, 5, 1]);   // RELAY_CARRIER_DICE replaced RELAY_CARRIER_SLOW (2026-12-12)
+  assert.strictEqual(G2.RELAY_ROUNDS, undefined, 'no round cap (Máté 2026-12-12)');
   assert.strictEqual(G2.RELAY_CARRIER_SLOW, undefined);
 });
 
@@ -5235,34 +5236,33 @@ test('relay: deaths never end the game (checkOver)', () => {
   assert.strictEqual(sp.over, null);
 });
 
-test('relay: round cap', () => {
+test('relay: no round cap — play passes round 24, over only at RELAY_WIN deliveries', () => {
   const G2 = load();
-  const capped = (score, multi) => {
+  // round 24 -> 25 (the old cap) and on: the game keeps going whatever the score
+  [[1, 0, 0, 0], [1, 1, 0, 0], [0, 0, 0, 0]].forEach(score => {
+    [true, false].forEach(multi => {
+      const s = relayState(G2);
+      s.round = 24; s.turn = 3; s.relay.score = score.slice(); s.multi = multi;
+      G2.endTurn(s);
+      assert.deepStrictEqual([s.over, s.round, s.turn], [null, 25, 0], JSON.stringify(score) + ' multi ' + multi);
+      for (let i = 0; i < 4 * 30; i++) G2.endTurn(s);   // 30 more rounds of empty turns
+      assert.deepStrictEqual([s.over, s.round], [null, 55]);
+    });
+  });
+  // a delivery to RELAY_WIN in round 60 ends it: multiplayer 'end' + winner, single-player 'win' / 'lose'
+  [[true, 2, 'end'], [false, 2, 'lose']].forEach(([multi, pid, over]) => {
     const s = relayState(G2);
-    s.round = G2.RELAY_ROUNDS; s.turn = 3; s.relay.score = score; s.multi = multi;
-    s.items = { 'L1.O4': { type: 'heal', readyAt: G2.RELAY_ROUNDS + 1 } };
-    G2.endTurn(s);
-    return s;
-  };
-  const s = capped([1, 0, 0, 0], true);
-  assert.deepStrictEqual([s.over, s.winner, s.round, s.turn], ['end', 0, 24, 3]);
-  assert.strictEqual(G2.itemAt(s, 'L1.O4'), null, 'round-25 item never ready');
-  G2.endTurn(s);
-  assert.deepStrictEqual([s.round, s.turn], [24, 3], 'nothing after the cap');
-  const d = capped([1, 1, 0, 0], true);
-  assert.deepStrictEqual([d.over, d.winner, d.round], ['end', null, 24]);
-  // 0-0 with a carrier: a draw
-  const z = relayState(G2); z.round = 24; z.turn = 3; z.relay.carrier = 3; z.players[3].node = 'R3.C1';
-  G2.endTurn(z);
-  assert.deepStrictEqual([z.over, z.winner, z.round], ['end', null, 24]);
-  const sp_draw = capped([0, 0, 0, 0], false);
-  assert.deepStrictEqual([sp_draw.over, sp_draw.round], ['draw', 24]);
-  assert.strictEqual(capped([1, 0, 0, 0], false).over, 'win');
-  assert.strictEqual(capped([0, 0, 1, 0], false).over, 'lose');
-  // round 23 -> 24 still plays
-  const p = relayState(G2); p.round = 23; p.turn = 3;
-  G2.endTurn(p);
-  assert.deepStrictEqual([p.over, p.round, p.turn], [null, 24, 0]);
+    s.round = 60; s.multi = multi; s.turn = pid; s.players[pid].node = 'R1.B'; s.relay.carrier = pid;
+    s.relay.score = [1, 1, G2.RELAY_WIN - 1, 1]; s.actions = 6;
+    assert.ok(G2.move(s, pid, 'R1.P'));
+    assert.deepStrictEqual([s.over, s.round, s.relay.score[pid]], [over, 60, G2.RELAY_WIN]);
+    if (multi) assert.strictEqual(s.winner, pid);
+  });
+  // one short of RELAY_WIN for everyone: a delivery that leaves the score below it does not end the game
+  const s = relayState(G2);
+  s.round = 30; s.turn = 2; s.players[2].node = 'R1.B'; s.relay.carrier = 2; s.actions = 6;
+  assert.ok(G2.move(s, 2, 'R1.P'));
+  assert.deepStrictEqual([s.over, s.relay.score[2]], [null, 1]);
 });
 
 test('relay: 2 deliveries end the game in round 24', () => {
@@ -5492,7 +5492,7 @@ test('relay bots: 4 bots finish games (20 seeds, no step cap, no rejected action
     const rng = G2.makeRng(seed);
     const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
     s.players.forEach((p, i) => { p.profile = G2.PROFILES[(i + seed) % 4]; });
-    while (s.over === null) {
+    while (s.over === null && s.round <= 150) {   // no round cap: 150 is a stuck-game guard
       const pid = s.turn;
       G2.rollActions(s, rng);
       let steps = 0;
@@ -5508,7 +5508,9 @@ test('relay bots: 4 bots finish games (20 seeds, no step cap, no rejected action
       assert.ok(steps < 40, 'seed ' + seed + ': step cap');
       G2.endTurn(s);
     }
-    assert.ok(s.round <= G2.RELAY_ROUNDS);
+    // no round cap: every game ends by a RELAY_WIN delivery (no draw, no cap)
+    assert.ok(s.over !== null, 'seed ' + seed + ': ended by round 150');
+    assert.strictEqual(s.relay.score.filter(x => x >= G2.RELAY_WIN).length, 1, 'seed ' + seed + ': one seat at RELAY_WIN');
     if (s.relay.score.some(x => x > 0)) withDelivery++;
   }
   assert.ok(withDelivery >= 15, 'games with a delivery: ' + withDelivery + ' / 20');
