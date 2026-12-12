@@ -518,4 +518,8 @@ main.game-main {
 @media (max-width: 480px) {
   .overlay .mode-switch, .mode-row .mode-switch { flex-wrap: wrap; justify-content: center; border-radius: 14px; }
   .overlay .mode-switch button { padding: 6px 10px; font-size: 13px; }
+  /* tutorial nav (12 slides): the dots get their own centred row, Prev / Next share the row below */
+  .tut-nav { flex-wrap: wrap; row-gap: 8px; }
+  .tut-dots { order: -1; flex-basis: 100%; }
+  .tut-nav .tut-btn { flex: 1 1 0; white-space: nowrap; }
 }

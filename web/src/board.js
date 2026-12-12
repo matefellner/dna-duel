@@ -1374,6 +1374,7 @@ export function createBoard(svg, opts) {
     txt.remove();
     fg.classList.remove('flash');
     t.hp = Math.max(0, t.hp - (ev.damage || 0));
+    renderFigs();   // the HP shown now (a conversion follows as 'infect')
   }
   // A human converts on its node: green pulse, re-skinned as infected.
   async function playInfect(ev) {
