@@ -17,7 +17,6 @@ const SEQ        = 'ACTG';
 const GAME_SEATS = 4;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_RE    = /^[\p{L}\p{N} _-]{3,16}$/u;
-const MODES      = ['versus', 'coop'];
 
 const { createGame } = require('./game.js');
 
@@ -25,6 +24,7 @@ const { createGame } = require('./game.js');
 function createHub({ rules, rng, log } = {}) {
   if (typeof rng !== 'function') rng = () => Math.random();
   if (typeof log !== 'function') log = err => console.error('[hub]', err);
+  const MODES = rules.MODES;   // 'versus' | 'coop' | 'teams' (rules.js)
 
   const conns      = new Map(); // cid  -> conn
   const rooms      = new Map(); // code -> room
@@ -56,6 +56,13 @@ function createHub({ rules, rng, log } = {}) {
   const holdsNext = s => s.human && !s.left;
   const nextHumans = room => room.seats.filter(holdsNext).length;
   const joinable = room => room.status !== 'playing' && nextHumans(room) < GAME_SEATS;
+  // Teams-mode pick (0/1) of a new human seat: the team with fewer next-match humans, ties → 0.
+  // Every human seat carries one in every mode (the host may switch to teams later).
+  function defaultTeam(room) {
+    const n = [0, 0];
+    for (const s of room.seats) if (holdsNext(s)) n[s.team === 1 ? 1 : 0]++;
+    return n[1] < n[0] ? 1 : 0;
+  }
 
   // Run a timer callback; an exception is logged and kills only its room.
   function guarded(room, fn) {
@@ -133,10 +140,11 @@ function createHub({ rules, rng, log } = {}) {
           isBot:     s.isBot,
           connected: s.connected,
           next:      holdsNext(s),
+          team:      s.team === 0 || s.team === 1 ? s.team : null,   // teams pick (humans; bots in a teams match)
           you:       s === seat
         })),
         winner:   room.winner,
-        result:   room.result,   // co-op result of the last match (game.getResult), else null
+        result:   room.result,   // co-op / teams result of the last match (game.getResult, has .mode), else null
         gameId:   room.gameId || null   // id of the current / last match (clients key their record by it)
       };
       sendTo(seat.cid, payload);
@@ -341,7 +349,7 @@ function createHub({ rules, rng, log } = {}) {
     };
     const seat = {
       name: conn.name, human: true, isBot: false, connected: true,
-      cid, token: conn.token, graceTimer: null
+      cid, token: conn.token, graceTimer: null, team: 0
     };
     room.seats.push(seat);
     rooms.set(code, room);
@@ -383,7 +391,7 @@ function createHub({ rules, rng, log } = {}) {
       const name = suffixName(conn.name, room);
       const seat = {
         name, human: true, isBot: false, connected: true,
-        cid, token: conn.token, graceTimer: null
+        cid, token: conn.token, graceTimer: null, team: defaultTeam(room)   // for the rematch
       };
       conn.roomCode = code;
       room.seats = room.seats.concat(seat);
@@ -407,7 +415,7 @@ function createHub({ rules, rng, log } = {}) {
     const name = suffixName(conn.name, room);
     const seat = {
       name, human: true, isBot: false, connected: true,
-      cid, token: conn.token, graceTimer: null
+      cid, token: conn.token, graceTimer: null, team: defaultTeam(room)
     };
     conn.roomCode = code;
     if (room.status === 'ended') {
@@ -606,15 +614,29 @@ function createHub({ rules, rng, log } = {}) {
     if (room.status === 'playing') { sendInvalid(cid); return; }
 
     // Humans first (waiting order; from 'ended' drop those who left), then bots.
+    // Teams: humans by their pick, team 0 on seats 0/2 and team 1 on 1/3, bots in the gaps.
     const humans = room.seats.filter(holdsNext);
+    let order = humans.slice();
+    if (room.mode === 'teams') {
+      const t0 = humans.filter(s => s.team !== 1), t1 = humans.filter(s => s.team === 1);
+      if (t0.length > 2 || t1.length > 2) {
+        sendTo(cid, { t: 'error', code: 'teamUnbalanced', msg: 'Egy csapatban legfeljebb 2 játékos lehet.' });
+        return;
+      }
+      order = [t0[0], t1[0], t0[1], t1[1]];
+    }
     for (const s of room.seats) {
       if (!humans.includes(s) && s.graceTimer) { clearTimeout(s.graceTimer); s.graceTimer = null; }
     }
-    const seats = humans.map(s => Object.assign(s, { isBot: false }));
-    for (let b = 1; seats.length < GAME_SEATS; b++) {
-      seats.push({ name: `Bot ${b}`, human: false, isBot: true, connected: false,
-                   cid: null, token: null, graceTimer: null });
+    const mkBot = b => ({ name: `Bot ${b}`, human: false, isBot: true, connected: false,
+                          cid: null, token: null, graceTimer: null });
+    let b = 1;
+    const seats = [];
+    for (let i = 0; i < GAME_SEATS; i++) {
+      const s = order[i];
+      seats.push(s ? Object.assign(s, { isBot: false }) : mkBot(b++));
     }
+    if (room.mode === 'teams') seats.forEach((s, i) => { s.team = i % 2; });   // rematch keeps the teams
 
     if (room.game) room.game.dispose();
     clearTimeout(room.endedTimer);
@@ -669,6 +691,20 @@ function createHub({ rules, rng, log } = {}) {
     if (room.public) broadcastLobby();
   }
 
+  // A human picks a team for the next teams match (waiting, or ended before a rematch). No cap here:
+  // four humans re-pair with two single moves; the start refuses a team of more than 2 (teamUnbalanced).
+  function handleTeam(cid, obj) {
+    const conn = conns.get(cid);
+    const room = conn.roomCode && rooms.get(conn.roomCode);
+    const seat = room && room.seats.find(s => s.cid === cid && s.connected);
+    if (!room || room.status === 'playing' || !seat || !holdsNext(seat) || (obj.team !== 0 && obj.team !== 1)) {
+      sendInvalid(cid);
+      return;
+    }
+    seat.team = obj.team;
+    sendRoom(room);
+  }
+
   function handleIntent(cid, obj) {
     const conn = conns.get(cid);
     const room = conn.roomCode && rooms.get(conn.roomCode);
@@ -718,6 +754,7 @@ function createHub({ rules, rng, log } = {}) {
 
     if (t === 'start')  { handleStart(cid);        return; }
     if (t === 'mode')   { handleMode(cid, obj);    return; }
+    if (t === 'team')   { handleTeam(cid, obj);    return; }
     if (t === 'move' || t === 'shoot' || t === 'end' || t === 'jump' || t === 'mine' || t === 'strike') { handleIntent(cid, obj); return; }
 
     sendInvalid(cid);

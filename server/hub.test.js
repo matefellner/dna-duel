@@ -1855,7 +1855,7 @@ test('coop: over when the last human dies (bots alive): over event and room carr
   assert.ok(fin.state.players.slice(1).every(p => p.alive), 'bots alive');
   assert.ok(fin.events.some(e => e.type === 'zombieHit' && e.pid === 0 && e.killed));
   assert.equal(over.winner, null);
-  assert.deepEqual(over.result, { rounds: 0, zombiesKilled: 0, kills: [0, 0, 0, 0], deaths: [1, null, null, null] });
+  assert.deepEqual(over.result, { mode: 'coop', rounds: 0, zombiesKilled: 0, kills: [0, 0, 0, 0], deaths: [1, null, null, null] });
   const room = lastOf(alice.msgs, 'room');
   assert.equal(room.status, 'ended');
   assert.deepEqual(room.result, over.result);
@@ -1997,5 +1997,216 @@ test('room carries a per-match gameId (null before the first start, unique per m
   const id2 = lastOf(z.msgs, 'room').gameId;
   assert.equal(typeof id2, 'string');
   assert.notEqual(id2, id1);
+  g.hub.dispose();
+});
+
+// ---- teams (2v2) ----
+function teamsRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  const g = gameRoom(t, nHumans, seed, rulesObj);
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'teams' });
+  return g;
+}
+const teamsOf = room => room.seats.map(s => s.team);
+
+test('teams room: default team balancing, team message, mode switch', (t) => {
+  const g = gameRoom(t, 4);
+  const [alice, bob, carol, dave] = g.ps;
+  assert.deepEqual(teamsOf(lastOf(alice.msgs, 'room')), [0, 1, 0, 1], 'join order fills the smaller team, ties → 0');
+  // the host switches to teams; the picks are kept
+  g.hub.message(alice.cid, { t: 'mode', mode: 'teams' });
+  assert.equal(lastOf(bob.msgs, 'room').mode, 'teams');
+  assert.deepEqual(teamsOf(lastOf(bob.msgs, 'room')), [0, 1, 0, 1]);
+  // no cap on the pick: a team may hold 3 while waiting
+  g.hub.message(carol.cid, { t: 'team', team: 1 });
+  assert.deepEqual(teamsOf(lastOf(alice.msgs, 'room')), [0, 1, 1, 1]);
+  for (const bad of [2, -1, '1', null, undefined, 0.5]) {
+    g.hub.message(carol.cid, { t: 'team', team: bad });
+    assert.equal(last(carol.msgs).code, 'invalid', 'team ' + bad);
+  }
+  assert.deepEqual(teamsOf(lastOf(alice.msgs, 'room')), [0, 1, 1, 1]);
+  // a leaver frees nothing else; a disconnected (grace) seat still counts for the default
+  g.hub.message(dave.cid, { t: 'leave' });
+  g.hub.close(bob.cid);
+  assert.deepEqual(teamsOf(lastOf(alice.msgs, 'room')), [0, 1, 1]);
+  const eve = stranger(g.hub, 'Eve');
+  g.hub.message(eve.cid, { t: 'join', code: g.code });
+  assert.deepEqual(teamsOf(lastOf(eve.msgs, 'room')), [0, 1, 1, 0], '1 vs 2 → Eve on team 0');
+  // not in a room → invalid
+  const zed = stranger(g.hub, 'Zed');
+  g.hub.message(zed.cid, { t: 'team', team: 1 });
+  assert.equal(last(zed.msgs).code, 'invalid');
+  // create in teams mode directly; listed with its mode
+  const cid = stranger(g.hub, 'Cid');
+  g.hub.message(cid.cid, { t: 'create', public: true, mode: 'teams' });
+  const r = lastOf(cid.msgs, 'room');
+  assert.equal(r.mode, 'teams');
+  assert.deepEqual(teamsOf(r), [0]);
+  assert.ok(lastOf(zed.msgs, 'lobby').rooms.some(x => x.code === r.code && x.mode === 'teams'));
+  g.hub.dispose();
+});
+
+test('teams start: refused while a team has 3 (teamUnbalanced); four humans re-pair in two moves, seated by team', (t) => {
+  const g = teamsRoom(t, 4);
+  const [alice, bob, carol] = g.ps;
+  g.hub.message(carol.cid, { t: 'team', team: 1 });   // move 1: team 1 has 3
+  const nState = statesOf(alice.msgs).length;
+  g.hub.message(alice.cid, { t: 'start' });
+  assert.equal(last(alice.msgs).t, 'error');
+  assert.equal(last(alice.msgs).code, 'teamUnbalanced');
+  assert.equal(lastOf(alice.msgs, 'room').status, 'waiting');
+  assert.deepEqual(teamsOf(lastOf(alice.msgs, 'room')), [0, 1, 1, 1], 'nobody moved silently');
+  assert.equal(statesOf(alice.msgs).length, nState, 'no game');
+  g.hub.message(bob.cid, { t: 'team', team: 0 });     // move 2: Alice+Bob vs Carol+Dave
+  g.hub.message(alice.cid, { t: 'start' });
+  const room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'playing');
+  assert.deepEqual(room.seats.map(s => s.name), ['Alice', 'Carol', 'Bob', 'Dave']);
+  assert.deepEqual(teamsOf(room), [0, 1, 0, 1]);
+  assert.equal(lastOf(carol.msgs, 'room').seats[1].you, true);
+  const st = lastOf(carol.msgs, 'state').state;
+  assert.equal(st.mode, 'teams');
+  assert.deepEqual(st.players.map(p => p.name), ['Alice', 'Carol', 'Bob', 'Dave']);
+  assert.deepEqual(st.players.map(p => p.team), [0, 1, 0, 1]);
+  assert.equal(st.winTeam, null);
+  // no team change while playing
+  g.hub.message(bob.cid, { t: 'team', team: 1 });
+  assert.equal(last(bob.msgs).code, 'invalid');
+  g.hub.dispose();
+});
+
+test('teams start: two friends on one team get bots as opponents; rematch keeps teams, a newcomer fills the smaller team', (t) => {
+  const g = teamsRoom(t, 2, 5);
+  const [alice, bob] = g.ps;
+  g.hub.message(bob.cid, { t: 'team', team: 0 });
+  g.hub.message(alice.cid, { t: 'start' });
+  const room = lastOf(alice.msgs, 'room');
+  assert.deepEqual(room.seats.map(s => s.name), ['Alice', 'Bot 1', 'Bob', 'Bot 2']);
+  assert.deepEqual(room.seats.map(s => s.human), [true, false, true, false]);
+  assert.deepEqual(teamsOf(room), [0, 1, 0, 1]);
+  assert.equal(lastOf(bob.msgs, 'room').seats[2].you, true);
+  assert.equal(room.hostSeat, 0);
+  assert.ok(playOut(t, alice.msgs), 'game ended');
+  assert.equal(lastOf(alice.msgs, 'room').status, 'ended');
+  // a newcomer in the ended room: team 0 has 2 humans → team 1
+  const zed = stranger(g.hub, 'Zed');
+  g.hub.message(zed.cid, { t: 'join', code: g.code });
+  assert.equal(lastOf(zed.msgs, 'room').seats.at(-1).team, 1);
+  g.hub.message(zed.cid, { t: 'team', team: 1 });     // allowed in an ended room
+  assert.equal(last(zed.msgs).t, 'room');
+  g.hub.message(alice.cid, { t: 'start' });
+  const room2 = lastOf(alice.msgs, 'room');
+  assert.equal(room2.status, 'playing');
+  assert.deepEqual(room2.seats.map(s => s.name), ['Alice', 'Zed', 'Bob', 'Bot 1']);
+  assert.deepEqual(teamsOf(room2), [0, 1, 0, 1]);
+  g.hub.dispose();
+});
+
+test('teams snapshot: hidden mine to owner + teammate only (state, mineSet, uses left); not to opponent or spectator', (t) => {
+  const g = teamsRoom(t, 3, 7, withMineKit(0, { epic: { cat: 'mine', tier: 'gold', left: 4 } }));
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob, carol] = g.ps;
+  assert.deepEqual(lastOf(alice.msgs, 'room').seats.map(s => s.name), ['Alice', 'Bob', 'Carol', 'Bot 1']);
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });
+  assert.equal(lastOf(dave.msgs, 'room').seats[4].team, 1, 'spectator holds a pick for the rematch');
+  g.hub.message(dave.cid, { t: 'team', team: 0 });
+  assert.equal(last(dave.msgs).code, 'invalid', 'no pick while playing');
+  assert.equal(lastOf(carol.msgs, 'state').state.players[0].epic.left, 4, 'teammate sees the uses before any mine');
+  g.hub.message(alice.cid, { t: 'mine' });
+  for (const who of [alice, carol]) {
+    const s = lastOf(who.msgs, 'state');
+    assert.equal(s.state.mines.length, 1);
+    assert.equal(s.state.mines[0].hidden, true);
+    assert.equal(s.state.mines[0].owner, 0);
+    assert.ok(s.events.some(e => e.type === 'mineSet' && e.hidden));
+    assert.equal(s.state.players[0].epic.left, 3);
+  }
+  for (const who of [bob, dave]) {
+    const s = lastOf(who.msgs, 'state');
+    assert.deepEqual(s.state.mines, [], 'no enemy hidden mine');
+    assert.ok(!s.events.some(e => e.type === 'mineSet'), 'no mineSet');
+    assert.equal(s.state.players[0].epic.left, null, 'uses hidden');
+  }
+  // reconnect (same token, new connection): still per recipient
+  const carol2 = mkSend();
+  const cc = g.hub.open(carol2.fn);
+  g.hub.message(cc, { t: 'hello', token: 'tok2', name: 'Carol' });
+  assert.equal(lastOf(carol2.msgs, 'state').state.mines.length, 1, 'Carol again: her teammate\'s mine');
+  g.hub.dispose();
+});
+
+test('teams snapshot: mineGone of a hidden mine reaches the owner\'s team only', (t) => {
+  const setup = withSetup(state => {
+    const node = Object.keys(state.map.adj).find(id => !rules.occupied(state, id) && !rules.itemAt(state, id));
+    state.mines = [{ owner: 0, node, until: state.round + 1, hidden: true }];
+  });
+  const g = teamsRoom(t, 4, 7, setup);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob, carol, dave] = g.ps;
+  assert.equal(lastOf(carol.msgs, 'state').state.mines.length, 1);
+  assert.equal(lastOf(bob.msgs, 'state').state.mines.length, 0);
+  for (const p of g.ps) g.hub.message(p.cid, { t: 'end' });
+  assert.equal(lastOf(alice.msgs, 'state').state.round, 2);
+  for (const who of [alice, carol]) assert.ok(eventsOf(who.msgs).some(e => e.type === 'mineGone' && e.owner === 0 && e.hidden));
+  for (const who of [bob, dave]) assert.ok(!eventsOf(who.msgs).some(e => e.type === 'mineGone'));
+  g.hub.dispose();
+});
+
+test('teams over: result {mode, winTeam, teams}, winner null; the match runs to a team elimination', (t) => {
+  const g = teamsRoom(t, 1, 3);
+  const alice = g.ps[0];
+  g.hub.message(alice.cid, { t: 'start' });
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'game ended');
+  assert.equal(over.winner, null);
+  assert.equal(over.result.mode, 'teams');
+  assert.ok(over.result.winTeam === 0 || over.result.winTeam === 1);
+  assert.deepEqual(over.result.teams, [0, 1, 0, 1]);
+  const fin = statesOf(alice.msgs).find(m => m.events.some(e => e.type === 'over'));
+  assert.equal(fin.state.over, 'end');
+  assert.equal(fin.state.winTeam, over.result.winTeam);
+  const alive = fin.state.players.filter(p => p.alive);
+  assert.ok(alive.length >= 1 && alive.every(p => p.team === over.result.winTeam), 'the other team is wiped out');
+  const room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'ended');
+  assert.equal(room.winner, null);
+  assert.deepEqual(room.result, over.result);
+  g.hub.message(alice.cid, { t: 'start' });
+  assert.equal(lastOf(alice.msgs, 'room').result, null, 'rematch clears the result');
+  g.hub.dispose();
+});
+
+test('teams leave mid-game: a bot keeps the seat and its team, the game goes on', (t) => {
+  const g = teamsRoom(t, 2, 9);
+  const [alice, bob] = g.ps;
+  g.hub.message(alice.cid, { t: 'start' });
+  assert.deepEqual(lastOf(alice.msgs, 'room').seats.map(s => s.name), ['Alice', 'Bob', 'Bot 1', 'Bot 2']);
+  g.hub.message(bob.cid, { t: 'leave' });
+  const room = lastOf(alice.msgs, 'room');
+  assert.equal(room.status, 'playing');
+  assert.equal(room.seats[1].isBot, true);
+  assert.equal(room.seats[1].team, 1);
+  const st = lastOf(alice.msgs, 'state');
+  assert.equal(st.state.over, null);
+  assert.equal(st.state.players[1].isBot, true);
+  assert.equal(st.state.players[1].team, 1);
+  assert.ok(st.events.some(e => e.type === 'botTakeover' && e.pid === 1));
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'played to the end');
+  assert.deepEqual(over.result.teams, [0, 1, 0, 1]);
+  g.hub.dispose();
+});
+
+test('versus: the result stays null; humans first, then bots (team picks ignored)', (t) => {
+  const g = gameRoom(t, 2, 4);
+  const [alice, bob] = g.ps;
+  g.hub.message(bob.cid, { t: 'team', team: 0 });
+  g.hub.message(alice.cid, { t: 'start' });
+  assert.deepEqual(lastOf(alice.msgs, 'room').seats.map(s => s.name), ['Alice', 'Bob', 'Bot 1', 'Bot 2']);
+  assert.equal(lastOf(alice.msgs, 'state').state.mode, 'versus');
+  const over = playOut(t, alice.msgs);
+  assert.ok(over);
+  assert.equal(over.result, undefined);
+  assert.equal(lastOf(alice.msgs, 'room').result, null);
   g.hub.dispose();
 });

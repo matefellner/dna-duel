@@ -11,7 +11,7 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // broadcast(msgFor): send msgFor(viewer) to every connected seat, viewer = its pid (0..3) or -1 for
 // spectators — state messages are per recipient (hidden epic mines). onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
-// mode: 'versus' (default) | 'coop'. In co-op the zombie phase after each round is paced: one
+// mode: 'versus' (default) | 'coop' | 'teams' (rules.MODES). In co-op the zombie phase after each round is paced: one
 // rules.zombieStep per zombieStepMs beat, flushed each time; no turn starts and no intent is accepted meanwhile.
 // zombieHitMs / zombieBeatMaxMs: a beat lasts zombieStepMs plus zombieHitMs per hit, mine step-on and death it
 // showed (capped at zombieBeatMaxMs), so clients have time to animate a busy beat.
@@ -28,12 +28,15 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
   let deadline  = null; // Date.now() ms when the current human turn times out
   let disposed  = false;
 
-  // Hidden (epic) mines are seen by their owner only, until the game is over. Co-op has no enemy to hide
-  // them from: everyone (teammates, spectators) sees them.
-  const seesMine = (m, viewer) => !m.hidden || m.owner === viewer || state.over !== null || state.mode === 'coop';
-  // mineSet / mineGone of a hidden mine go to its owner only (mineHit reveals it to everyone).
+  if (!rules.MODES.includes(mode)) mode = 'versus';
+  // viewer (pid, or -1 for a spectator) is pid or pid's teammate (teams mode; versus teams are of one).
+  const ownSide = (pid, viewer) => pid === viewer || (viewer >= 0 && rules.sameTeam(state, pid, viewer));
+  // Hidden (epic) mines are seen by their owner and the owner's teammate only, until the game is over.
+  // Co-op has no enemy to hide them from: everyone (teammates, spectators) sees them.
+  const seesMine = (m, viewer) => !m.hidden || ownSide(m.owner, viewer) || state.over !== null || state.mode === 'coop';
+  // mineSet / mineGone of a hidden mine go to the owner's side only (mineHit reveals it to everyone).
   const seesEvent = (e, viewer) => !((e.type === 'mineSet' || e.type === 'mineGone') && e.hidden) ||
-    (e.type === 'mineSet' ? e.pid : e.owner) === viewer || state.over !== null || state.mode === 'coop';
+    ownSide(e.type === 'mineSet' ? e.pid : e.owner, viewer) || state.over !== null || state.mode === 'coop';
 
   function snapshot(viewer) {
     const copy = Object.assign({}, state);
@@ -47,10 +50,10 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     delete snap.zombieSeed;
     delete snap.fx;
     if (snap.epics) snap.epics.forEach(e => delete e.landSeat);
-    // per recipient: the others' hidden mines, and how many uses their mine epic has left
+    // per recipient: the opponents' hidden mines, and how many uses their mine epic has left
     if (snap.mines) snap.mines = snap.mines.filter(m => seesMine(m, viewer));
     if (state.over === null && state.mode !== 'coop') {
-      snap.players.forEach((p, i) => { if (i !== viewer && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
+      snap.players.forEach((p, i) => { if (!ownSide(i, viewer) && p.epic && p.epic.cat === 'mine') p.epic.left = null; });
     }
     return snap;
   }
@@ -165,11 +168,17 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
 
   function getRound() { return state ? state.round : 0; }
 
-  // Co-op result (null in versus): rounds survived, zombies killed, per-player kills and death rounds.
+  // Match result, null in versus. Co-op: rounds survived, zombies killed, per-player kills and death rounds.
+  // Teams: the winning team (null: none) and every seat's team. Both carry mode.
   function getResult() {
-    if (!state || state.mode !== 'coop') return null;
+    if (!state) return null;
+    if (state.mode === 'teams') {
+      return { mode: 'teams', winTeam: state.winTeam, teams: state.players.map(p => p.team) };
+    }
+    if (state.mode !== 'coop') return null;
     const st = state.stats;
     return {
+      mode: 'coop',
       rounds: st.roundsSurvived,
       zombiesKilled: st.zombiesKilled,
       kills: state.players.map(p => st.kills[p.id] || 0),
@@ -275,7 +284,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
   // ---- interface ----
 
   function start() {
-    state = rules.newGame(seq, rng, seats.map(s => ({ name: s.name, human: s.human })), { mode: mode === 'coop' ? 'coop' : 'versus' });
+    state = rules.newGame(seq, rng, seats.map(s => ({ name: s.name, human: s.human })), { mode });
     // Redraw epicSeed from the server's own rng so it cannot be derived from itemSeed
     // by an observer of item respawns (M1 security: epicSeed was deterministically derived
     // from itemSeed in rules.newGame; server rng has advanced past the client's view).
