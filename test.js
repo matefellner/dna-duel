@@ -3372,3 +3372,150 @@ test('coop checkOver: a human seat marked left no longer keeps the game alive; o
   G2.checkOver(u);
   assert.strictEqual(u.over, null, 'human 1 still alive');
 });
+
+// --- teams plan, Task 1: generic team concept (player.team, teamOf, sameTeam, aliveTeams) ---
+// versus = teams of one (team = id), co-op = one team (0). Friendly-fire checks go through sameTeam;
+// the generic tests below make P0 and P2 teammates on a versus state by hand.
+function pairState(G2, sNode, tNode, mNode) {   // P0 on sNode, teammate P2 on mNode, enemy P1 on tNode
+  const s = duel(G2, sNode, tNode);
+  s.items = {}; s.epics = []; s.mines = []; s.fx = [];
+  s.players[2].node = mNode;
+  s.players[2].team = 0;
+  return s;
+}
+
+test('teams: team field per mode, MODES exported', () => {
+  const G2 = load();
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams']);
+  const v = G2.newGame('ACTG', G2.makeRng(5));
+  assert.deepStrictEqual(Array.from(v.players, p => p.team), [0, 1, 2, 3]);
+  const c = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'coop' });
+  assert.deepStrictEqual(Array.from(c.players, p => p.team), [0, 0, 0, 0]);
+  const m = G2.newGame('ACTG', G2.makeRng(5), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: i === 0 })));
+  assert.deepStrictEqual(Array.from(m.players, p => p.team), [0, 1, 2, 3]);
+  // the team field draws no rng: the next draws after newGame match a stream with the same draws
+  const r1 = G2.makeRng(77), r2 = G2.makeRng(77);
+  const a = G2.newGame('ACTG', r1), b = G2.newGame('ACTG', r2, null, { mode: 'coop' });
+  assert.deepStrictEqual(plain(a.items), plain(b.items));
+  assert.strictEqual(a.itemSeed, b.itemSeed);
+  assert.deepStrictEqual([r1(), r1(), r1()], [r2(), r2(), r2()]);
+});
+
+test('teams: sameTeam / teamOf / aliveTeams', () => {
+  const G2 = load();
+  const v = G2.newGame('ACTG', G2.makeRng(5));
+  assert.strictEqual(G2.sameTeam(v, 0, 0), true, 'a === b');
+  assert.strictEqual(G2.sameTeam(v, 0, 1), false);
+  for (const bad of ['z1', -1, null, undefined, 4, 1.5, '0', NaN]) {
+    assert.strictEqual(G2.sameTeam(v, 0, bad), false, 'bad b: ' + String(bad));
+    assert.strictEqual(G2.sameTeam(v, bad, 0), false, 'bad a: ' + String(bad));
+  }
+  v.players[2].team = 0;
+  assert.strictEqual(G2.sameTeam(v, 0, 2), true);
+  assert.strictEqual(G2.sameTeam(v, 2, 0), true);
+  assert.deepStrictEqual(Array.from(G2.aliveTeams(v)), [0, 1, 3]);
+  v.players[0].alive = false;
+  assert.deepStrictEqual(Array.from(G2.aliveTeams(v)), [0, 1, 3], 'P2 still holds team 0');
+  v.players[2].alive = false; v.players[3].alive = false;
+  assert.deepStrictEqual(Array.from(G2.aliveTeams(v)), [1]);
+  // fallback without team fields: pid in versus, 0 in co-op
+  const old = G2.newGame('ACTG', G2.makeRng(5));
+  old.players.forEach(p => { delete p.team; });
+  assert.deepStrictEqual([0, 1, 2, 3].map(i => G2.teamOf(old, i)), [0, 1, 2, 3]);
+  assert.strictEqual(G2.sameTeam(old, 0, 1), false);
+  const oc = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'coop' });
+  oc.players.forEach(p => { delete p.team; });
+  assert.deepStrictEqual([0, 1, 2, 3].map(i => G2.teamOf(oc, i)), [0, 0, 0, 0]);
+  assert.strictEqual(G2.sameTeam(oc, 0, 3), true);
+  assert.strictEqual(G2.sameTeam(oc, 0, 'z1'), false, 'zombies are never teammates');
+});
+
+test('teams: friendly fire off (shot, hit chance, strike targets, reachable, in-place strike); enemies still valid', () => {
+  const G2 = load();
+  // shots: teammate P2 one step away (L0.O4), enemy P1 two (L0.C3)
+  const s = pairState(G2, 'L0.C1', 'L0.C3', 'L0.O4');
+  assert.ok(G2.distances(s.map, 'L0.C1')['L0.O4'] <= 3, 'teammate in range');
+  assert.strictEqual(G2.canShoot(s, 0, 2), false);
+  assert.strictEqual(G2.hitChance(s, 0, 2), 0);
+  assert.strictEqual(G2.hitChanceFrom(s, 0, 'L0.C1', 2), 0);
+  assert.strictEqual(G2.shoot(s, 0, 2, ROLL6), null);
+  assert.strictEqual(s.players[2].hp, G2.MAX_HP);
+  assert.strictEqual(G2.canShoot(s, 0, 1), true, 'enemy still a target');
+  assert.ok(G2.hitChance(s, 0, 1) > 0);
+  // same layout without the team link: P2 is a target again
+  const u = pairState(G2, 'L0.C1', 'L0.C3', 'L0.O4');
+  u.players[2].team = 2;
+  assert.strictEqual(G2.canShoot(u, 0, 2), true);
+  // strike moves: the teammate's node is never a strike target nor reachable
+  const w = pairState(G2, 'L0.C1', 'L0.C3', 'L0.C5');
+  G2.giveEpic(w, 0, { cat: 'sword', tier: 'gold' });
+  const st = G2.strikeTargets(w, 0);
+  assert.ok(st['L0.C3'] !== undefined, 'enemy node is a strike target');
+  assert.strictEqual(st['L0.C5'], undefined, 'teammate node is not');
+  const re = G2.reachable(w, 0);
+  assert.ok(re['L0.C3'] !== undefined);
+  assert.strictEqual(re['L0.C5'], undefined);
+  assert.strictEqual(G2.move(w, 0, 'L0.C5'), false, 'cannot strike-move onto a teammate');
+  // in-place strike: a teammate sharing the node is not a target, an enemy there is
+  const x = pairState(G2, 'L0.C1', 'L0.C3', 'L0.C1');
+  G2.giveEpic(x, 0, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.canSwordStrike(x, 0, 2), false);
+  assert.strictEqual(G2.swordStrike(x, 0, 2), null);
+  x.players[1].node = 'L0.C1';
+  assert.strictEqual(G2.canSwordStrike(x, 0, 1), true);
+  // co-op: players stay no targets (all team 0), zombies are
+  const c = G2.newGame('ACTG', G2.makeRng(3), null, { mode: 'coop' });
+  c.players[0].node = 'L0.C1'; c.players[1].node = 'L0.C3'; c.actions = 6;
+  c.zombies = [{ id: 1, node: 'L0.C2', hp: 4 }];
+  assert.strictEqual(G2.canShoot(c, 0, 1), false);
+  assert.strictEqual(G2.hitChance(c, 0, 1), 0);
+  assert.strictEqual(G2.canShoot(c, 0, 'z1'), true);
+});
+
+test('teams: teammate mines spare (normal and hidden), enemy mines hit', () => {
+  const G2 = load();
+  for (const hidden of [false, true]) {
+    const s = mineState(G2);   // P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P; path L0.P -> L1.P crosses L0.C4
+    s.players[2].team = 0;
+    s.mines = [{ owner: 2, node: 'L0.C4', until: 8, hidden }];
+    assert.strictEqual(G2.mineTrap(s, 0, 'L0.C4'), null, 'teammate mine, hidden=' + hidden);
+    assert.deepStrictEqual(Array.from(G2.walkedPath(s, 0, 'L1.P')), Array.from(G2.shortestPath(s.map, 'L0.P', 'L1.P')));
+    assert.ok(G2.move(s, 0, 'L1.P'));
+    assert.strictEqual(s.players[0].node, 'L1.P');
+    assert.strictEqual(s.players[0].hp, 5);
+    assert.strictEqual(s.mines.length, 1, 'still armed');
+    // an enemy's mine on the same spot goes off
+    const e = mineState(G2);
+    e.players[2].team = 0;
+    e.mines = [{ owner: 1, node: 'L0.C4', until: 8, hidden }];
+    assert.ok(G2.mineTrap(e, 0, 'L0.C4'));
+    assert.ok(G2.move(e, 0, 'L1.P'));
+    assert.strictEqual(e.players[0].node, 'L0.C4');
+    assert.strictEqual(e.players[0].hp, 4);
+  }
+});
+
+test('teams: bots walk over a teammate\'s public mines (trap ignores them)', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const a = mineState(G2), b = mineState(G2);
+    for (const s of [a, b]) { s.players[0].profile = prof; s.players[2].team = 0; }
+    b.mines = Object.keys(b.map.nodes).filter(id => !b.players.some(p => p.node === id))
+      .map(node => ({ owner: 2, node, until: 8, hidden: false }));
+    assert.deepStrictEqual(G2.botAction(a, 0), G2.botAction(b, 0), prof);
+  }
+});
+
+test('teams: restored co-op state without team fields keeps allies friendly', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(3), null, { mode: 'coop' });
+  const r = JSON.parse(JSON.stringify(s));
+  r.players.forEach(p => { delete p.team; });
+  r.players[0].node = 'L0.C1'; r.players[1].node = 'L0.C3'; r.actions = 6; r.turn = 0;
+  assert.strictEqual(G2.canShoot(r, 0, 1), false);
+  r.mines = [{ owner: 1, node: 'L0.C2', until: 99, hidden: false }];
+  assert.strictEqual(G2.mineTrap(r, 0, 'L0.C2'), null);
+  G2.giveEpic(r, 0, { cat: 'sword', tier: 'gold' });
+  r.players[1].node = 'L0.C1';
+  assert.strictEqual(G2.canSwordStrike(r, 0, 1), false);
+});

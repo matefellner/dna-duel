@@ -249,7 +249,8 @@ function shuffleArr(arr, rng) {
 //   Without seats: P0 human 'Player', Bots 1-3 isBot; state.multi = false.
 // State = { map, players, items, round, turn, actions, freeMoves, lastRoll, log, over, multi,
 //           itemSeed, epicSeed, epics, shots, fx }
-// Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, epic, alive, profile }
+// Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, epic, alive, profile, team }
+// team: versus = id (teams of one), co-op = 0 (one team), teams = id % 2; see teamOf / sameTeam.
 // items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
 // opts.mode: 'versus' (default) | 'coop' (zombie survival, see the co-op section). Every state has
 // state.mode; a co-op state also has zombies, nextZombie, zombieSeed, zphase, drops, stats.
@@ -279,7 +280,8 @@ function newGame(seq, rng, seats, opts) {
       shield: false,
       mines: 0,             // normal mine charges (mine item)
       epic: null,
-      alive: true
+      alive: true,
+      team: mode === 'teams' ? i % 2 : mode === 'coop' ? 0 : i
     });
   }
 
@@ -624,8 +626,9 @@ function range(state, pid) {
 // Range and atk bonus are computed from fromNode; def bonus from target's actual node.
 // Returns 0 if either player is dead or target is out of range from fromNode.
 // 6 always hits; otherwise r + atk > dist + def.
-// tid may be a zombie id ('z' + id, co-op): no defence bonus at all. In co-op a player tid gives 0.
+// tid may be a zombie id ('z' + id, co-op): no defence bonus at all. A teammate (sameTeam, so also sid itself) gives 0.
 function hitChanceFrom(state, sid, fromNode, tid) {
+  if (!isZombieId(tid) && sameTeam(state, sid, tid)) return 0;   // friendly fire off
   var shooter = state.players[sid];
   var tnode = targetNode(state, tid);
   if (!shooter.alive || tnode === null) return 0;
@@ -652,23 +655,24 @@ function hitChance(state, sid, tid) {
   return hitChanceFrom(state, sid, shooter.node, tid);
 }
 
-// targetNode(state, tid) -> node of a live target or null. tid: a player id (versus only: in co-op
-// players are never targets, friendly fire is off) or a zombie id 'z' + id (co-op).
+// targetNode(state, tid) -> node of a live target or null. tid: a player seat (any mode; friendly fire
+// is filtered by the callers through sameTeam) or a zombie id 'z' + id (co-op).
 function targetNode(state, tid) {
   if (isZombieId(tid)) { var z = zombieOf(state, tid); return z ? z.node : null; }
-  if (state.mode === 'coop') return null;
+  if (!Number.isInteger(tid)) return null;
   var t = state.players[tid];
   return t && t.alive ? t.node : null;
 }
 
 // canShoot(state, sid, tid) -> boolean
 // True iff: game not over, shooter's turn, actions >= 2, both alive,
-//           sid !== tid, target within range. tid may be a zombie id ('z7'); in co-op only zombies.
+//           target not on sid's team (so not sid itself), target within range. tid may be a zombie id ('z7').
 function canShoot(state, sid, tid) {
   if (state.over !== null || state.zphase) return false;   // I1
   if (state.turn !== sid) return false;
   if (state.actions < 2) return false;
   if (sid === tid) return false;
+  if (!isZombieId(tid) && sameTeam(state, sid, tid)) return false;   // friendly fire off
   var shooter = state.players[sid];
   if (!shooter.alive) return false;
   var tnode = targetNode(state, tid);
@@ -771,11 +775,12 @@ function mineAt(state, nodeId) {
   return null;
 }
 
-// mineTrap(state, pid, nodeId) -> the mine that goes off when pid enters nodeId, or null: not pid's own,
+// mineTrap(state, pid, nodeId) -> the mine that goes off when pid enters nodeId, or null: not pid's own
+// nor a teammate's (sameTeam; co-op: every player is a teammate, mines never hurt players),
 // and not under another standing figure (that one stays armed; the mover passes over it).
 function mineTrap(state, pid, nodeId) {
   var m = mineAt(state, nodeId);
-  if (!m || m.owner === pid || state.mode === 'coop') return null;   // co-op: mines never hurt players
+  if (!m || sameTeam(state, m.owner, pid)) return null;
   for (var k = 0; k < state.players.length; k++) {
     if (k !== pid && state.players[k].alive && state.players[k].node === nodeId) return null;
   }
@@ -909,7 +914,7 @@ function strikeBfs(state, pid) {
 }
 
 // strikeTargets(state, pid) -> {[nodeId]: cost} — nodes a strike move can end on: exactly one other live
-// figure there, not pid's own node, path cost (strikeBfs) <= actions + freeMoves. {} unless canStrikeNow.
+// figure there (not a teammate), not pid's own node, path cost (strikeBfs) <= actions + freeMoves. {} unless canStrikeNow.
 // Co-op: the nodes of zombies (no player there), cost = shortest path (zombies never block a path).
 function strikeTargets(state, pid) {
   var out = {};
@@ -930,7 +935,7 @@ function strikeTargets(state, pid) {
   }
   for (var i = 0; i < state.players.length; i++) {
     var q = state.players[i];
-    if (i === pid || !q.alive || q.node === me || out[q.node] !== undefined) continue;
+    if (sameTeam(state, pid, i) || !q.alive || q.node === me || out[q.node] !== undefined) continue;   // no teammate (nor pid)
     if (figuresAt(state, q.node, pid).length !== 1) continue;
     if (!dist) dist = strikeBfs(state, pid).dist;
     var c = dist[q.node];
@@ -994,11 +999,11 @@ function strikeHit(state, pid, tid) {
 }
 
 // canSwordStrike(state, pid, tid) -> boolean — in-place strike: canStrikeNow, actions >= 1 (free moves do
-// not pay), tid is another live figure on pid's node.
+// not pay), tid is another live figure on pid's node and not a teammate.
 function canSwordStrike(state, pid, tid) {
   if (!canStrikeNow(state, pid) || state.actions < 1) return false;
   if (isZombieId(tid)) { var z = zombieOf(state, tid); return !!z && z.node === state.players[pid].node; }
-  if (state.mode === 'coop') return false;   // friendly fire off
+  if (sameTeam(state, pid, tid)) return false;   // friendly fire off (co-op: every player)
   var t = state.players[tid];
   return tid !== pid && !!t && t.alive && t.node === state.players[pid].node;
 }
@@ -1273,6 +1278,39 @@ function move(state, pid, toId) {
     }
   }
   return true;
+}
+
+// --- teams (generic, every mode) ---
+// MODES: the game modes newGame knows. Every player has a team (newGame): versus team = id (FFA),
+// co-op 0 (all one team), teams id % 2. Friendly fire (shots, strikes, mines) and the bots' mine
+// knowledge go through sameTeam; zombies are on no team.
+var MODES = ['versus', 'coop', 'teams'];
+
+// teamOf(state, pid) -> number — players[pid].team; without the field (hand-built or pre-team saved
+// states) 0 in co-op and pid otherwise, so an old co-op state never turns allies hostile.
+function teamOf(state, pid) {
+  var t = state.players[pid].team;
+  if (t !== undefined && t !== null) return t;
+  return state.mode === 'coop' ? 0 : pid;
+}
+
+// sameTeam(state, a, b) -> boolean — both are integer seats in range and on the same team (a === b: true).
+// Zombie ids, -1, null, strings and out-of-range seats: false.
+function sameTeam(state, a, b) {
+  var n = state.players.length;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a >= n || b >= n) return false;
+  return a === b || teamOf(state, a) === teamOf(state, b);
+}
+
+// aliveTeams(state) -> [team] — the distinct teams with a living player, ascending.
+function aliveTeams(state) {
+  var out = [];
+  for (var i = 0; i < state.players.length; i++) {
+    if (!state.players[i].alive) continue;
+    var t = teamOf(state, i);
+    if (out.indexOf(t) < 0) out.push(t);
+  }
+  return out.sort(function(x, y) { return x - y; });
 }
 
 // --- co-op (zombie survival) ---
@@ -1897,13 +1935,13 @@ function botAction(state, pid) {
   var myEp = epicOf(state, pid);
   var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield, mines: player.mines || 0,
               epic: myEp ? { cat: myEp.cat, tier: myEp.tier, left: myEp.left } : null };
-  // mines the bot can know about: the others' normal (public) ones. Hidden epic mines of others are
-  // never looked at (no hidden info); own mines never go off for us.
+  // mines the bot can know about: the enemies' normal (public) ones. Hidden epic mines of others are
+  // never looked at (no hidden info); own and teammates' mines never go off for us.
   var trap = {};
   var mlist = state.mines || [];
   for (var mi = 0; mi < mlist.length; mi++) {
     var mm = mlist[mi];
-    if (!coop && mm.owner !== pid && !mm.hidden && state.round < mm.until) trap[mm.node] = true;   // co-op: mines spare players
+    if (!sameTeam(state, mm.owner, pid) && !mm.hidden && state.round < mm.until) trap[mm.node] = true;   // teammates' (co-op: all) mines spare us
   }
 
   // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
