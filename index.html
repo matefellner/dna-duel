@@ -1158,6 +1158,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_end_draw: 'Döntetlen: a {n}. kör után egyenlő a leadások száma',
       relay_res_row: '{s}/{w} leadás',
       relay_ko_you: 'Kiütöttek — a következő körödben otthon újraéledsz.',
+      relay_ko_waiting: 'Kiütöttek — {name} jön…',
       relay_down: 'kiütve — a következő körében újraéled',
       relay_pending_tip: '(a következő körtől vehető fel)',
       tip_relay_token: 'Primer: lépj rá a felvételhez, majd vidd a saját kezdő foszfátodra.',
@@ -1560,6 +1561,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_end_draw: 'Draw: deliveries tied after round {n}',
       relay_res_row: '{s}/{w} deliveries',
       relay_ko_you: 'Knocked out — you respawn at home on your next turn.',
+      relay_ko_waiting: 'Knocked out — {name} is playing…',
       relay_down: 'knocked out — respawns on their next turn',
       relay_pending_tip: '(can be picked up from next turn)',
       tip_relay_token: 'Primer: visit it to pick it up, then carry it to your own start phosphate.',
@@ -2575,7 +2577,7 @@ aside > .log-title, aside > .log { order: 3; }
     else if (infection && !s.players[ME].alive) st = t('inf_down_waiting', { name: pname(s.turn) });
     else if (relOut) st = relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
       : relOut.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(relOut.winner) });
-    else if (relayMode && !s.players[ME].alive) st = t('relay_ko_you') + ' ' + pname(s.turn) + '…';
+    else if (relayMode && !s.players[ME].alive) st = t('relay_ko_waiting', { name: pname(s.turn) });
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');

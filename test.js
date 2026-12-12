@@ -1484,7 +1484,7 @@ test('single: relay texts and controls in index.html', () => {
   const I18N = new Function(block + '\nreturn I18N;')();
   ['btn_new_relay', 'btn_new_relay_short', 'btn_new_relay_title', 'relay_primer_at', 'relay_primer_dropped', 'relay_primer_pending',
     'relay_carrier', 'relay_next', 'relay_round', 'relay_hold', 'relay_hold_title', 'relay_scores_title', 'relay_hint_pick',
-    'relay_hint_carry', 'relay_hint_stop', 'relay_end_win', 'relay_end_cap', 'relay_end_draw', 'relay_res_row', 'relay_ko_you',
+    'relay_hint_carry', 'relay_hint_stop', 'relay_end_win', 'relay_end_cap', 'relay_end_draw', 'relay_res_row', 'relay_ko_you', 'relay_ko_waiting',
     'relay_down', 'relay_pending_tip', 'tip_relay_token', 'tip_relay_home', 'tip_relay_target', 'tip_relay_next', 'tip_relay_carrier',
     'log_relay_ko', 'log_relay_ko_you', 'log_relay_pick', 'log_relay_pick_you', 'log_relay_drop', 'log_relay_drop_you',
     'log_relay_drop_jump', 'log_relay_drop_jump_you', 'log_relay_deliver', 'log_relay_deliver_you', 'log_relay_spot',
@@ -4811,6 +4811,21 @@ test('relay: a dropped token (relay.at) is picked up by the next visitor, who ca
   assert.strictEqual(G2.relayTarget(s), 'L3.P');
 });
 
+test('relay: winning delivery emits no relaySpot fx and sets over', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.players[0].node = 'L1.B'; s.relay.carrier = 0; s.relay.score = [1, 0, 0, 0];
+  assert.ok(G2.move(s, 0, 'L1.P'));
+  assert.ok(!fxTypes(s).includes('relaySpot'), 'no relaySpot fx on winning delivery');
+  assert.ok(s.over !== null, 'over is set after winning delivery');
+  // multi: same
+  const m = relayState(G2);
+  m.players[0].node = 'L1.B'; m.relay.carrier = 0; m.relay.score = [1, 0, 0, 0];
+  assert.ok(G2.move(m, 0, 'L1.P'));
+  assert.ok(!fxTypes(m).includes('relaySpot'), 'no relaySpot fx on winning delivery (multi)');
+  assert.deepStrictEqual([m.over, m.winner], ['end', 0]);
+});
+
 test('relay: winning delivery ends the move', () => {
   const G2 = load();
   // lethal enemy mine and a heal beyond home: final node home, cost 6, no mine fx, no pickup, winner set
@@ -4887,7 +4902,7 @@ test('relay: mine on/after the winning home', () => {
   assert.ok(G2.move(a, 0, 'L0.O3'));
   assert.strictEqual(a.players[0].node, 'L1.P');
   assert.strictEqual(a.players[0].hp, G2.MAX_HP - 1);
-  assert.deepStrictEqual(fxTypes(a), ['mineHit', 'relayDeliver', 'relaySpot']);
+  assert.deepStrictEqual(fxTypes(a), ['mineHit', 'relayDeliver']);
   assert.deepStrictEqual([a.over, a.winner], ['end', 0]);
   // lethal enemy mine on home: the carrier dies first, no delivery
   const b = relayState(G2);
@@ -5139,12 +5154,13 @@ test('relay: round cap', () => {
   G2.endTurn(s);
   assert.deepStrictEqual([s.round, s.turn], [24, 3], 'nothing after the cap');
   const d = capped([1, 1, 0, 0], true);
-  assert.deepStrictEqual([d.over, d.winner], ['end', null]);
+  assert.deepStrictEqual([d.over, d.winner, d.round], ['end', null, 24]);
   // 0-0 with a carrier: a draw
   const z = relayState(G2); z.round = 24; z.turn = 3; z.relay.carrier = 3; z.players[3].node = 'R3.C1';
   G2.endTurn(z);
-  assert.deepStrictEqual([z.over, z.winner], ['end', null]);
-  assert.strictEqual(capped([0, 0, 0, 0], false).over, 'draw');
+  assert.deepStrictEqual([z.over, z.winner, z.round], ['end', null, 24]);
+  const sp_draw = capped([0, 0, 0, 0], false);
+  assert.deepStrictEqual([sp_draw.over, sp_draw.round], ['draw', 24]);
   assert.strictEqual(capped([1, 0, 0, 0], false).over, 'win');
   assert.strictEqual(capped([0, 0, 1, 0], false).over, 'lose');
   // round 23 -> 24 still plays

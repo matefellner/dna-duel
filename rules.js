@@ -1517,6 +1517,12 @@ function relayVisit(state, pid, nodeId) {
   r.score[pid]++;
   pushFx(state, { type: 'relayDeliver', pid: pid, node: nodeId, score: r.score[pid] });
   state.log.push('P' + pid + ' delivered the primer (' + r.score[pid] + ')');
+  if (r.score[pid] >= RELAY_WIN) {
+    r.carrier = null;
+    r.at = null;
+    relayCheckWin(state);
+    return;
+  }
   r.spot = 1 - r.spot;
   r.live = false;
   r.carrier = null;
@@ -1620,6 +1626,7 @@ function relayFinish(state) {
 // are alive, so it ends within 2·n steps even with every player down.
 function relayAdvance(state) {
   var n = state.players.length, seat = state.turn;
+  // The loop cannot fall through: respawned seats are alive and mines are consumed on detonation, so an alive seat is always found within 2n+1 steps.
   for (var step = 0; step <= 2 * n; step++) {
     seat = (seat + 1) % n;
     if (seat === 0) {
