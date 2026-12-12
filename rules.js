@@ -2175,6 +2175,21 @@ function bossHit(state, z, dmg, by) {
   }
 }
 
+// bossWalk(state, from, steps) -> { walked: [from, …route nodes entered], mine: the live mine it stops on | null }
+// — the boss walk of `steps` route nodes from boss.pos (capped at the last node), cut at the first live mine
+// that is not under a living player (I2). Pure; bossAct and the bots (botBossDanger) share it.
+function bossWalk(state, from, steps) {
+  var bs = state.boss, last = bs.route.length - 1, walked = [from], mine = null;
+  for (var t = 1; t <= steps && bs.pos + t <= last; t++) {
+    var nid = bs.route[bs.pos + t];
+    walked.push(nid);
+    var nm = mineAt(state, nid);
+    // I2: a mine on a node where a living player stands is exempt (same as the zombies)
+    if (nm && !occupied(state, nid)) { mine = nm; break; }
+  }
+  return { walked: walked, mine: mine };
+}
+
 // bossAct(state, z) — the boss's zombie-phase action (see the section comment): exactly one zombieMove
 // fx first, then the mine, then the hits; ends with checkOver.
 function bossAct(state, z) {
@@ -2186,14 +2201,7 @@ function bossAct(state, z) {
     return;
   }
   var steps = Math.floor(seedDraw(state, 'zombieSeed') * BOSS_STEPS) + 1;
-  var last = bs.route.length - 1, walked = [z.node], mine = null;
-  for (var t = 1; t <= steps && bs.pos + t <= last; t++) {
-    var nid = bs.route[bs.pos + t];
-    walked.push(nid);
-    var nm = mineAt(state, nid);
-    // I2: a mine on a node where a living player stands is exempt (same as the zombies)
-    if (nm && !occupied(state, nid)) { mine = nm; break; }
-  }
+  var last = bs.route.length - 1, wk = bossWalk(state, z.node, steps), walked = wk.walked, mine = wk.mine;
   bs.pos += walked.length - 1;
   z.node = walked[walked.length - 1];
   pushFx(state, { type: 'zombieMove', id: z.id, path: walked, steps: steps, boss: true });
@@ -2434,12 +2442,13 @@ function botShots(ctx, xi, n, me) {
     var p = ps[e1];
     if (p === 0) continue;
     var tg = ctx.enemies[e1];
-    var weakMul = 1 + w.weak * (MAX_HP - tg.hp) / (MAX_HP - 1);
+    var weakMul = 1 + w.weak * Math.max(0, MAX_HP - tg.hp) / (MAX_HP - 1);   // clamp: the boss has HP > MAX_HP
     // spare-shot value: best single shot at someone else
     var spare = 0;
     for (var e2 = 0; e2 < ctx.enemies.length; e2++) {
       if (e2 === e1 || ps[e2] === 0) continue;
-      var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * (MAX_HP - ctx.enemies[e2].hp) / (MAX_HP - 1));
+      var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * Math.max(0, MAX_HP - ctx.enemies[e2].hp) / (MAX_HP - 1)) *
+               (ctx.enemies[e2].boss ? botBossUrge(ctx.state) : 1);
       if (ctx.enemies[e2].carrier) v2 *= RELAY_SHOT_MUL;   // relay: the primer carrier
       if (v2 > spare) spare = v2;
     }
@@ -2466,7 +2475,7 @@ function botShots(ctx, xi, n, me) {
     }
     var kill = 0;
     for (var q2 = 0; q2 < dist.length; q2++) if (dist[q2].hp <= 0) kill += dist[q2].pr;
-    var hv = w.dmg * weakMul * exp + w.kill * kill;
+    var hv = w.dmg * weakMul * exp * (tg.boss ? botBossUrge(ctx.state) : 1) + w.kill * kill;
     if (tg.carrier) hv *= RELAY_SHOT_MUL;   // relay: the primer carrier
     var val = hv + left * spare;
     if (val > res.val) { res.val = val; res.target = tg.pid; res.kill = kill; }
@@ -2536,7 +2545,10 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     var D = g.D[t.i * g.n + yi];
     if (D < nearest) nearest = D;
     if (t.hp < weakHp || (t.hp === weakHp && D < weakD)) { weakHp = t.hp; weakD = D; }
-    if (t.zombie) {
+    if (t.boss) {
+      // the boss walks its route and hits whoever it passes or stops next to, not just the nearest
+      danger += alive * botBossDanger(st, g, yi, shc);
+    } else if (t.zombie) {
       // a zombie goes for its nearest player: us only if we are nearer than every ally (ties: lower seat)
       if (D < t.allyD || (D === t.allyD && ctx.pid < t.allySeat)) danger += alive * botZombieDmg(D, shc, ctx.zDice, ctx.zCap, ctx.zPlus);
     } else {
@@ -2556,7 +2568,7 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
                       rng: mf.rng, dbl: mf.dbl, sword: mf.sword }, D, t.def, t.shield);
       ctx.memo[okey] = O;
     }
-    var ov = alive * O * (1 + w.weak * (MAX_HP - t.hp) / (MAX_HP - 1));
+    var ov = alive * O * (1 + w.weak * Math.max(0, MAX_HP - t.hp) / (MAX_HP - 1)) * (t.boss ? botBossUrge(st) : 1);
     if (ov > opp) opp = ov;
   }
   var score = -w.danger * danger * (1 + w.hurt * (MAX_HP - hpEff) / hpEff) + w.opp * opp;
@@ -2570,6 +2582,7 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     if (refD > pref && !ctx.relay) score -= far * (refD - pref);   // relay: botRelayValue replaces it
   }
   if (ctx.relay) score += botRelayValue(ctx, yi, me);
+  if (ctx.bossMine && ctx.bossMine[yi]) score -= BOT_BOSS_ON_MINE;   // boss: our own route mine is inert while we stand on it (I2)
   if (yb) score += w.base[yb] || 0;
   // co-op / infection: stay near wounded allies (a chaser goes for the nearest player, so we may draw it off them)
   if (ctx.pve) {
@@ -2628,8 +2641,14 @@ function botZombieDmg(D, shc, dice, cap, plus) {
 var BOT_MINE_ITEM_D = 2;
 var BOT_MINE_FOE_D = 4;
 // Co-op / infection: within BOT_MINE_FOE_D steps of a zombie / an infected only (they never walk to items).
+// Boss variant: also the next BOT_BOSS_MINE_AHEAD route nodes ahead of the boss.
 function botMineSpot(state, geo, ci, enemies) {
   var n = geo.n;
+  var bz = isBoss(state) ? bossOf(state) : null;
+  if (bz) {
+    var bs = state.boss, rEnd = Math.min(bs.route.length - 1, bs.pos + BOT_BOSS_MINE_AHEAD);
+    for (var r = bs.pos + 1; r <= rEnd; r++) if (geo.idx[bs.route[r]] === ci) return true;
+  }
   var slots = state.mode === 'coop' || state.mode === 'infection' ? [] : state.map.itemIds || [];
   for (var i = 0; i < slots.length; i++) {
     var si = geo.idx[slots[i]];
@@ -2637,6 +2656,79 @@ function botMineSpot(state, geo, ci, enemies) {
   }
   for (var e = 0; e < enemies.length; e++) if (geo.D[ci * n + enemies[e].i] <= BOT_MINE_FOE_D) return true;
   return false;
+}
+
+// --- boss variant bot terms ---
+// BOT_BOSS_URGE: weight of damage on the boss (botShots dmg / spare, botEndValue opportunity, sword value),
+// times 1 + pos / (route length - 1): it grows to double as the boss nears the 3' end. Plan value 2 (32 HP
+// prototype: 1 → 47 % wins, 2 → 64 %, 3 → 70 % with 10 % wipes); on the shipping code (36 HP, exit check,
+// mine-aware danger, spare fix) 2 gave 53.5 % wins (band 38–52), 1.5 gives 49.5 / 48.5 % (tools/coop-sim.js
+// --boss --games 400, seeds 1000 / 90000); more urge buys wipes, not wins (2.5: 12.5 % wiped). BOT_BOSS_ON_MINE: penalty for ending on our
+// own route mine (inert under us). Blocking plan (botBossBlock): the next BOT_BOSS_BLOCK_AHEAD route nodes,
+// walks of at most BOT_BOSS_BLOCK_COST; botMineSpot also takes the next BOT_BOSS_MINE_AHEAD route nodes.
+var BOT_BOSS_URGE = 1.5;
+var BOT_BOSS_ON_MINE = 10;
+var BOT_BOSS_BLOCK_AHEAD = 3;
+var BOT_BOSS_BLOCK_COST = 3;
+var BOT_BOSS_MINE_AHEAD = 8;
+
+// botBossUrge(state) -> damage-value multiplier for the boss (1 outside the boss variant)
+function botBossUrge(state) {
+  var bs = state && state.boss;
+  return bs ? BOT_BOSS_URGE * (1 + bs.pos / (bs.route.length - 1)) : 1;
+}
+
+// botBossDanger(state, geo, yi, shc) -> probability (over the BOSS_STEPS rolls) that the boss's next action
+// hits a player on node yi: entered on the walk or within 1 bond of its stop, each walk cut at the first live
+// mine (bossWalk, as bossAct). 0 with an absorb (shc > 0), with the boss stalled, or with no live boss.
+function botBossDanger(state, geo, yi, shc) {
+  var b = isBoss(state) ? bossOf(state) : null;
+  if (!b || shc > 0 || state.boss.stall) return 0;
+  var n = geo.n, hit = 0;
+  for (var r = 1; r <= BOSS_STEPS; r++) {
+    var wk = bossWalk(state, b.node, r).walked, h = geo.D[geo.idx[wk[wk.length - 1]] * n + yi] <= 1;
+    for (var t = 1; t < wk.length && !h; t++) if (geo.idx[wk[t]] === yi) h = true;
+    if (h) hit++;
+  }
+  return hit / BOSS_STEPS;
+}
+
+// botBossBlock(state, pid) -> { type: 'mine' } | { type: 'move', to } | null — the boss variant's blocking plan,
+// checked first in botAction: a bot holding a mine (charge or mine epic) with no live mine on
+// route[pos+1 .. pos+BOT_BOSS_BLOCK_AHEAD] (never the last node) plants on such a node: standing on one with
+// >= 2 actions + free moves → mine; else walks to the nearest free one (cost <= BOT_BOSS_BLOCK_COST, cost + 2 <=
+// budget, an action left for the mine). Either way only if a free node lies within the budget left after the
+// mine (the bot must step off: an occupied mine is inert, I2; allies can block the way). Pure.
+function botBossBlock(state, pid) {
+  var b = isBoss(state) ? bossOf(state) : null, p = state.players[pid];
+  if (!b || !p.alive || state.zphase || state.over !== null || state.actions < 1) return null;
+  var ep = epicOf(state, pid);
+  if (!((p.mines || 0) > 0 || (ep && ep.cat === 'mine' && ep.left > 0))) return null;
+  var bs = state.boss, rEnd = Math.min(bs.route.length - 2, bs.pos + BOT_BOSS_BLOCK_AHEAD), ahead = [];
+  for (var r = bs.pos + 1; r <= rEnd; r++) {
+    if (mineAt(state, bs.route[r])) return null;
+    ahead.push(bs.route[r]);
+  }
+  if (!ahead.length) return null;
+  var free = state.freeMoves || 0, budget = state.actions + free;
+  // a node free for us (our own current node frees up when we leave it) within `left` steps of `node`
+  function exitOk(node, left) {
+    if (left < 1) return false;
+    var d = distances(state.map, node);
+    for (var id in d) if (d[id] > 0 && d[id] <= left && (id === p.node || !occupied(state, id))) return true;
+    return false;
+  }
+  if (ahead.indexOf(p.node) >= 0) {
+    return budget >= 2 && canPlaceMine(state, pid) && exitOk(p.node, budget - 1) ? { type: 'mine' } : null;
+  }
+  var rr = reachable(state, pid), bestN = null, bestC = 99;
+  for (var a = 0; a < ahead.length; a++) {
+    var c = rr[ahead[a]];
+    if (c === undefined || c > BOT_BOSS_BLOCK_COST || c + 2 > budget || c >= bestC) continue;
+    if (state.actions - Math.max(0, c - free) < 1 || !exitOk(ahead[a], budget - c - 1)) continue;
+    bestC = c; bestN = ahead[a];
+  }
+  return bestN ? { type: 'move', to: bestN } : null;
 }
 
 // botAction(state, pid) -> { type: 'shoot', target } | { type: 'move', to } | { type: 'jump', to } | { type: 'mine' }
@@ -2651,6 +2743,10 @@ function botAction(state, pid) {
   var free = state.freeMoves || 0;
   if (state.over !== null || !player.alive) return { type: 'end' };
   if (state.actions < 1 && free < 1) return { type: 'end' };
+  if (state.boss) {   // boss variant: mine the route just ahead of the boss first (botBossBlock)
+    var blk = botBossBlock(state, pid);
+    if (blk) return blk;
+  }
 
   var w = BOT_WEIGHTS[player.profile] || BOT_WEIGHTS.hunter;
   var geo = botGeo(state.map);
@@ -2694,7 +2790,7 @@ function botAction(state, pid) {
         if (dA < allyD) { allyD = dA; allySeat = allies[a0].pid; }
       }
       enemies.push({ pid: 'z' + zl[zi].id, i: zx, node: zl[zi].node, hp: zl[zi].hp, shield: 0, def: 0, zombie: true,
-                     allyD: allyD, allySeat: allySeat, others: 0 });
+                     boss: !!zl[zi].boss, allyD: allyD, allySeat: allySeat, others: 0 });
     }
   }
   // others: every living player but me, in seat order (node index, def, shield) — the targets an enemy
@@ -2748,7 +2844,15 @@ function botAction(state, pid) {
   var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
               firstShot: !(state.shots > 0), coop: coop, pve: pve, pid: pid, allies: allies, relay: rc,
               // the chasers' next go (botZombieDmg): co-op zombies 1d4 uncapped; the infected their dice, bite cap
-              zDice: 1, zCap: Infinity, zPlus: 0 };
+              zDice: 1, zCap: Infinity, zPlus: 0, bossMine: null };
+  if (coop && isBoss(state) && bossOf(state)) {
+    // our own live mines on the route ahead of the boss (botEndValue: don't end on them)
+    var bsr = state.boss;
+    for (var br = bsr.pos + 1; br < bsr.route.length; br++) {
+      var bm = mineAt(state, bsr.route[br]);
+      if (bm && bm.owner === pid) (ctx.bossMine = ctx.bossMine || {})[geo.idx[bsr.route[br]]] = true;
+    }
+  }
   if (infection) {
     var pack = infectedCount(state) > 1;
     ctx.zDice = pack ? INFECT_PACK_DICE : INFECT_LONE_DICE;
@@ -2877,7 +2981,7 @@ function botAction(state, pid) {
     var actLeft = state.actions - Math.max(0, cx - free);
     var sx = botShots(ctx, xi, Math.floor(actLeft / 2), wx.me);
     consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid },
-             actLeft - (sx.target >= 0 ? 2 * Math.floor(actLeft / 2) : 0));
+             actLeft - (sx.target !== -1 ? 2 * Math.floor(actLeft / 2) : 0));   // !== -1: zombie targets are 'z<id>'
   }
   // (c) jump epic: jump to J (1 action), then shoot from J with what is left (free moves not planned)
   var jts = me0.carry ? [] : jumpTargets(state, pid);   // relay: a jump would drop the token, a carrier never jumps
@@ -2928,7 +3032,7 @@ function botAction(state, pid) {
       var absorbs = vic.shield > 0;
       var sDmg = absorbs ? 0 : Math.min(SWORD_DMG, vic.hp);
       var sKill = !absorbs && vic.hp <= SWORD_DMG ? 1 : 0;
-      var sVal = w.dmg * (1 + w.weak * (MAX_HP - vic.hp) / (MAX_HP - 1)) * sDmg + w.kill * sKill + (absorbs ? 0.3 * w.dmg : 0);
+      var sVal = w.dmg * (1 + w.weak * Math.max(0, MAX_HP - vic.hp) / (MAX_HP - 1)) * (vic.boss ? botBossUrge(state) : 1) * sDmg + w.kill * sKill + (absorbs ? 0.3 * w.dmg : 0);
       if (vic.carrier) sVal *= RELAY_SHOT_MUL;   // relay: the primer carrier
       // point-blank follow-up shots with the victim as the strike left it
       var en2 = [];
@@ -2936,10 +3040,10 @@ function botAction(state, pid) {
         var t3 = enemies[e3];
         if (t3 !== vic) en2.push(t3);
         else if (!sKill) en2.push({ pid: t3.pid, i: t3.i, hp: t3.hp - sDmg, shield: absorbs ? t3.shield - 1 : 0, def: t3.def, sh: t3.sh, others: t3.others,
-                                    carrier: t3.carrier });
+                                    carrier: t3.carrier, boss: t3.boss });
       }
       var vi = geo.idx[vnode];
-      var fs = botShots({ geo: geo, w: w, enemies: en2, firstShot: ctx.firstShot }, vi, Math.floor(aLeft / 2), wv.me);
+      var fs = botShots({ geo: geo, w: w, enemies: en2, firstShot: ctx.firstShot, state: state }, vi, Math.floor(aLeft / 2), wv.me);
       var kp = sKill || (fs.target === vic.pid ? fs.kill : 0);
       consider(sVal + fs.val + wv.items + botEndValue(ctx, vi, wv.me, vic.pid, kp, wv.taken) - 0.01 * cost, sAct, 0);
     }

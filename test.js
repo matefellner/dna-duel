@@ -5211,9 +5211,11 @@ test('relay: carrier slow', () => {
 // --- relay bots ---
 test('relay bots: other modes\' bot games hash to the pre-relay-bot recording', () => {
   const G2 = load();
-  // recorded at 5e475ac (before the relay bot code) with botGamesHash; any change to their bot play changes them
+  // recorded at 5e475ac (before the relay bot code) with botGamesHash; any change to their bot play changes them.
+  // coop re-recorded with the boss bots (Task 2): the plan (a) spare fix (sx.target !== -1, zombie targets are
+  // 'z<id>') changes co-op play; with that one line reverted the old hash 965faa24… still matches.
   const seeds = Array.from({ length: 20 }, (_, i) => 4000 + i);
-  assert.strictEqual(botGamesHash(G2, 'coop', seeds), '965faa2418b0424a7ceca1ca37ce16c2923a142053ff4da51fb944080d4bae43');
+  assert.strictEqual(botGamesHash(G2, 'coop', seeds), '96121d5c90329de5e176f73b0b77503dda44e3861a09360b22a2ce95903de03d');
   assert.strictEqual(botGamesHash(G2, 'teams', seeds), 'ddc241e91b7e8ed675a3a799782cac7a59fb0b591cec4bf695f3326e2fb24b79');
   assert.strictEqual(botGamesHash(G2, 'infection', seeds), 'fed86168d1415248a42e642bd49021e6e32a8de00a2292e4ed6bd35f932d0d53');
 });
@@ -5800,4 +5802,106 @@ test('boss: deterministic per seed; JSON round trip mid-game plays on the same',
     while (st.over === null && st.round <= 12) { G2.rollActions(st, rng); playBotTurn(G2, st, rng); G2.endTurn(st); }
   }
   assert.deepStrictEqual(plain(c), plain(s));
+});
+
+// --- polymerase boss, Task 2: bots ---
+const bAct = a => JSON.parse(JSON.stringify(a));   // vm-realm object -> plain (deepStrictEqual)
+test('boss bots: shoot the boss (HP clamp: a 36-HP target still has value); never target allies', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = bossState(G2);
+    const bz = addBoss(s, 1, 36);   // L0.P
+    s.players[0].node = 'L0.C5'; s.players[0].profile = prof; s.actions = 4;
+    const taken = playBotTurn(G2, s, G2.makeRng(2));
+    assert.ok(taken.some(t => t.type === 'shoot' && t.target === bz), prof + ': shot the boss');
+    assert.ok(taken.every(t => t.type !== 'shoot' || t.target === bz), prof + ': no ally shot');
+  }
+});
+
+test('boss bots: lay a mine ahead of the boss (on the spot / after a short walk), then step off', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    // standing on route[pos+2] with a charge: mine first, then off the node
+    let s = bossState(G2);
+    addBoss(s, 1, 36);
+    s.players[0].node = 'L0.C5'; s.players[0].profile = prof; s.players[0].mines = 1;
+    assert.deepStrictEqual(bAct(G2.botAction(s, 0)), { type: 'mine' }, prof);
+    let taken = playBotTurn(G2, s, G2.makeRng(3));
+    assert.ok(G2.mineAt(s, 'L0.C5') && G2.mineAt(s, 'L0.C5').owner === 0, prof + ': mine on L0.C5');
+    assert.notStrictEqual(s.players[0].node, 'L0.C5', prof + ': stepped off its mine');
+    assert.ok(taken.every(t => t.type !== 'shoot' || typeof t.target === 'string'), prof + ': no ally shot');
+    // two steps off the route: walk to the nearest node ahead (route[pos+3] = L0.C4), mine, step off
+    s = bossState(G2);
+    addBoss(s, 1, 36);
+    s.players[0].node = 'L0.C2'; s.players[0].profile = prof; s.players[0].mines = 1;
+    assert.deepStrictEqual(bAct(G2.botAction(s, 0)), { type: 'move', to: 'L0.C4' }, prof);
+    taken = playBotTurn(G2, s, G2.makeRng(3));
+    assert.ok(taken.some(t => t.type === 'mine'), prof + ': planted');
+    assert.ok(G2.mineAt(s, 'L0.C4') && G2.mineAt(s, 'L0.C4').owner === 0, prof + ': mine on L0.C4');
+    assert.notStrictEqual(s.players[0].node, 'L0.C4', prof + ': stepped off its mine');
+  }
+});
+
+test('boss bots: no mine without a free exit; none on the last node; none with a mine already ahead', () => {
+  const G2 = load();
+  // both neighbours of L0.O5 held by allies, 2 actions: after the mine 1 action, no free node in reach
+  let s = bossState(G2);
+  addBoss(s, 0, 36);
+  s.players[0].node = 'L0.O5'; s.players[1].node = 'L0.P'; s.players[2].node = 'L0.C5';
+  s.players[0].mines = 1; s.actions = 2;
+  assert.notDeepStrictEqual(bAct(G2.botAction(s, 0)), { type: 'mine' });
+  // the boss two nodes before the end: only route[last-1] is a blocking node; standing on the last node: no mine
+  s = bossState(G2);
+  const r = s.boss.route, last = r.length - 1;
+  addBoss(s, last - 2, 36);
+  s.players[0].node = r[last]; s.players[0].mines = 1; s.actions = 6;
+  assert.notDeepStrictEqual(bAct(G2.botAction(s, 0)), { type: 'mine' });
+  // an ally's mine already on route[pos+1..pos+3]: no blocking plan (the bot does not walk to the route)
+  s = bossState(G2);
+  addBoss(s, 1, 36);
+  s.mines.push({ owner: 1, node: 'L0.C4', until: s.round + 5, hidden: false });
+  s.players[0].node = 'L0.C5'; s.players[0].mines = 1; s.actions = 6;
+  assert.ok(G2.botBossBlock(s, 0) === null);
+});
+
+test('boss bots: a move leaving exactly 2 actions for a boss shot is not spent on a mine (spare uses target !== -1)', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = bossState(G2);
+    const bz = addBoss(s, 1, 36);   // L0.P
+    // an ally's mine on L0.O5 cuts the boss walk (and turns the blocking plan off)
+    s.mines.push({ owner: 1, node: 'L0.O5', until: s.round + 5, hidden: false });
+    s.players[0].node = 'L0.O4'; s.players[0].profile = prof; s.players[0].mines = 1; s.actions = 3;
+    const taken = playBotTurn(G2, s, G2.makeRng(5));
+    assert.deepStrictEqual(bAct(taken[0]), { type: 'move', to: 'L0.C4' }, prof);
+    assert.deepStrictEqual(bAct(taken[1]), { type: 'shoot', target: bz }, prof);
+    assert.ok(!taken.some(t => t.type === 'mine'), prof + ': no mine');
+  }
+});
+
+test('boss bots: botBossDanger — 1d4 walk, entered or within 1 bond; cut at a mine; 0 when stalled or shielded', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  addBoss(s, 1, 36);   // L0.P; ahead O5, C5, C4, C3
+  const geo = G2.botGeo(s.map), I = id => geo.idx[id];
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.O5'), 0), 1);      // every roll enters it
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.C3'), 0), 0.5);    // roll 4 enters, roll 3 ends next to it
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.O3'), 0), 0.25);   // roll 4 ends next to it
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.C3'), 1), 0);
+  s.mines.push({ owner: 1, node: 'L0.C5', until: s.round + 5, hidden: true });
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.C3'), 0), 0);      // every walk stops on C5
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.C4'), 0), 0.75);   // rolls 2-4 end on C5, next to C4
+  s.boss.stall = true;
+  assert.strictEqual(G2.botBossDanger(s, geo, I('L0.O5'), 0), 0);
+});
+
+test('boss bots: 4 bots finish boss games (20 seeds, no step cap, no rejected action, a boss outcome each)', () => {
+  const G2 = load();
+  let kills = 0;
+  for (let seed = 7000; seed < 7020; seed++) {
+    const s = bossGame(G2, seed, 60);
+    assert.ok(s.over === 'end' && ['killed', 'arrived', 'wiped'].includes(s.boss.outcome), 'seed ' + seed);
+    if (s.boss.outcome === 'killed') kills++;
+  }
+  assert.ok(kills >= 3, 'boss kills: ' + kills + ' / 20');
 });
