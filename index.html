@@ -528,6 +528,39 @@ aside > .log-title, aside > .log { order: 3; }
 .chip.team-0 { outline: 3px solid var(--team-0); outline-offset: 1px; }
 .chip.team-1 { outline: 3px solid var(--team-1); outline-offset: 1px; }
 .tut-x { fill: none; stroke: var(--hit); stroke-width: 4; stroke-linecap: round; }
+/* --- infection: infected players wear the zombie skin; bite / walk-onto targets; role banner (same look as web/src/game.css) --- */
+.fig .inf-skin .inf-seat { fill: none; stroke-width: 3; pointer-events: none; }
+.fig .inf-skin text.inf-label { font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; pointer-events: none;
+  stroke: var(--panel); stroke-width: 3px; paint-order: stroke; }
+.fig.flash .inf-skin .z-body { animation: flash .5s ease-out 2; }
+.fig.dying { opacity: .25; transition: opacity .3s ease-in; }
+.node.reach-human .hitarea { stroke: var(--hit); fill: rgba(214, 56, 56, .14); }
+.fig.bite, .fig.walkto { cursor: pointer; }
+.fig.bite .ring { opacity: 1; stroke: var(--hit); stroke-width: 3.5; stroke-dasharray: 4 3; animation: none; }
+.fig.walkto .ring { opacity: .9; stroke: var(--hit); stroke-dasharray: 2 5; animation: none; }
+.inf-pulse { fill: none; stroke: #84cc16; stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.inf-role { font-weight: 700; font-size: 14px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--panel-border); }
+.inf-role[hidden] { display: none; }
+.inf-role.infected { color: var(--zombie-ink); border-color: var(--zombie-ink); background: var(--zombie-soft); }
+.chip.inf { outline: 3px solid #84cc16; outline-offset: 1px; }
+.players li.team-head.inf { color: var(--zombie-ink); }
+.buttons button.bite-btn:not(:disabled) { background: var(--hit); color: #fff; }
+.overlay p.inf-you { font-weight: 700; font-size: 17px; color: var(--text); margin: 0 0 12px; }
+.overlay p.inf-you.won { color: var(--zombie-ink); }
+.coop-result.inf-result li.won b { color: var(--zombie-ink); }
+.coop-result .meta { font-weight: 400; }
+/* five buttons (desktop panel and phone bar alike; 5 never fit one 375 px line): End turn + New game on the
+   first line, the three mode starts on the second */
+.game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection { flex: 1 1 26%; padding-left: 4px; padding-right: 4px; min-width: 0; font-size: 14px; }
+@media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
+  .actbar .game-btns > #btn-end, .actbar .game-btns > #btn-new { flex: 1 1 40%; }
+  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection { flex: 1 1 26%; }
+}
+/* tutorial on phones: 12 dots get their own line above Prev / Next, so the finish button is never clipped */
+@media (max-width: 700px) {
+  .tut-nav { flex-wrap: wrap; row-gap: 6px; }
+  .tut-dots { order: -1; flex: 1 1 100%; }
+}
 </style>
 </head>
 <body class="busy">
@@ -581,12 +614,14 @@ aside > .log-title, aside > .log { order: 3; }
   <aside>
     <div class="status" id="status" role="status"></div>
     <div class="coop-stats" id="coop-stats" hidden></div>
+    <div class="inf-role" id="inf-role" hidden></div>
+    <div class="coop-stats inf-stats" id="inf-stats" hidden></div>
     <ul class="players" id="players"></ul>
     <!-- actbar: turn controls; phones show it as a bottom bar / sticky panel footer (CSS) -->
     <div class="actbar" id="actbar">
     <div class="row">
       <div class="die" id="die">–</div>
-      <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
+      <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum" id="dice-plus">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
       <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
     </div>
     <div class="row between">
@@ -597,12 +632,14 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="btn-jump" class="toggle" aria-pressed="false" hidden disabled></button>
       <button type="button" id="btn-mine" hidden disabled></button>
       <button type="button" id="btn-strike" class="toggle" aria-pressed="false" hidden disabled></button>
+      <button type="button" id="btn-bite" class="bite-btn" hidden disabled></button>
     </div>
     <div class="buttons game-btns">
       <button type="button" id="btn-end" disabled>Kör vége</button>
       <button type="button" id="btn-new" class="secondary">Új játék</button>
       <button type="button" id="btn-coop" class="secondary" title="Új kooperatív játék: te és 3 bot társ a zombik ellen">Kooperatív</button>
       <button type="button" id="btn-teams" class="secondary" title="Új csapatjáték (2v2): te és egy bot társ két bot ellen">2v2</button>
+      <button type="button" id="btn-infection" class="secondary" title="Új fertőzéses játék: te és 3 bot, egyikőtök fertőzötten kezd">Fertőzés</button>
     </div>
     </div>
     <div class="log-title" id="lbl-log">Eseménynapló</div>
@@ -614,12 +651,14 @@ aside > .log-title, aside > .log { order: 3; }
   <div class="card">
     <h2 id="ov-title"></h2>
     <p id="ov-text"></p>
+    <p class="inf-you" id="ov-you" hidden></p>
     <ul class="coop-result" id="ov-result" hidden></ul>
     <p class="coop-record" id="ov-record" hidden></p>
     <div class="ov-btns">
       <button type="button" id="ov-new">Új játék</button>
       <button type="button" id="ov-coop" class="secondary">Kooperatív (3 bot társ)</button>
       <button type="button" id="ov-teams" class="secondary">Csapat 2v2 (bot társsal)</button>
+      <button type="button" id="ov-infection" class="secondary">Fertőzés (3 bot)</button>
     </div>
   </div>
 </div>
@@ -666,7 +705,7 @@ aside > .log-title, aside > .log { order: 3; }
     return Math.min(Z_BEAT_MAX_MS, Z_BEAT_MS + n * Z_BEAT_HIT_MS);
   }
   var ZOMBIE_R = 15;     // zombie body radius (players are 24)
-  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams)
+  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams / infection)
   var RECORD_KEY = 'dnaGame.coopBest';   // local co-op record (best rounds survived)
   var PIP_N = 8;         // 2d4: at most 8 actions
   var ME = 0;            // the only human seat
@@ -997,7 +1036,51 @@ aside > .log-title, aside > .log { order: 3; }
       ov_team_lose_text: 'A csapatod mindkét tagja kiesett.',
       tut10_title: 'Csapatjáték (2v2)',
       tut10_text: 'Két kétfős csapat; a körök felváltva jönnek (A, B, A, B). Itt te és egy <b>bot társ</b> játszotok két bot ellen (a „2v2” gombbal indul).|A két szál a két oldal: mindkét csapat a saját szálán kezd, az egyik társ elöl, a másik hátul. A figura körüli gyűrű színe mutatja a csapatot.|<b>Nincs baráti tűz</b>: csapattársra nem lőhetsz és nem csaphatsz le, az aknája rád nem hat. Mezőt viszont ugyanúgy foglal.|A <b>rejtett aknákat</b> (epikus) a csapattársad is látja, a hátralévő töltetekkel együtt; az ellenfelek nem.|Az a csapat nyer, amelyik utolsóként áll. Ha kiesel, nézőként követed: a bot társad még megnyerheti a játékot.',
-      tut10_lbl: '1. csapat|2. csapat|nincs baráti tűz'
+      tut10_lbl: '1. csapat|2. csapat|nincs baráti tűz',
+      btn_new_infection: 'Fertőzés (3 bot)',
+      btn_new_infection_short: 'Fertőzés',
+      btn_new_infection_title: 'Új fertőzéses játék: te és 3 bot, egyikőtök fertőzötten kezd',
+      inf_role_human: 'Ember vagy: éld túl a(z) {n}. kört!',
+      inf_role_infected: 'Fertőzött vagy: harapd meg mindet!',
+      inf_status: '{r}/{n}. kör · Emberek {h} · Fertőzöttek {i}',
+      inf_lone_chip: 'Magányos fertőzött: 2d4 lépés',
+      inf_pack_chip: 'Falka: 1d4+1 lépés',
+      inf_team_humans: 'Emberek',
+      inf_team_infected: 'Fertőzöttek',
+      inf_down: 'elesett — a következő körében visszatér',
+      inf_down_you: 'Elestél — a következő körödben visszatérsz.',
+      tip_infected: 'Fertőzött — csak lép és harap.',
+      btn_bite: 'Harapás ({n})',
+      btn_bite_title: 'Harapás (B): 1 lépés, 1 sebzés a veled egy mezőn álló emberre',
+      tip_bite: 'Kattints a harapáshoz: 1 lépés, 1 sebzés (marad {left} lépés, {n} harapás)',
+      tip_bite_cap: 'Ebben a körben már nem haraphatsz (legfeljebb {n}).',
+      tip_inf_walk: 'Kattints, és rálépsz: {cost} lépés (marad {left})',
+      shot_bite: 'HARAPÁS −{dmg}',
+      shot_bite_shielded: 'PAJZS',
+      log_bite: '{name} megharapta: {target} — {outcome}',
+      log_bite_shielded: 'elnyelte a pajzs',
+      log_bite_epic_shielded: 'elnyelte az epikus pajzs',
+      log_infect: '{name} megfertőződött!',
+      log_infect_you: 'Megfertőződtél! Mostantól te vadászol az emberekre.',
+      log_inf_down: '{name} elesett ({by} lőtte le).',
+      log_inf_down_you: 'Elestél ({by} lőtt le) — a következő körödben visszatérsz.',
+      log_inf_rise: '{name} újra feltámadt.',
+      log_inf_rise_you: 'Újra feltámadtál.',
+      inf_end_humans: 'Az emberek nyertek: {n} kört éltek túl',
+      inf_end_infected: 'A fertőzés nyert: a(z) {n}. körben mindenki átfordult',
+      inf_end_you_won: 'Nyertél!',
+      inf_end_you_lost: 'Vesztettél.',
+      inf_res_row: '{s} kör emberként · ☠ {k} · harapás {b}',
+      inf_res_human: 'ember',
+      inf_res_infected_at: 'fertőzött ({r}. kör)',
+      inf_res_first: 'az első fertőzött',
+      status_your_turn_inf: 'Te következel — lépj vagy harapj.',
+      log_roll_steps: 'dobás {roll} → {n} lépés',
+      lbl_steps: 'Lépések:',
+      kills_inf_title: 'Leterített fertőzöttek',
+      tut11_title: 'Fertőzés',
+      tut11_text: 'Egy játékos fertőzötten kezd (itt véletlenszerű, lehetsz te is; a „Fertőzés” gombbal indul). A fertőzött csak lép és harap: egyedül 2d4, ketten már 1d4+1 lépés, körönként legfeljebb 2 harapás.|Harapni a veled egy mezőn álló emberre lehet: koppints a figurájára vagy nyomd meg a <b>Harapás</b> gombot (B). A fertőzött ráléphet egy ember mezőjére.|Az elesett ember azonnal fertőzött lesz. A megölt fertőzött a következő körében visszatér, de nem közelebb.|Az emberek {n} kör túlélésével nyernek.',
+      tut11_lbl: 'fertőzött|ember|harapás'
     },
     en: {
       page_title: 'DNA Duel',
@@ -1309,7 +1392,51 @@ aside > .log-title, aside > .log { order: 3; }
       ov_team_lose_text: 'Both members of your team are out.',
       tut10_title: 'Teams (2v2)',
       tut10_text: 'Two teams of two; turns alternate (A, B, A, B). Here you and a <b>bot teammate</b> play against two bots (start it with the “2v2” button).|The two strands are the two sides: each team starts on its own strand, one teammate at the front, one at the back. The ring around a token shows its team.|<b>No friendly fire</b>: you cannot shoot or strike a teammate, and their mines never hurt you. They still occupy their node.|Your teammate also sees your <b>hidden mines</b> (epic), and the uses left; opponents do not.|The last team standing wins. If you are eliminated you watch on: your bot teammate can still win the game.',
-      tut10_lbl: 'Team 1|Team 2|no friendly fire'
+      tut10_lbl: 'Team 1|Team 2|no friendly fire',
+      btn_new_infection: 'Infection (3 bots)',
+      btn_new_infection_short: 'Infection',
+      btn_new_infection_title: 'New infection game: you and 3 bots, one of you starts infected',
+      inf_role_human: 'You are human: survive until round {n}.',
+      inf_role_infected: 'You are infected: bite them all.',
+      inf_status: 'Round {r}/{n} · Humans {h} · Infected {i}',
+      inf_lone_chip: 'Lone infected: 2d4 steps',
+      inf_pack_chip: 'Pack: 1d4+1 steps',
+      inf_team_humans: 'Humans',
+      inf_team_infected: 'Infected',
+      inf_down: 'down — rises at its next turn',
+      inf_down_you: 'You are down — you rise again at your next turn.',
+      tip_infected: 'Infected — only walks and bites.',
+      btn_bite: 'Bite ({n} left)',
+      btn_bite_title: 'Bite (B): 1 step, 1 damage to the human on your node',
+      tip_bite: 'Click to bite: 1 step, 1 damage ({left} steps, {n} bites left)',
+      tip_bite_cap: 'No bites left this turn (at most {n}).',
+      tip_inf_walk: 'Click to walk onto them: {cost} steps ({left} left)',
+      shot_bite: 'BITE −{dmg}',
+      shot_bite_shielded: 'SHIELD',
+      log_bite: '{name} bit {target} — {outcome}',
+      log_bite_shielded: 'absorbed by a shield',
+      log_bite_epic_shielded: 'absorbed by the epic shield',
+      log_infect: '{name} is infected!',
+      log_infect_you: 'You are infected! Now you hunt the humans.',
+      log_inf_down: '{name} is down (by {by}).',
+      log_inf_down_you: 'You are down (by {by}) — you rise at your next turn.',
+      log_inf_rise: '{name} rises again.',
+      log_inf_rise_you: 'You rise again.',
+      inf_end_humans: 'Humans win: survived {n} rounds',
+      inf_end_infected: 'The infection wins: everyone converted in round {n}',
+      inf_end_you_won: 'You won!',
+      inf_end_you_lost: 'You lost.',
+      inf_res_row: '{s} rounds as human · ☠ {k} · bites {b}',
+      inf_res_human: 'human',
+      inf_res_infected_at: 'infected (round {r})',
+      inf_res_first: 'first infected',
+      status_your_turn_inf: 'Your turn — walk or bite.',
+      log_roll_steps: 'roll {roll} → {n} step(s)',
+      lbl_steps: 'Steps:',
+      kills_inf_title: 'Infected put down',
+      tut11_title: 'Infection',
+      tut11_text: 'One player starts infected (here at random, it may be you; start it with the “Infection” button). Infected only walk and bite: 2d4 steps while alone, 1d4+1 once there are two or more, at most 2 bites a turn.|You bite a human on your own node: tap its token or press <b>Bite</b> (B). An infected may walk onto a human\'s node.|A human who dies joins them on the spot. A killed infected comes back next turn, never closer than it fell.|Humans win by surviving {n} rounds.',
+      tut11_lbl: 'infected|human|bite'
     }
   };
   /*I18N-END*/
@@ -1734,6 +1861,15 @@ aside > .log-title, aside > .log { order: 3; }
       case 'dpick': return t(you('log_drop_pick', ev.pid), { name: pname(ev.pid), item: t('item_' + ev.item + '_name') });
       case 'dgone': return t('log_drop_gone', { n: ev.n });
       case 'zover': return t('log_z_over', { n: ev.rounds, k: ev.zombiesKilled });
+      // infection lines (as web/src/Game.jsx)
+      case 'bite': {
+        var bo = !ev.shielded ? t('log_sword_dmg', { dmg: ev.damage }) : t(ev.epicShield ? 'log_bite_epic_shielded' : 'log_bite_shielded');
+        return t('log_bite', { name: pname(ev.pid), target: pname(ev.target), outcome: bo });
+      }
+      case 'infect': return ev.pid === ME ? t('log_infect_you') : t('log_infect', { name: pname(ev.pid) });
+      case 'infDown': return t(you('log_inf_down', ev.pid), { name: pname(ev.pid), by: Number.isInteger(ev.by) ? pname(ev.by) : '?' });
+      case 'infRise': return ev.pid === ME ? t('log_inf_rise_you') : t('log_inf_rise', { name: pname(ev.pid) });
+      case 'overInf': return t(ev.key, { n: ev.n });
       default: return ev.text || String(ev.type);
     }
   }
@@ -1745,7 +1881,8 @@ aside > .log-title, aside > .log { order: 3; }
   }
   // Roll text of a turn: the 2d4 pair "3+4=7" when known, then the shield penalty if any.
   function rollText(ev) {
-    var r = ev.dice ? t('dice_pair', { a: ev.dice[0], b: ev.dice[1], sum: ev.roll }) : ev.roll;
+    var r = ev.dice ? t('dice_pair', { a: ev.dice[0], b: ev.dice.length > 1 ? ev.dice[1] : ev.plus, sum: ev.roll }) : ev.roll;
+    if (ev.steps) return t('log_roll_steps', { roll: r, n: ev.actions });
     if (!ev.hasShield) return ev.dice ? t('log_roll_dice', { roll: r, n: ev.actions }) : t('log_roll_plain', { n: ev.actions });
     return ev.actions < ev.roll ? t('log_roll_shield_reduced', { roll: r, n: ev.actions }) : t('log_roll_shield_min', { roll: r, n: ev.actions });
   }
@@ -1766,7 +1903,8 @@ aside > .log-title, aside > .log { order: 3; }
       }
       // jumps, mines and sword strikes are logged from the engine fx (handleFx), which also knows hidden mines
       // (co-op: zombie lines and strikes on zombies too)
-      if (/^P\d+ (jumped |mined |hit P\d+'s mine |struck |stepped off )/.test(s) || /^z\d+ /.test(s)) continue;
+      // (infection: bites, conversions, downs and rises too)
+      if (/^P\d+ (jumped |mined |hit P\d+'s mine |struck |stepped off |bit P|infected by |down at |rose at )/.test(s) || /^z\d+ /.test(s)) continue;
       m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
       if (m) { pushEvent({ type: 'move', pid: +m[1], to: m[2], cost: +m[3], cls: '' }); continue; }
       pushEvent({ type: 'raw', text: s, cls: 'sys' });
@@ -1934,7 +2072,8 @@ aside > .log-title, aside > .log { order: 3; }
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
       var team = ui.state.mode === 'teams' ? teamOf(ui.state, p.id) : null;
       if (team === 0 || team === 1) el('circle', { r: FIG_R + 3.5, 'class': 'team-ring t' + team }, g);   // teams mode only
-      drawFigToken(g, p.id);
+      drawFigToken(g, p.id).setAttribute('class', 'h-skin');
+      el('g', { 'class': 'inf-skin zombie' }, g);   // infection: zombie skin of an infected player (renderSkin)
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
       g.addEventListener('mouseenter', function (e) { if (!touchPtr) onFigHover(p.id, e); });
@@ -1958,6 +2097,18 @@ aside > .log-title, aside > .log { order: 3; }
   function mateOf(pid) { return pid === ME || sameTeam(ui.state, pid, ME); }
   // pid is a teammate other than ME (ally tip, no target / strike hints, its mines harmless to ME)
   function allyOf(pid) { return pid !== ME && mateOf(pid); }
+  // Infection: pid is infected (alive or down); ME is; pid is a human ME may bite now; ME's walk onto the
+  // human pid's node (reachable cost) or undefined. Same helpers as web/src/board.js.
+  function infected(pid) { return isInfected(ui.state, pid); }
+  function meInfected() { return infected(ME); }
+  function biteable(pid) { return humanCanAct() && canBite(ui.state, ME, pid); }
+  function walkOnto(pid) { return meInfected() && pid !== ME && !infected(pid) ? walkable()[ui.state.players[pid].node] : undefined; }
+  // the human sharing ME's node that ME may bite now, or -1 (B key / Bite button)
+  function biteTarget() {
+    var s = ui.state;
+    for (var i = 0; i < s.players.length; i++) if (canBite(s, ME, i)) return i;
+    return -1;
+  }
   // Walk / strike preview: a visible mine on nid stops ME (mirrors rules.js mineTrap:
   // not a teammate's mine, and no other living figure stands on it).
   function trapAt(nid, vm) {
@@ -1974,6 +2125,10 @@ aside > .log-title, aside > .log { order: 3; }
       g.classList.toggle('active', s.over === null && s.turn === p.id);
       g.classList.toggle('target', p.id !== 0 && humanCanAct() && !strikeMode() && canShoot(s, 0, p.id));
       g.classList.toggle('strike', p.id !== 0 && p.alive && !allyOf(p.id) && (strikeSet()[p.node] !== undefined || canStrikeHere(p.id)));
+      var other = p.id !== ME && p.alive && humanCanAct();
+      g.classList.toggle('bite', other && biteable(p.id));
+      g.classList.toggle('walkto', other && !biteable(p.id) && walkOnto(p.id) !== undefined);
+      renderSkin(p);
       renderBadges(p);
     });
     renderItems();
@@ -1982,6 +2137,19 @@ aside > .log-title, aside > .log { order: 3; }
     renderZombies();
     renderReach();
     $('board').parentNode.classList.toggle('zphase', ui.zphase);
+  }
+
+  // Infection: an infected player wears the zombie skin at player size (HP bar of INFECT_HP, seat label).
+  var INF_K = FIG_R / ZOMBIE_R;
+  function renderSkin(p) {
+    var g = ui.figEls[p.id], inf = infected(p.id), skin = g.querySelector('.inf-skin');
+    g.querySelector('.h-skin').style.display = inf ? 'none' : '';
+    g.classList.toggle('infected', inf);
+    clear(skin);
+    if (!inf) return;
+    drawZombieToken(el('g', { transform: 'scale(' + INF_K + ')' }, skin), Math.max(0, p.hp), INFECT_HP);
+    el('circle', { r: FIG_R + 1, 'class': 'inf-seat', stroke: figColor(p.id) }, skin);   // seat colour
+    el('text', { y: FIG_R + 16, 'class': 'inf-label', style: 'fill:' + figColor(p.id) }, skin, FIG_LABEL[p.id]);
   }
 
   // Small bonus badges around the figure, clear of its label: weapon top-left, burst top-right,
@@ -2094,10 +2262,14 @@ aside > .log-title, aside > .log { order: 3; }
     var r = walkable();
     var j = jumpSet();
     var k = strikeSet();
+    // infection: an infected actor's walk targets holding a human get a red ring
+    var humanAt = {};
+    if (humanCanAct() && meInfected()) ui.state.players.forEach(function (p) { if (p.alive && p.id !== ME && !infected(p.id)) humanAt[p.node] = true; });
     Object.keys(ui.nodeEls).forEach(function (id) {
       var strike = k[id] !== undefined;
       var walk = r[id] !== undefined && !strike;
       ui.nodeEls[id].classList.toggle('reach', walk);
+      ui.nodeEls[id].classList.toggle('reach-human', walk && !!humanAt[id]);
       ui.nodeEls[id].classList.toggle('strike', strike);
       ui.nodeEls[id].classList.toggle('jump', !walk && !strike && !!j[id]);
     });
@@ -2141,18 +2313,32 @@ aside > .log-title, aside > .log { order: 3; }
     bs.innerHTML = '';
     bs.appendChild(document.createTextNode(t('btn_strike')));
     var kk = document.createElement('kbd'); kk.textContent = 'K'; bs.appendChild(kk);
-    $('act-btns').hidden = bj.hidden && bm.hidden && bs.hidden;   // own row, so End turn / New game keep their width
+    // infection: Bite (B) while a human shares the infected ME's node; enabled when rules.canBite holds
+    var inf = meInfected();
+    if (inf) { bj.hidden = true; bm.hidden = true; bs.hidden = true; }
+    var humanHere = inf && p.alive && s.players.some(function (q) { return q.id !== ME && q.alive && !infected(q.id) && q.node === p.node; });
+    var bb = $('btn-bite');
+    bb.hidden = !humanHere;
+    bb.disabled = !humanCanAct() || biteTarget() < 0;
+    bb.title = t('btn_bite_title');
+    bb.innerHTML = '';
+    bb.appendChild(document.createTextNode(t('btn_bite', { n: Math.max(0, INFECT_BITE_CAP - (s.bites || 0)) })));
+    var kb = document.createElement('kbd'); kb.textContent = 'B'; bb.appendChild(kb);
+    $('act-btns').hidden = bj.hidden && bm.hidden && bs.hidden && bb.hidden;   // own row, so End turn / New game keep their width
   }
 
   function renderPanel() {
     var s = ui.state;
     var st, coop = s.mode === 'coop', zph = s.over === null && (ui.zphase || !!s.zphase);
+    var infection = s.mode === 'infection', infOut = infection ? infectionOutcome() : null;
     if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
+    else if (infOut) st = t(infOut.key, { n: infOut.n });
+    else if (infection && !s.players[ME].alive) st = t('inf_down_you') + ' ' + pname(s.turn) + '…';
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');
     else if (s.mode === 'teams' && !s.players[ME].alive) st = t('teams_you_out') + ' ' + pname(s.turn) + '…';
-    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : strikeMode() ? t('status_strike_mode') : t('status_your_turn');
+    else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : strikeMode() ? t('status_strike_mode') : t(meInfected() ? 'status_your_turn_inf' : 'status_your_turn');
     else st = pname(s.turn) + '…';
     $('status').textContent = st;
     $('status').classList.toggle('zphase', zph);
@@ -2164,6 +2350,17 @@ aside > .log-title, aside > .log { order: 3; }
         '<span>' + t('coop_team_kills') + ' <b>' + (s.stats.zombiesKilled || 0) + '</b></span>' +
         '<span>' + t('coop_my_kills') + ' <b>' + ((s.stats.kills && s.stats.kills[ME]) || 0) + '</b></span>';
     }
+    // infection: role banner (ME's faction now), "Round r/N · Humans k · Infected m" and the lone / pack chip
+    var ir = $('inf-role'), is = $('inf-stats'), infLive = infection && s.over === null;
+    ir.hidden = !infLive; is.hidden = !infLive;
+    if (infLive) {
+      var meInf = meInfected(), infN = infectedCount(s);
+      ir.className = 'inf-role' + (meInf ? ' infected' : '');
+      ir.textContent = meInf ? t('inf_role_infected') : t('inf_role_human', { n: INFECT_ROUNDS });
+      is.innerHTML = '<span>' + t('inf_status', { r: s.round, n: INFECT_ROUNDS, h: s.players.length - infN, i: infN }) + '</span>' +
+        '<span class="zcount">' + t(infN <= 1 ? 'inf_lone_chip' : 'inf_pack_chip') + '</span>';
+    }
+    $('lbl-actions').textContent = t(infection && infected(s.turn) ? 'lbl_steps' : 'lbl_actions');
 
     $('actions-n').textContent = s.actions;
     var pips = $('pips'); pips.innerHTML = '';
@@ -2183,12 +2380,15 @@ aside > .log-title, aside > .log { order: 3; }
 
     var ul = $('players'); ul.innerHTML = '';
     var teams = s.mode === 'teams', myTeam = teamOf(s, ME);
-    // teams: "Your team" (ME first) then "Opponents", each under a header in its team colour
+    // teams: "Your team" (ME first) then "Opponents", each under a header in its team colour;
+    // infection: "Humans" then "Infected" (faction from players[i].team), seat order inside
     var order = s.players.slice();
     if (teams) order.sort(function (a, b) { return (teamOf(s, a.id) !== myTeam) - (teamOf(s, b.id) !== myTeam) || a.id - b.id; });
+    if (infection) order.sort(function (a, b) { return infected(a.id) - infected(b.id) || a.id - b.id; });
     var lastTeam = null;
     order.forEach(function (p) {
       var pt = teams ? teamOf(s, p.id) : null;
+      var pInf = infection && infected(p.id);
       if (teams && pt !== lastTeam) {
         lastTeam = pt;
         var hd = document.createElement('li');
@@ -2196,28 +2396,35 @@ aside > .log-title, aside > .log { order: 3; }
         hd.textContent = t(pt === myTeam ? 'team_yours' : 'team_opponents');
         ul.appendChild(hd);
       }
+      if (infection && pInf !== lastTeam) {
+        lastTeam = pInf;
+        var ih = document.createElement('li');
+        ih.className = 'team-head' + (pInf ? ' inf' : '');
+        ih.textContent = t(pInf ? 'inf_team_infected' : 'inf_team_humans');
+        ul.appendChild(ih);
+      }
       var li = document.createElement('li');
       if (p.alive && s.over === null && s.turn === p.id) li.className = 'active';
       if (!p.alive) li.className = 'dead';
       var chip = document.createElement('span');
-      chip.className = 'chip' + (teams ? ' team-' + pt : ''); chip.style.background = figColor(p.id); chip.textContent = p.id === 0 ? t('you') : String(p.id);
+      chip.className = 'chip' + (teams ? ' team-' + pt : '') + (pInf ? ' inf' : ''); chip.style.background = figColor(p.id); chip.textContent = p.id === 0 ? t('you') : String(p.id);
       var mid = document.createElement('div');
       var extras = [];
       var b = p.alive ? baseAt(s, p.id) : null;
       if (b) extras.push(t('tip_base', { bonus: BASES[b].bonus, eff: BASES[b].eff }));
-      if (!p.alive) extras.push(t('player_dead'));
+      if (!p.alive) extras.push(t(pInf ? 'inf_down' : 'player_dead'));
       // chips (icon + short value; full text in the title) share the second line with the base effect
       var chips = bonusList(p).map(function (x) {
         var icon = x.type === 'epic' ? drawnIcon(function (g) { drawEpic(g, x.cat, x.tier, 0, 0, 1); }, 'big') : iconSvg(x.type);
         return '<span class="bchip bchip-' + x.type + (x.tier ? ' ' + x.tier : '') + '" title="' + escAttr(x.title) + '">' + icon + x.chip + '</span>';
       }).join('');
       var meta = extras.length ? '<span class="meta">' + extras.join(' · ') + '</span>' : '';
-      var kills = coop ? '<span class="kills" title="' + escAttr(t('kills_title')) + '">' + t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 }) + '</span>' : '';
+      var kills = coop || infection ? '<span class="kills" title="' + escAttr(t(coop ? 'kills_title' : 'kills_inf_title')) + '">' + t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 }) + '</span>' : '';
       mid.innerHTML = '<div>' + pname(p.id) + kills + '</div><div class="bonuses">' + (chips + meta || '<span class="meta">&nbsp;</span>') + '</div>';
       var hp = document.createElement('span');
       hp.className = 'hp';
       var h = Math.max(0, p.hp);
-      hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, MAX_HP - h)) + '</span>';
+      hp.innerHTML = '♥'.repeat(h) + '<span class="empty">' + '♥'.repeat(Math.max(0, (pInf ? INFECT_HP : MAX_HP) - h)) + '</span>';
       hp.title = t('hp_title', { n: h });
       li.appendChild(chip); li.appendChild(mid); li.appendChild(hp);
       ul.appendChild(li);
@@ -2247,8 +2454,12 @@ aside > .log-title, aside > .log { order: 3; }
     d.hidden = !!dice;
     pair.hidden = !dice;
     if (dice) {
+      // infection pack roll: one d4 "+1 = sum" (the second die hidden)
+      var one = dice.length === 1;
       $('die-a').textContent = dice[0];
-      $('die-b').textContent = dice[1];
+      $('die-b').hidden = one;
+      $('dice-plus').textContent = one ? '+' + info.plus : '+';
+      $('die-b').textContent = one ? '' : dice[1];
       $('die-sum').textContent = value;
       pair.classList.remove('pop'); void pair.offsetWidth; pair.classList.add('pop');
     } else {
@@ -2267,7 +2478,7 @@ aside > .log-title, aside > .log { order: 3; }
       return t('die_shot_cap', { from: pname(d.sid), to: pname(d.tid) }) + '<br>' + shotOutcome;
     }
     var rollTxt = rollText(d);
-    return t('die_roll_cap', { name: pname(d.pid) }) + '<br>' + (d.hasShield || d.dice ? rollTxt : t('die_roll_actions', { n: d.actions }));
+    return t('die_roll_cap', { name: pname(d.pid) }) + '<br>' + (d.hasShield || d.dice || d.steps ? rollTxt : t('die_roll_actions', { n: d.actions }));
   }
   function renderDie() { $('die-cap').innerHTML = dieCaption(ui.lastDie); }
 
@@ -2400,8 +2611,26 @@ aside > .log-title, aside > .log { order: 3; }
     var b = baseAt(s, pid);
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
     var ally = pid !== ME && (s.mode === 'coop' || allyOf(pid));
+    if (infected(pid)) lines.push(t('tip_infected'));
     if (ally) lines.push(t('tip_ally'));
-    if (pid !== 0 && humanCanAct() && !ally) {
+    if (pid !== ME && humanCanAct() && !ally && meInfected()) {
+      // infected actor on a human: bite (same node) or walk onto it
+      var bites = s.bites || 0, w = walkOnto(pid), here = p.node === s.players[ME].node;
+      if (biteable(pid)) lines.push('<b>' + t('tip_bite', { left: s.actions - 1, n: INFECT_BITE_CAP - bites - 1 }) + '</b>');
+      else if (here && bites >= INFECT_BITE_CAP) lines.push('<span class="warn">' + t('tip_bite_cap', { n: INFECT_BITE_CAP }) + '</span>');
+      else if (here) lines.push('<span class="warn">' + t('tip_no_actions') + '</span>');
+      else if (w !== undefined) {
+        lines.push(t('tip_inf_walk', { cost: w, left: s.actions - w }));
+        var ipath = movePath(s, ME, p.node);
+        el('polyline', { points: ipath.map(function (nid) { var q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path' }, L.path);
+        var ivm = visibleMines();
+        if (ipath.slice(1).some(function (nid) { return trapAt(nid, ivm); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
+      } else {
+        var idist = distances(s.map, s.players[ME].node)[p.node];
+        var crowd = s.players.filter(function (q) { return q.alive && q.node === p.node; }).length > 1;
+        lines.push('<span class="warn">' + (crowd ? t('tip_occupied') : t('tip_unreachable', { n: idist })) + '</span>');
+      }
+    } else if (pid !== 0 && humanCanAct() && !ally) {
       var fsk = strikeSet()[p.node];
       if (fsk !== undefined) {
         lines.push('<b>' + t('tip_strike', { cost: fsk, dmg: SWORD_DMG, left: s.actions - (fsk - Math.min(fsk, s.freeMoves || 0)) }) + '</b>');
@@ -2430,8 +2659,14 @@ aside > .log-title, aside > .log { order: 3; }
   }
 
   // Click on an enemy: a shot. In strike mode a sword strike (walk onto it / in place); Shift+click shoots there.
+  // Infection, infected ME: a co-located human is bitten, a reachable one walked onto (never a shot).
   function onFigClick(pid, e) {
     if (tut.open || !humanCanAct() || pid === ME || allyOf(pid)) return;
+    if (meInfected()) {
+      if (biteable(pid)) humanBite(pid);
+      else if (walkOnto(pid) !== undefined) humanMove(ui.state.players[pid].node);
+      return;
+    }
     if (strikeMode() && !(e && e.shiftKey)) {
       if (strikeSet()[ui.state.players[pid].node] !== undefined) humanMove(ui.state.players[pid].node);
       else if (canStrikeHere(pid)) humanStrike(pid);
@@ -2517,7 +2752,7 @@ aside > .log-title, aside > .log { order: 3; }
     s.players.forEach(function (p) {
       var fg = ui.figEls[p.id];
       if (!p.alive || !fg || fg.style.display === 'none') return;
-      if (actionable && (p.id === ME || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
+      if (actionable && (p.id === ME || !['target', 'strike', 'bite', 'walkto'].some(function (c) { return fg.classList.contains(c); }))) return;
       var q = figPlace(p.id);
       out.push({ x: q.x, y: q.y, r: FIG_R * q.k, tgt: true, act: function (e) { onFigClick(p.id, e); }, hover: function (e) { onFigHover(p.id, e); } });
     });
@@ -2739,7 +2974,7 @@ aside > .log-title, aside > .log { order: 3; }
     fx.forEach(function (ev) {
       // co-op: hidden mines are seen by the whole team (logged like plain ones); teams: by the owner's team
       var coopMine = s.mode === 'coop', foreignHidden = !coopMine && !!ev.hidden && !mateOf(ev.type === 'mineSet' ? ev.pid : ev.owner);
-      var teamMine = s.mode === 'teams';
+      var teamMine = s.mode === 'teams' || s.mode === 'infection', inf = s.mode === 'infection';
       var hasPid = ev.pid !== null && ev.pid !== undefined;
       if (ev.type !== 'zombieHit' && ev.type !== 'epicAbsorb' && ev.type !== 'epicExpire') flushAttack();
       switch (ev.type) {
@@ -2779,13 +3014,13 @@ aside > .log-title, aside > .log { order: 3; }
         case 'epicExpire': if (!ev.died) pushEvent({ type: 'epicExpire', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'epicVanish': pushEvent({ type: 'epicVanish', node: ev.node, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
-        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
+        case 'mineGone': if (!foreignHidden && !ev.conv) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
         case 'mineHit': {
           var dead = !s.players[ev.pid].alive;
           pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
             hidden: !!ev.hidden, epicShield: !!ui.absorbed[ev.pid], cls: ev.shielded ? '' : 'hit' });
           delete ui.absorbed[ev.pid];
-          if (dead) pushEvent({ type: 'elim', pid: ev.pid, cls: 'big' });
+          if (dead && !inf) pushEvent({ type: 'elim', pid: ev.pid, cls: 'big' });
           anims.push({ type: 'mineHit', pid: ev.pid, node: ev.node, damage: ev.damage, shielded: !!ev.shielded, kills: dead });
           break;
         }
@@ -2794,13 +3029,22 @@ aside > .log-title, aside > .log { order: 3; }
           pushEvent({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded,
             epicShield: !!ui.absorbed[ev.target], cls: ev.shielded ? '' : 'hit' });
           delete ui.absorbed[ev.target];
-          if (sdead) pushEvent({ type: 'elim', pid: ev.target, cls: 'big' });
+          if (sdead && !inf) pushEvent({ type: 'elim', pid: ev.target, cls: 'big' });
           anims.push({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded, kills: sdead });
           break;
         }
         case 'swordStep':
           pushEvent({ type: 'swordStep', pid: ev.pid, to: ev.to, cls: 'sys' });
           anims.push(ev); break;
+        // infection (as web/src/Game.jsx); a convert's removed mines (mineGone conv) are not logged
+        case 'bite':
+          pushEvent({ type: 'bite', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded,
+            epicShield: !!ui.absorbed[ev.target], cls: ev.shielded ? '' : 'hit' });
+          delete ui.absorbed[ev.target];
+          anims.push(ev); break;
+        case 'infect': pushEvent({ type: 'infect', pid: ev.pid, cls: 'big' }); anims.push(ev); break;
+        case 'infectDown': pushEvent({ type: 'infDown', pid: ev.pid, by: ev.by, cls: ev.by === ME || ev.pid === ME ? 'big' : 'hit' }); anims.push(ev); break;
+        case 'infectRise': pushEvent({ type: 'infRise', pid: ev.pid, cls: 'sys' }); anims.push(ev); break;
       }
     });
     flushAttack();
@@ -2821,6 +3065,10 @@ aside > .log-title, aside > .log { order: 3; }
       else if (anims[i].type === 'zombieMine') await playZombieMine(anims[i], gen);
       else if (anims[i].type === 'zombieDie') await playZombieDie(anims[i], gen);
       else if (anims[i].type === 'zombieSpawn') await playZombieSpawn(anims[i], gen);
+      else if (anims[i].type === 'bite') await playBite(anims[i], gen);
+      else if (anims[i].type === 'infect') await playInfect(anims[i], gen);
+      else if (anims[i].type === 'infectDown') await playInfectDown(anims[i], gen);
+      else if (anims[i].type === 'infectRise') await playInfectRise(anims[i], gen);
     }
   }
 
@@ -2957,6 +3205,64 @@ aside > .log-title, aside > .log { order: 3; }
     if (g.parentNode) g.parentNode.removeChild(g);
   }
 
+  // ---- infection animations. The engine state is already final (the bitten human may already be infected,
+  // a down infected already dead, a risen one already on its new node); the next render() redraws from it.
+  var INF_PULSE_MS = 600;
+  function infPulse(pid) { var q = figPlace(pid); return el('circle', { cx: q.x, cy: q.y, r: FIG_R + 6, 'class': 'inf-pulse' }, L.fx); }
+  // Bite: the human flashes, "BITE −1" / shield text (a conversion follows as 'infect').
+  async function playBite(ev, gen) {
+    var fg = ui.figEls[ev.target];
+    if (!fg) return;
+    var b = figPlace(ev.target);
+    var txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? t('shot_bite_shielded') : t('shot_bite', { dmg: ev.damage }));
+    if (!ev.shielded) flash(fg);
+    await sleep(Z_HIT_MS * 2);
+    rm(txt);
+    if (gen !== ui.gen) return;
+    fg.classList.remove('flash');
+  }
+  // A human converts on its node: green pulse, re-skinned as infected.
+  async function playInfect(ev, gen) {
+    if (!ui.figEls[ev.pid]) return;
+    renderBoard();
+    var ring = infPulse(ev.pid);
+    await sleep(INF_PULSE_MS);
+    rm(ring);
+  }
+  // A killed infected goes down: fades, then hidden until it rises.
+  async function playInfectDown(ev, gen) {
+    var fg = ui.figEls[ev.pid];
+    if (!fg) return;
+    fg.classList.add('dying');
+    await sleep(360);
+    fg.classList.remove('dying');
+    if (gen !== ui.gen) return;
+    fg.style.display = 'none';
+  }
+  // A down infected rises on its respawn node: green pulse.
+  async function playInfectRise(ev, gen) {
+    if (!ui.figEls[ev.pid] || !ui.state.map.nodes[ev.node]) return;
+    renderBoard();
+    var ring = infPulse(ev.pid);
+    await sleep(INF_PULSE_MS);
+    rm(ring);
+  }
+
+  // Applies an engine bite (infection, 1 step) on the human sharing pid's node.
+  async function doBite(pid, tid, gen) {
+    var s = ui.state;
+    if (!bite(s, pid, tid)) return false;
+    syncLog();
+    var anims = handleFx(drainFx(s));
+    renderPanel();
+    clearHover();
+    await playAnims(anims, gen);
+    if (gen !== ui.gen) return false;
+    render();
+    return true;
+  }
+
   // Applies an engine shot, then draws the line + roll text and holds it.
   async function doShot(sid, tid, gen) {
     var s = ui.state;
@@ -2983,7 +3289,7 @@ aside > .log-title, aside > .log { order: 3; }
     if (line.parentNode) line.parentNode.removeChild(line);
     if (txt.parentNode) txt.parentNode.removeChild(txt);
     fg.classList.remove('flash');
-    if (!zt && !s.players[tid].alive) pushEvent({ type: 'elim', pid: tid, cls: 'big' });
+    if (!zt && !s.players[tid].alive && s.mode !== 'infection') pushEvent({ type: 'elim', pid: tid, cls: 'big' });   // infection: infectDown
     await playAnims(anims, gen);
     if (gen !== ui.gen) return null;
     render();
@@ -2999,13 +3305,16 @@ aside > .log-title, aside > .log { order: 3; }
     ui.strikeMode = false;
     var n = rollActions(s, ui.rng);
     var roll = s.lastRoll;
-    var dice = s.lastDice && s.lastDice.length === 2 && s.lastDice[0] + s.lastDice[1] === roll ? s.lastDice.slice() : null;
+    // infection: an infected seat rolls steps, 2d4 while lone or 1d4 + INFECT_PACK_PLUS (shown "3+1=4")
+    var inf = infected(pid), ld = s.lastDice || [];
+    var dice = ld.length === 2 && ld[0] + ld[1] === roll ? ld.slice() : inf && ld.length === 1 && ld[0] + INFECT_PACK_PLUS === roll ? ld.slice() : null;
+    var plus = dice && dice.length === 1 ? INFECT_PACK_PLUS : undefined;
     // Shield cost: rules.js already applied it; the UI only explains the difference.
-    var hasShield = !!s.players[pid].shield;
+    var hasShield = !inf && !!s.players[pid].shield;
     var shieldReduced = hasShield && n < roll;
     handleFx(drainFx(s));   // epicHeal before the roll line (matches server/web event order)
-    pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, dice: dice, cls: 'sys' });
-    showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, dice: dice });
+    pushEvent({ type: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, shieldReduced: shieldReduced, dice: dice, steps: inf, plus: plus, cls: 'sys' });
+    showDie(roll, { kind: 'roll', pid: pid, roll: roll, actions: n, hasShield: hasShield, dice: dice, steps: inf, plus: plus });
     if (s.players[pid].isBot) {
       ui.busy = true;
       render();
@@ -3031,7 +3340,15 @@ aside > .log-title, aside > .log { order: 3; }
     endTurn(ui.state);
     // epics warned / landed / expired / vanished and mines gone at the turn change;
     // the landing pulse plays alongside the next turn
-    playAnims(handleFx(drainFx(ui.state)), ui.gen);
+    var ta = handleFx(drainFx(ui.state)), gen = ui.gen;
+    if (ta.some(function (a) { return a.type === 'infectRise'; })) {
+      // infection: a down infected rises at its turn start; its pulse plays before the roll / first bot step
+      ui.busy = true;
+      render();
+      playAnims(ta, gen).then(function () { if (gen === ui.gen) startTurn(); });
+      return;
+    }
+    playAnims(ta, gen);
     startTurn();
   }
 
@@ -3072,6 +3389,11 @@ aside > .log-title, aside > .log { order: 3; }
   function humanMove(id) { ui.strikeMode = false; humanAct(function (gen) { return doMove(ME, id, gen); }); }
   function humanShoot(tid) { humanAct(function (gen) { return doShot(ME, tid, gen); }); }
   function humanJump(id) { ui.jumpMode = false; humanAct(function (gen) { return doJump(ME, id, gen); }); }
+  // Infection: bite the human tid on ME's node (click / tap on its token, B, the Bite button).
+  function humanBite(tid) {
+    if (tut.open || !humanCanAct() || !canBite(ui.state, ME, tid)) return;
+    humanAct(function (gen) { return doBite(ME, tid, gen); });
+  }
   // Sword: anything for the human to strike this turn (a strike move or an in-place strike)?
   function strikeable0() {
     var s = ui.state;
@@ -3138,6 +3460,7 @@ aside > .log-title, aside > .log { order: 3; }
       else if (act.type === 'jump') ok = await doJump(pid, act.to, gen);
       else if (act.type === 'mine') ok = await doMine(pid, gen);
       else if (act.type === 'strike') ok = await doStrike(pid, act.target, gen);
+      else if (act.type === 'bite') ok = await doBite(pid, act.target, gen);
       else { console.warn('botAction unknown', act); break; }
       if (gen !== ui.gen) return;
       if (!ok) { console.warn('botAction illegal ' + act.type, pid, act); break; }
@@ -3150,11 +3473,54 @@ aside > .log-title, aside > .log { order: 3; }
   }
 
   // ---------------------------------------------------------------- overlay
+  // Infection end (single player): who won per seat from rules.infectWon (as the server's result.won[]),
+  // the title { key, n } and ME's personal line; null while running / other modes. Same logic as web/src/teams.mjs.
+  function infectionOutcome() {
+    var s = ui.state, won = infectWon(s);
+    if (!won) return null;
+    var st = s.stats, lv = st.lastVictim;
+    var at = lv !== null && lv !== undefined && st.infectedAt[lv] !== null && st.infectedAt[lv] !== undefined ? st.infectedAt[lv] : null;
+    var title = s.winTeam === TEAM_H ? { key: 'inf_end_humans', n: st.roundsSurvived || 0 }
+      : { key: 'inf_end_infected', n: at !== null ? at : (st.roundsSurvived || 0) + 1 };
+    title.won = won;
+    title.you = won[ME] ? 'inf_end_you_won' : 'inf_end_you_lost';
+    return title;
+  }
+  // End rows ranked by rounds survived as a human (then seat): never infected -> the rounds played,
+  // converted in round r -> r - 1 (the first infected: 0).
+  function infectionRows(won) {
+    var s = ui.state, st = s.stats;
+    return s.players.map(function (p) {
+      var at = st.infectedAt[p.id] !== null && st.infectedAt[p.id] !== undefined ? st.infectedAt[p.id] : null;
+      return { pid: p.id, infected: infected(p.id), infectedAt: at, survived: at === null ? st.roundsSurvived || 0 : Math.max(0, at - 1),
+        kills: st.kills[p.id] || 0, bites: st.bites[p.id] || 0, won: !!won[p.id], first: p.id === st.firstInfected };
+    }).sort(function (a, b) { return b.survived - a.survived || a.pid - b.pid; });
+  }
   function overlayText() {
-    var s = ui.state, coop = s.mode === 'coop';
-    var res = $('ov-result'), rec = $('ov-record');
-    res.hidden = !coop;
+    var s = ui.state, coop = s.mode === 'coop', io = s.mode === 'infection' ? infectionOutcome() : null;
+    var res = $('ov-result'), rec = $('ov-record'), yo = $('ov-you');
+    res.hidden = !coop && !io;
+    res.classList.toggle('inf-result', !!io);
     rec.hidden = !coop || !ui.record;
+    yo.hidden = !io;
+    $('ov-text').hidden = !!io;
+    if (io) {
+      // infection: the outcome title, "You won / lost" from won[ME], then one row per seat
+      $('ov-title').textContent = t(io.key, { n: io.n });
+      $('ov-text').textContent = '';
+      yo.textContent = t(io.you);
+      yo.classList.toggle('won', !!io.won[ME]);
+      clear(res);
+      infectionRows(io.won).forEach(function (r) {
+        var li = document.createElement('li');
+        if (r.won) li.className = 'won';
+        var role = r.first ? t('inf_res_first') : r.infectedAt !== null ? t('inf_res_infected_at', { r: r.infectedAt }) : t('inf_res_human');
+        li.innerHTML = '<span><span class="chip' + (r.infected ? ' inf' : '') + '" style="background:' + figColor(r.pid) + '">' + (r.pid === ME ? t('you') : r.pid) + '</span>' +
+          pname(r.pid) + '<span class="meta"> · ' + role + '</span></span><b>' + t('inf_res_row', { s: r.survived, k: r.kills, b: r.bites }) + '</b>';
+        res.appendChild(li);
+      });
+      return;
+    }
     if (coop) {
       // co-op result: rounds survived, zombies killed, kills per player, the local record
       var st = s.stats;
@@ -3191,6 +3557,10 @@ aside > .log-title, aside > .log { order: 3; }
     if (s.mode === 'coop') {
       if (!ui.record) ui.record = coopRecord();
       pushEvent({ type: 'zover', rounds: s.stats.roundsSurvived || 0, zombiesKilled: s.stats.zombiesKilled || 0, cls: 'big' });
+    } else if (s.mode === 'infection') {
+      var io = infectionOutcome();
+      pushEvent({ type: 'overInf', key: io.key, n: io.n, cls: 'big' });
+      pushEvent({ type: 'overInf', key: io.you, cls: 'big' });
     } else pushEvent({ type: 'gameover', result: s.over, team: s.mode === 'teams', cls: 'big' });
     overlayText();
     $('overlay').classList.add('show');
@@ -3198,10 +3568,11 @@ aside > .log-title, aside > .log { order: 3; }
   }
 
   // ---------------------------------------------------------------- new game
-  // mode: 'versus' (default), 'coop' (P0 human + 3 bot teammates against zombies) or 'teams'
-  // (P0 + bot teammate in seat 2 against bots 1 and 3); remembered for the next load
+  // mode: 'versus' (default), 'coop' (P0 human + 3 bot teammates against zombies), 'teams'
+  // (P0 + bot teammate in seat 2 against bots 1 and 3) or 'infection' (P0 + 3 bots, the first infected
+  // drawn by newGame: random, possibly P0); remembered for the next load
   function newGameUI(mode) {
-    mode = mode === 'coop' || mode === 'teams' ? mode : 'versus';
+    mode = mode === 'coop' || mode === 'teams' || mode === 'infection' ? mode : 'versus';
     try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
     ui.gen++;
     $('overlay').classList.remove('show');
@@ -3572,6 +3943,30 @@ aside > .log-title, aside > .log { order: 3; }
           tText(s, xs[1], 85, lbls[2], 'mid hit');
           return s;
         }
+      },
+      {
+        title: t('tut11_title'),
+        text: t('tut11_text', { n: INFECT_ROUNDS }).split('|'),
+        pic: function () {
+          var lbls = t('tut11_lbl').split('|');
+          var s = tSvg(600, 150);
+          // infection: an infected (zombie skin in its seat ring) walks onto a human's node and bites it
+          var y = 70, xs = [150, 300, 450];
+          tBond(s, [xs[0], y], [xs[2], y]);
+          xs.forEach(function (x) { drawAtom(s, x, y, ''); });
+          el('polyline', { points: xs.map(function (x) { return x + ',' + y; }).join(' '), 'class': 'hover-path' }, s);
+          var inf = el('g', { 'class': 'fig infected', transform: 'translate(' + xs[0] + ' ' + y + ') scale(0.8)' }, s);
+          el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(1), style: 'opacity:1' }, inf);
+          var skin = el('g', { 'class': 'inf-skin zombie' }, inf);
+          drawZombieToken(el('g', { transform: 'scale(' + INF_K + ')' }, skin), 4, 4);
+          tFig(s, 0, xs[2] + 20, y, 0.7);
+          var ghost = el('g', { 'class': 'inf-skin zombie', transform: 'translate(' + (xs[2] - 20) + ' ' + y + ') scale(1.12)', opacity: 0.85 }, s);
+          drawZombieToken(ghost);
+          tText(s, xs[0], y + 45, lbls[0], 'mid muted');
+          tText(s, xs[2] + 20, y + 45, lbls[1], 'mid muted');
+          tText(s, xs[2], y - 40, lbls[2], 'mid big hit');
+          return s;
+        }
       }
     ];
   }
@@ -3679,6 +4074,8 @@ aside > .log-title, aside > .log { order: 3; }
     var ovc = $('ov-coop'); if (ovc) { ovc.textContent = t('btn_new_coop'); ovc.title = t('btn_new_coop_title'); }
     var btt = $('btn-teams'); if (btt) { btt.textContent = t('btn_new_teams_short'); btt.title = t('btn_new_teams_title'); }
     var ovt = $('ov-teams'); if (ovt) { ovt.textContent = t('btn_new_teams'); ovt.title = t('btn_new_teams_title'); }
+    var bti = $('btn-infection'); if (bti) { bti.textContent = t('btn_new_infection_short'); bti.title = t('btn_new_infection_title'); }
+    var ovi = $('ov-infection'); if (ovi) { ovi.textContent = t('btn_new_infection'); ovi.title = t('btn_new_infection_title'); }
     // theme switch group + buttons
     var tsw = $('theme-sw'); if (tsw) tsw.setAttribute('aria-label', t('theme_label'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
@@ -3730,8 +4127,10 @@ aside > .log-title, aside > .log { order: 3; }
   $('btn-jump').addEventListener('click', toggleJump);
   $('btn-mine').addEventListener('click', humanMine);
   $('btn-strike').addEventListener('click', toggleStrike);
+  function biteKey() { var tid = biteTarget(); if (tid >= 0) humanBite(tid); }
+  $('btn-bite').addEventListener('click', biteKey);
   // Keys: Space = mine (intercepted only while a mine can be placed; otherwise a focused button gets it),
-  // J = jump toggle, K = strike toggle, Esc = leave jump / strike mode.
+  // J = jump toggle, K = strike toggle, B = bite (infection), Esc = leave jump / strike mode.
   function skipKey(e) {
     var tg = e.target;
     return tut.open || e.ctrlKey || e.metaKey || e.altKey ||
@@ -3747,6 +4146,7 @@ aside > .log-title, aside > .log { order: 3; }
       if (canMineNow) { e.preventDefault(); if (!e.repeat) humanMine(); }
     } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) toggleJump();
     else if ((e.key === 'k' || e.key === 'K') && !e.repeat) toggleStrike();
+    else if ((e.key === 'b' || e.key === 'B') && !e.repeat) biteKey();
     else if (e.key === 'Escape' && ui.jumpMode) { ui.jumpMode = false; clearHover(); render(); }
     else if (e.key === 'Escape' && ui.strikeMode) { ui.strikeMode = false; clearHover(); render(); }
   });
@@ -3759,6 +4159,8 @@ aside > .log-title, aside > .log { order: 3; }
   $('ov-coop').addEventListener('click', function () { newGameUI('coop'); });
   $('btn-teams').addEventListener('click', function () { newGameUI('teams'); });
   $('ov-teams').addEventListener('click', function () { newGameUI('teams'); });
+  $('btn-infection').addEventListener('click', function () { newGameUI('infection'); });
+  $('ov-infection').addEventListener('click', function () { newGameUI('infection'); });
 
   var lastMode = 'versus';
   try { lastMode = localStorage.getItem(MODE_KEY) || 'versus'; } catch (e) {}

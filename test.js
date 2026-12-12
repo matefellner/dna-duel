@@ -1454,6 +1454,29 @@ test('single: teams 2v2 texts and controls in index.html', () => {
   assert.ok(/newGameUI\('teams'\)/.test(src), 'teams start wired');
 });
 
+test('single: infection texts and controls in index.html', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const block = src.slice(src.indexOf('/*I18N-START*/') + '/*I18N-START*/'.length, src.indexOf('/*I18N-END*/')).trim();
+  const I18N = new Function(block + '\nreturn I18N;')();
+  ['btn_new_infection', 'btn_new_infection_short', 'btn_new_infection_title', 'inf_role_human', 'inf_role_infected',
+    'inf_status', 'inf_lone_chip', 'inf_pack_chip', 'inf_team_humans', 'inf_team_infected', 'inf_down', 'inf_down_you',
+    'tip_infected', 'btn_bite', 'btn_bite_title', 'tip_bite', 'tip_bite_cap', 'tip_inf_walk', 'shot_bite', 'shot_bite_shielded',
+    'log_bite', 'log_bite_shielded', 'log_bite_epic_shielded', 'log_infect', 'log_infect_you', 'log_inf_down', 'log_inf_down_you',
+    'log_inf_rise', 'log_inf_rise_you', 'inf_end_humans', 'inf_end_infected', 'inf_end_you_won', 'inf_end_you_lost', 'inf_res_row',
+    'inf_res_human', 'inf_res_infected_at', 'inf_res_first', 'status_your_turn_inf', 'log_roll_steps', 'lbl_steps', 'kills_inf_title',
+    'tut11_title', 'tut11_text', 'tut11_lbl'].forEach(k => {
+    assert.ok(I18N.hu[k] && I18N.en[k], 'index.html I18N has ' + k);
+  });
+  // the round count is read from rules.js (INFECT_ROUNDS), never written into a text
+  Object.keys(I18N.en).filter(k => /inf|tut11/.test(k)).forEach(k => {
+    assert.ok(!/\b1[57]\b/.test(I18N.en[k] + I18N.hu[k]), k + ' has no hard-coded round count');
+  });
+  assert.ok(/id="btn-infection"/.test(src) && /id="ov-infection"/.test(src) && /id="btn-bite"/.test(src), 'infection controls present');
+  assert.ok(/newGameUI\('infection'\)/.test(src), 'infection start wired');
+  assert.ok(/infectWon\(/.test(src), 'end screen reads won[] from rules.infectWon');
+});
+
 test('i18n keys match (web)', () => {
   const dict = require('./web/src/i18n.json');
   const { hu, en } = dict;
