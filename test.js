@@ -3451,7 +3451,7 @@ function pairState(G2, sNode, tNode, mNode) {   // P0 on sNode, teammate P2 on m
 
 test('teams: team field per mode, MODES exported', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
   const v = G2.newGame('ACTG', G2.makeRng(5));
   assert.deepStrictEqual(Array.from(v.players, p => p.team), [0, 1, 2, 3]);
   const c = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'coop' });
@@ -4048,7 +4048,7 @@ const fxTypes = s => plain(G.drainFx(s)).map(f => f.type);
 
 test('infection: constants and MODES', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
   assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_LONE_DICE, G2.INFECT_PACK_DICE,
     G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 1, 3, 0, 1]);
 });
@@ -4687,7 +4687,7 @@ const toHome = ['L1.B', 'L1.C1', 'L1.O4', 'L1.C4', 'L1.C5', 'L1.O5', 'L1.P'];
 
 test('relay: constants and MODES', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
   assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_SLOW], [2, 24, 5, 1]);
 });
 
@@ -5403,4 +5403,401 @@ test('relay bots: 4 bots finish games (20 seeds, no step cap, no rejected action
     if (s.relay.score.some(x => x > 0)) withDelivery++;
   }
   assert.ok(withDelivery >= 15, 'games with a delivery: ' + withDelivery + ' / 20');
+});
+
+// --- polymerase boss (co-op variant), Task 1: engine ---
+// bossState: a 'boss' game with the L route, 4 human seats on the R phosphates (far from the route),
+// no items / epics / mines / drops, round 5, P0 to act; addBoss puts the boss on route[pos].
+function bossState(G2) {
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'boss' });
+  s.items = {}; s.epics = []; s.mines = []; s.fx = []; s.drops = [];
+  s.boss.route = G2.bossRoute(s.map, 'L');
+  ['R0.P', 'R1.P', 'R2.P', 'R3.P'].forEach((n, i) => { s.players[i].node = n; });
+  s.players.forEach(p => { p.weapon = false; p.burst = 0; p.shield = false; p.speed = []; p.hp = G2.MAX_HP; p.mines = 0; });
+  s.round = 5; s.turn = 0; s.actions = 6; s.freeMoves = 0; s.shots = 0;
+  return s;
+}
+function addBoss(s, pos, hp) {
+  const id = s.nextZombie++;
+  s.zombies.push({ id: id, node: s.boss.route[pos], hp: hp || 36, boss: true });
+  Object.assign(s.boss, { id: id, pos: pos, maxHp: 36, enter: 3 });
+  return 'z' + id;
+}
+
+test('boss: newGame fields; versus/coop seeds unchanged', () => {
+  const G2 = load();
+  assert.ok(G2.MODES.includes('boss'));
+  for (const seed of [1, 7, 42]) {
+    const b = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'boss' });
+    const b2 = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'coop', boss: true });
+    const c = G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'coop' });
+    assert.deepStrictEqual(plain(b), plain(b2), 'mode boss = coop + boss: true');
+    assert.strictEqual(b.mode, 'coop');
+    assert.ok(G2.isBoss(b) && !G2.isBoss(c));
+    assert.ok(!('boss' in c), 'plain co-op has no boss');
+    const r = b.boss.route;
+    assert.strictEqual(r.length, 25);
+    const side = r[0][0];
+    assert.ok(side === 'L' || side === 'R');
+    assert.strictEqual(r[0], side + '0.OP3');
+    assert.strictEqual(r[24], side + '3.O3');
+    for (let i = 1; i < r.length; i++) assert.ok(b.map.adj[r[i - 1]].includes(r[i]), r[i - 1] + '-' + r[i]);
+    assert.deepStrictEqual(plain(Object.assign({}, b.boss, { route: null })),
+      { route: null, id: null, pos: 0, maxHp: 0, enter: null, stall: false, outcome: null });
+    assert.deepStrictEqual(plain(b.stats.bossDmg), { 0: 0, 1: 0, 2: 0, 3: 0 });
+    assert.ok(b.players.every(p => p.mines === 1));
+    assert.ok(c.players.every(p => p.mines === 0));
+    const strip = s => plain(s.players.map(p => Object.assign({}, p, { mines: 0 })));
+    assert.deepStrictEqual(strip(b), strip(c));
+    assert.deepStrictEqual(plain(b.items), plain(c.items));
+    assert.deepStrictEqual([b.itemSeed, b.epicSeed], [c.itemSeed, c.epicSeed]);
+    assert.deepStrictEqual(Object.keys(plain(b)).filter(k => k !== 'boss').sort(), Object.keys(plain(c)).sort());
+  }
+  // the side follows the draw; both sides occur over seeds
+  const sides = new Set();
+  for (let seed = 1; seed <= 20; seed++) sides.add(G2.newGame('ACTG', G2.makeRng(seed), null, { mode: 'boss' }).boss.route[0][0]);
+  assert.deepStrictEqual([...sides].sort(), ['L', 'R']);
+  const s = bossState(G2);
+  G2.bossPickRoute(s, 0.7);
+  assert.strictEqual(s.boss.route[0], 'R0.OP3');
+  G2.bossPickRoute(s, 0.2);
+  assert.deepStrictEqual(plain(s.boss.route).slice(0, 8), ['L0.OP3', 'L0.P', 'L0.O5', 'L0.C5', 'L0.C4', 'L0.C3', 'L0.O3', 'L1.P']);
+  assert.strictEqual(G2.bossOf(s), null);
+});
+
+test('boss: enters at round 3 with 9 HP per living player; no normal waves', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(11), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'boss' });
+  const rng = G2.makeRng(4);
+  const counts = {};
+  let entry = null;
+  while (s.over === null && s.round <= 5) {
+    counts[s.round] = s.zombies.length;
+    G2.rollActions(s, rng);
+    G2.endTurn(s);
+    const fx = plain(G2.drainFx(s));
+    if (!entry) entry = fx.filter(f => f.type === 'zombieSpawn')[0] || null;
+  }
+  assert.deepStrictEqual(counts, { 1: 0, 2: 0, 3: 1, 4: 1, 5: 1 });
+  const z = s.zombies[0];
+  assert.strictEqual(z.boss, true);
+  assert.deepStrictEqual(entry, { type: 'zombieSpawn', id: z.id, node: s.boss.route[0], boss: true, hp: 36 });
+  assert.deepStrictEqual([s.boss.id, s.boss.maxHp, s.boss.enter], [z.id, 36, 3]);
+  assert.strictEqual(G2.bossOf(s), z);
+  // 3 living players at entry: 27 HP; a mine on route[0] does not go off at entry
+  const t = bossState(G2);
+  t.players[2].alive = false;
+  t.round = 3;
+  t.mines = [{ owner: 0, node: t.boss.route[0], until: 8, hidden: false }];
+  G2.spawnZombies(t);
+  assert.deepStrictEqual(plain(t.zombies), [{ id: 1, node: 'L0.OP3', hp: 27, boss: true }]);
+  assert.strictEqual(t.boss.maxHp, 27);
+  assert.strictEqual(t.mines.length, 1, 'entry is no move');
+});
+
+test('boss: sheds 2 zombies on its node every 3 rounds after entry; cap', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  const b = addBoss(s, 4);
+  const got = {};
+  for (let r = 4; r <= 10; r++) {
+    s.round = r;
+    G2.spawnZombies(s);
+    got[r] = s.zombies.length;
+  }
+  assert.deepStrictEqual(got, { 4: 1, 5: 1, 6: 3, 7: 3, 8: 3, 9: 5, 10: 5 });
+  const adds = s.zombies.filter(z => !z.boss);
+  assert.ok(adds.every(z => z.hp === 4 && z.node === 'L0.C4' && !z.boss));
+  s.zombies = s.zombies.filter(z => z.boss); G2.drainFx(s);
+  s.round = 6; G2.spawnZombies(s);
+  assert.deepStrictEqual(plain(G2.drainFx(s)).filter(f => f.type === 'zombieSpawn'), [
+    { type: 'zombieSpawn', id: 6, node: 'L0.C4', from: +b.slice(1) },
+    { type: 'zombieSpawn', id: 7, node: 'L0.C4', from: +b.slice(1) }]);
+  // cap 16, boss included
+  const c = bossState(G2);
+  addBoss(c, 2);
+  for (let i = 0; i < 14; i++) c.zombies.push({ id: c.nextZombie++, node: 'R1.OP1', hp: 4 });
+  c.round = 6; G2.spawnZombies(c);
+  assert.strictEqual(c.zombies.length, 16);
+  c.round = 9; G2.spawnZombies(c);
+  assert.strictEqual(c.zombies.length, 16);
+});
+
+test('boss: walks 1d4 along the route; passing / adjacent players take 1, once each; shields absorb', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  const b = addBoss(s, 1);   // L0.P; 3 steps -> L0.O5, L0.C5, L0.C4
+  s.players[0].node = 'L0.O5';   // passed
+  s.players[1].node = 'L0.C5';   // passed and 1 bond from the stop: once
+  s.players[2].node = 'L0.C3';   // 1 bond from the stop
+  s.players[3].node = 'L0.C2';   // 2 bonds: safe
+  const fx = zAct(G2, s, b, 3);
+  assert.deepStrictEqual(fx[0], { type: 'zombieMove', id: 1, path: ['L0.P', 'L0.O5', 'L0.C5', 'L0.C4'], steps: 3, boss: true });
+  assert.deepStrictEqual(fx.slice(1), [0, 1, 2].map(pid => ({ type: 'zombieHit', id: 1, pid, damage: 1, shielded: false, killed: false, boss: true })));
+  assert.deepStrictEqual(plain(s.players.map(p => p.hp)), [4, 4, 4, 5]);
+  assert.deepStrictEqual([G2.bossOf(s).node, s.boss.pos], ['L0.C4', 4]);
+  // a player on the stop node is hit; shields absorb (epic first, then normal)
+  const t = bossState(G2);
+  const tb = addBoss(t, 1);
+  t.players[0].node = 'L0.C5'; t.players[0].shield = true;
+  t.players[1].node = 'L0.C4';   // 1 bond from the stop
+  G2.giveEpic(t, 1, { cat: 'shield', tier: 'gold' });
+  t.players[1].shield = true;
+  t.players[2].node = 'L0.C5'; t.players[2].hp = 1;   // shares the stop node
+  const f2 = zAct(G2, t, tb, 2);   // L0.P -> L0.O5 -> L0.C5
+  assert.deepStrictEqual(f2.map(f => f.type), ['zombieMove', 'zombieHit', 'epicAbsorb', 'zombieHit', 'zombieHit']);
+  assert.deepStrictEqual(f2.filter(f => f.type === 'zombieHit').map(f => [f.pid, f.damage, f.shielded, f.killed]),
+    [[0, 0, true, false], [1, 0, true, false], [2, 1, false, true]]);
+  assert.deepStrictEqual([t.players[0].shield, t.players[1].shield, t.players[2].alive], [false, true, false]);
+  assert.strictEqual(t.stats.deaths[2], 5);
+  assert.strictEqual(t.over, null);
+  // the walk stops at the route's end
+  const u = bossState(G2);
+  const ub = addBoss(u, 23);
+  const f3 = zAct(G2, u, ub, 4);
+  assert.deepStrictEqual(f3[0].path, ['L3.C3', 'L3.O3']);
+  assert.strictEqual(u.boss.pos, 24);
+});
+
+test('boss: a mine stops it for the round (1 dmg, owner credit); a mine under a standing player is passed', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  const b = addBoss(s, 1);
+  s.mines = [{ owner: 2, node: 'L0.C5', until: 9, hidden: true }, { owner: 1, node: 'L0.C4', until: 9, hidden: false }];
+  s.players[3].node = 'L0.C4';   // adjacent to the stop: still hit after a mine
+  const fx = zAct(G2, s, b, 4);
+  assert.deepStrictEqual(fx, [
+    { type: 'zombieMove', id: 1, path: ['L0.P', 'L0.O5', 'L0.C5'], steps: 4, boss: true },
+    { type: 'zombieMine', id: 1, owner: 2, node: 'L0.C5', damage: 1, hidden: true, boss: true },
+    { type: 'zombieHit', id: 1, pid: 3, damage: 1, shielded: false, killed: false, boss: true }]);
+  assert.deepStrictEqual([G2.bossOf(s).hp, s.boss.pos, s.stats.bossDmg[2], s.mines.length], [35, 3, 1, 1]);
+  // mine under a standing player: passed over (and that player, entered, takes 1)
+  const t = bossState(G2);
+  const tb = addBoss(t, 1);
+  t.mines = [{ owner: 0, node: 'L0.O5', until: 9, hidden: false }];
+  t.players[1].node = 'L0.O5';
+  const f2 = zAct(G2, t, tb, 3);
+  assert.deepStrictEqual(f2.map(f => f.type), ['zombieMove', 'zombieHit']);
+  assert.deepStrictEqual(plain(f2[0].path), ['L0.P', 'L0.O5', 'L0.C5', 'L0.C4']);
+  assert.deepStrictEqual([G2.bossOf(t).hp, t.mines.length, t.players[1].hp], [36, 1, 4]);
+  // a mine off the route is never touched; normal zombies still ignore the boss
+  const u = bossState(G2);
+  addBoss(u, 1);
+  const zz = addZ(u, 'L0.O5', 4);
+  const f3 = zAct(G2, u, zz, 1);
+  assert.notStrictEqual(f3[0].target, null);
+  assert.ok(typeof f3[0].target === 'number');
+});
+
+test('boss: crossing a segment line stalls the next action; no stacking; a 2-line hit gives one stall', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  const b = addBoss(s, 1, 28);
+  const z = G2.bossOf(s);
+  G2.hitZombie(s, z, 1, 0);   // 28 -> 27: crosses 4 -> 3
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'bossStall', id: 1, hp: 27 }]);
+  assert.strictEqual(s.boss.stall, true);
+  G2.hitZombie(s, z, 9, 1);   // 27 -> 18: crosses again, no stacking
+  assert.strictEqual(s.boss.stall, true);
+  assert.deepStrictEqual(plain(s.stats.bossDmg), { 0: 1, 1: 9, 2: 0, 3: 0 });
+  s.players[0].node = 'L0.O5';
+  let fx = zAct(G2, s, b, 4);
+  assert.deepStrictEqual(fx, [{ type: 'zombieMove', id: 1, path: ['L0.P'], steps: 0, boss: true, stalled: true }]);
+  assert.deepStrictEqual([s.boss.stall, s.boss.pos, s.players[0].hp], [false, 1, 5]);
+  fx = zAct(G2, s, b, 1);
+  assert.deepStrictEqual(fx.map(f => f.type), ['zombieMove', 'zombieHit']);
+  assert.strictEqual(s.boss.pos, 2);
+  // no crossing: no stall
+  G2.hitZombie(s, z, 1, 0);   // 18 -> 17
+  assert.strictEqual(s.boss.stall, false);
+  // a 2-line hit gives one stall (one fx)
+  z.hp = 19;
+  G2.drainFx(s);
+  G2.hitZombie(s, z, 11, 0);   // 19 -> 8: 3 -> 1
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'bossStall', id: 1, hp: 8 }]);
+  // a mine that crosses a line during the boss's own action: this action goes on, the next is stalled
+  const t = bossState(G2);
+  const tb = addBoss(t, 1, 28);
+  t.mines = [{ owner: 0, node: 'L0.O5', until: 9, hidden: false }];
+  const f2 = zAct(G2, t, tb, 3);
+  assert.deepStrictEqual(f2.map(f => f.type), ['zombieMove', 'zombieMine', 'bossStall']);
+  assert.strictEqual(t.boss.stall, true);
+  assert.strictEqual(zAct(G2, t, tb, 3)[0].stalled, true);
+});
+
+test('boss: kill mid-turn ends the game (outcome killed, no drop) — by shot, by sword strike move, by in-place swordStrike, by mine in the zombie phase with adds still queued (no add acts after it, no next turn, one over)', () => {
+  const G2 = load();
+  const done = (s, by, node) => {
+    assert.deepStrictEqual([s.over, s.winner, s.zphase, s.boss.outcome, s.boss.stall], ['end', null, null, 'killed', false]);
+    assert.strictEqual(G2.bossOf(s), null);
+    assert.deepStrictEqual(plain(s.drops), [], 'no boss drop');
+    assert.deepStrictEqual([s.stats.zombiesKilled, s.stats.kills[by]], [1, 1]);
+    const die = plain(s.fx).filter(f => f.type === 'zombieDie');
+    assert.deepStrictEqual(die, [{ type: 'zombieDie', id: 1, node: node, by: by, drop: null, boss: true }]);
+  };
+  // by shot (credit capped at the HP left)
+  const a = bossState(G2);
+  const ab = addBoss(a, 1, 2);
+  a.boss.stall = true;   // a kill clears a pending stall
+  a.players[0].node = 'L0.O5';
+  a.players[0].burst = 1;
+  const r = G2.shoot(a, 0, ab, () => 0.99);
+  assert.ok(r.hit && r.killed);
+  done(a, 0, 'L0.P');
+  assert.strictEqual(a.stats.bossDmg[0], 2);
+  assert.strictEqual(G2.move(a, 0, 'L0.P'), false, 'game over: no more actions');
+  // by sword strike move
+  const b = bossState(G2);
+  const bb = addBoss(b, 3, 2);   // L0.C5
+  b.players[0].node = 'L0.P';
+  G2.giveEpic(b, 0, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.strikeVictim(b, 0, 'L0.C5'), bb);
+  assert.ok(G2.move(b, 0, 'L0.C5'));
+  done(b, 0, 'L0.C5');
+  // by in-place swordStrike
+  const c = bossState(G2);
+  const cb = addBoss(c, 3, 1);
+  c.players[1].node = 'L0.C5'; c.turn = 1;
+  G2.giveEpic(c, 1, { cat: 'sword', tier: 'gold' });
+  assert.ok(G2.swordStrike(c, 1, cb));
+  done(c, 1, 'L0.C5');
+  // by a mine in the zombie phase, adds still queued
+  const d = bossState(G2);
+  addBoss(d, 1, 1);
+  addZ(d, 'L0.P', 4); addZ(d, 'L0.P', 4);
+  d.players.forEach((p, i) => { p.node = ['R0.P', 'R1.P', 'R2.P', 'R3.P'][i]; });
+  d.mines = [{ owner: 3, node: 'L0.O5', until: 9, hidden: false }];
+  d.turn = 3;
+  G2.endTurn(d, { zombieSteps: true });
+  assert.deepStrictEqual(plain(d.zphase), { queue: [1, 2, 3] });
+  assert.ok(G2.zombieStep(d));
+  done(d, 3, 'L0.O5');
+  assert.strictEqual(G2.zombieStep(d), false);
+  G2.endTurn(d);
+  const moves = plain(d.fx).filter(f => f.type === 'zombieMove');
+  assert.deepStrictEqual(moves.map(f => f.id), [1], 'no add acts after the kill');
+  assert.deepStrictEqual([d.round, d.turn], [5, 3], 'no next turn');
+  // the same through the non-stepwise endTurn
+  const e = bossState(G2);
+  addBoss(e, 1, 1); addZ(e, 'L0.P', 4);
+  e.mines = [{ owner: 3, node: 'L0.O5', until: 9, hidden: false }];
+  e.zombieSeed = stepSeed(G2, 2);
+  e.turn = 3;
+  G2.endTurn(e);
+  done(e, 3, 'L0.O5');
+  assert.deepStrictEqual([e.round, e.turn], [5, 3]);
+});
+
+test('boss: outcome precedence — lethal mine on the last node = killed; arrival that kills the last player = arrived; all players dead = wiped; the raid plays on after the only human dies; every human left = wiped', () => {
+  const G2 = load();
+  // lethal mine on the last node: killed
+  const a = bossState(G2);
+  const ab = addBoss(a, 23, 1);
+  a.mines = [{ owner: 0, node: 'L3.O3', until: 9, hidden: false }];
+  a.players[0].node = 'L3.C3'; a.players[0].hp = 1;
+  zAct(G2, a, ab, 2);
+  assert.deepStrictEqual([a.over, a.boss.outcome, a.players[0].alive], ['end', 'killed', true]);
+  // a surviving boss that arrives: arrived (also when its hits kill the last player)
+  const b = bossState(G2);
+  const bb = addBoss(b, 23);
+  [1, 2, 3].forEach(i => { b.players[i].alive = false; });
+  b.players[0].node = 'L3.C3'; b.players[0].hp = 1;
+  const fx = zAct(G2, b, bb, 1);
+  assert.deepStrictEqual(fx.map(f => f.type), ['zombieMove', 'zombieHit']);
+  assert.deepStrictEqual([b.over, b.winner, b.boss.outcome, b.players[0].alive], ['end', null, 'arrived', false]);
+  const b2 = bossState(G2);
+  const b2b = addBoss(b2, 22);
+  zAct(G2, b2, b2b, 4);
+  assert.deepStrictEqual([b2.over, b2.boss.outcome, b2.boss.pos], ['end', 'arrived', 24]);
+  // all players dead (boss still on its way): wiped
+  const c = bossState(G2);
+  const cb = addBoss(c, 1);
+  [1, 2, 3].forEach(i => { c.players[i].alive = false; });
+  c.players[0].node = 'L0.C5'; c.players[0].hp = 1;
+  zAct(G2, c, cb, 1);
+  assert.deepStrictEqual([c.over, c.boss.outcome, c.zphase], ['end', 'wiped', null]);
+  // the only human dies, the bots play on (unlike survival co-op)
+  const d = bossState(G2);
+  const db = addBoss(d, 1);
+  d.players.forEach((p, i) => { p.human = i === 0; p.isBot = i !== 0; });
+  d.players[0].node = 'L0.C5'; d.players[0].hp = 1;
+  zAct(G2, d, db, 1);
+  assert.deepStrictEqual([d.players[0].alive, d.over, d.boss.outcome], [false, null, null]);
+  // every human left for good: wiped; one still here: plays on
+  const e = bossState(G2);
+  addBoss(e, 1);
+  e.players.forEach((p, i) => { p.human = i < 2; p.isBot = i >= 2; });
+  e.players[0].left = true;
+  G2.checkOver(e);
+  assert.strictEqual(e.over, null, 'human 1 is still here');
+  e.players[1].left = true; e.players[1].alive = false;
+  G2.checkOver(e);
+  assert.deepStrictEqual([e.over, e.boss.outcome], ['end', 'wiped']);
+  G2.checkOver(e);
+  assert.deepStrictEqual([e.over, e.boss.outcome], ['end', 'wiped'], 'idempotent');
+  // all-bot game (sims): the left clause never applies
+  const f = bossState(G2);
+  addBoss(f, 1);
+  f.players.forEach(p => { p.human = false; p.isBot = true; });
+  G2.checkOver(f);
+  assert.strictEqual(f.over, null);
+});
+
+test('boss: every boss action emits one zombieMove first (stalled: path [node], steps 0)', () => {
+  const G2 = load();
+  for (let k = 1; k <= 4; k++) {
+    const s = bossState(G2);
+    const b = addBoss(s, 5);
+    s.players[0].node = 'L1.P';
+    s.mines = [{ owner: 1, node: 'L0.O3', until: 9, hidden: false }];
+    const fx = zAct(G2, s, b, k);
+    assert.strictEqual(fx[0].type, 'zombieMove');
+    assert.strictEqual(fx.filter(f => f.type === 'zombieMove').length, 1);
+    assert.deepStrictEqual([fx[0].boss, fx[0].steps, fx[0].path[0]], [true, k, 'L0.C3']);
+  }
+  const s = bossState(G2);
+  const b = addBoss(s, 7);
+  s.boss.stall = true;
+  assert.deepStrictEqual(zAct(G2, s, b, 2), [{ type: 'zombieMove', id: 1, path: ['L1.P'], steps: 0, boss: true, stalled: true }]);
+});
+
+test('boss: sword strike on the boss node hits the boss before shed adds', () => {
+  const G2 = load();
+  const s = bossState(G2);
+  const b = addBoss(s, 3);
+  s.round = 6; G2.spawnZombies(s);
+  assert.strictEqual(G2.zombiesAt(s, 'L0.C5').length, 3);
+  s.players[0].node = 'L0.P';
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  assert.strictEqual(G2.strikeVictim(s, 0, 'L0.C5'), b);
+  assert.ok(G2.move(s, 0, 'L0.C5'));
+  assert.strictEqual(G2.bossOf(s).hp, 34);
+  assert.ok(s.zombies.filter(z => !z.boss).every(z => z.hp === 4));
+  assert.strictEqual(s.stats.bossDmg[0], 2);
+});
+
+function bossGame(G2, seed, rounds) {
+  const rng = G2.makeRng(seed);
+  const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'boss' });
+  s.players.forEach((p, i) => { p.profile = G2.PROFILES[i]; });
+  while (s.over === null && s.round <= rounds) {
+    G2.rollActions(s, rng);
+    playBotTurn(G2, s, rng);
+    G2.endTurn(s);
+  }
+  return s;
+}
+
+test('boss: deterministic per seed; JSON round trip mid-game plays on the same', () => {
+  const G2 = load();
+  const a = bossGame(G2, 21, 12), b = bossGame(G2, 21, 12);
+  assert.deepStrictEqual(plain(a), plain(b));
+  assert.ok(a.boss.id !== null, 'the boss entered');
+  assert.ok(a.boss.pos > 0 || a.over !== null, 'the boss acted');
+  const s = bossGame(G2, 22, 5), c = plain(s);
+  for (const st of [s, c]) {
+    const rng = G2.makeRng(99);
+    while (st.over === null && st.round <= 12) { G2.rollActions(st, rng); playBotTurn(G2, st, rng); G2.endTurn(st); }
+  }
+  assert.deepStrictEqual(plain(c), plain(s));
 });

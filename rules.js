@@ -260,10 +260,15 @@ function shuffleArr(arr, rng) {
 // one seat (drawn from infectSeed) starts infected (team TEAM_I, INFECT_HP), the others are human (TEAM_H).
 // A relay state ('relay', see the relay section) starts on relayStarts (same shuffle) and has relay;
 // every player has home (its start node); the weapons go to the phosphates nobody starts on.
+// opts.mode 'boss' (or 'coop' with opts.boss === true): a co-op state plus boss, stats.bossDmg and
+// BOSS_START_MINES mine charges per player (see the boss section).
 // The mode never changes the rng draws, so a seed gives the same starts / items in every mode (teams
 // only reorders the shuffled starts, teamStarts).
 function newGame(seq, rng, seats, opts) {
   var mode = opts && MODES.indexOf(opts.mode) >= 0 ? opts.mode : 'versus';
+  // boss: a co-op game with state.boss (room mode 'boss', or mode 'coop' + boss: true)
+  var boss = mode === 'boss' || (mode === 'coop' && !!opts && opts.boss === true);
+  if (mode === 'boss') mode = 'coop';
   var map = buildMap(seq);
   var multi = !!(seats && seats.length);
 
@@ -374,6 +379,12 @@ function newGame(seq, rng, seats, opts) {
     state.drops = [];         // zombie drops [{ node, type }], never respawn
     state.stats = { kills: {}, zombiesKilled: 0, roundsSurvived: 0, deaths: {} };
     for (var ki = 0; ki < 4; ki++) state.stats.kills[ki] = 0;
+  }
+  if (boss) {
+    state.boss = { route: [], id: null, pos: 0, maxHp: 0, enter: null, stall: false, outcome: null };
+    bossPickRoute(state, seedDraw(state, 'zombieSeed'));   // offline draw; the server redraws it
+    state.stats.bossDmg = {};
+    for (var bi = 0; bi < 4; bi++) { state.stats.bossDmg[bi] = 0; players[bi].mines = BOSS_START_MINES; }
   }
   return state;
 }
@@ -767,7 +778,8 @@ function hitPlayer(state, tid, dmg) {
 }
 
 // checkOver(state) — sets state.over (and state.winner in multiplayer) if the game has ended.
-// Co-op: over ('end', winner null) once every player is dead.
+// Co-op: over ('end', winner null) once every player is dead. Boss variant: bossCheckOver (outcome
+// killed / arrived / wiped; plays on while any player lives).
 // Teams: over once at most one team has a living player: state.winTeam = that team (null: none, a draw),
 // winner null; 'end' in multiplayer (bots finish the match, no human rule), single-player 'win' / 'lose'
 // by P0's team (P0 dead with its teammate alive plays on).
@@ -793,6 +805,7 @@ function checkOver(state) {
     }
     return;
   }
+  if (state.mode === 'coop' && isBoss(state)) { bossCheckOver(state); return; }
   if (state.mode === 'coop') {
     // over when no living human remains; a game without humans (sims) ends when every player is dead
     var anyHuman = false;
@@ -1403,7 +1416,7 @@ function move(state, pid, toId) {
 // MODES: the game modes newGame knows. Every player has a team (newGame): versus team = id (FFA),
 // co-op 0 (all one team), teams id % 2, infection TEAM_H / TEAM_I (changes on conversion). Friendly fire (shots, strikes, mines) and the bots' mine
 // knowledge go through sameTeam; zombies are on no team.
-var MODES = ['versus', 'coop', 'teams', 'infection', 'relay'];
+var MODES = ['versus', 'coop', 'teams', 'infection', 'relay', 'boss'];   // 'boss': co-op + state.boss (see the boss section)
 
 // teamOf(state, pid) -> number — players[pid].team; without the field (hand-built or pre-team saved
 // states) 0 in co-op and pid otherwise, so an old co-op state never turns allies hostile.
@@ -1916,6 +1929,7 @@ function zombieSpawnCount(round) {
 
 // spawnZombies(state) — this round's spawns (fx 'zombieSpawn'); skipped when no node qualifies.
 function spawnZombies(state) {
+  if (isBoss(state)) { spawnBoss(state); return; }   // boss: entry and shed adds, no normal waves
   var want = Math.min(zombieSpawnCount(state.round), ZOMBIE_CAP - state.zombies.length);
   if (want <= 0) return;
   var blocked = {}, dists = [];
@@ -1949,6 +1963,7 @@ function spawnZombies(state) {
 // hitZombie(state, z, dmg, by) -> { damage, killed } — dmg to zombie z (no shields); by = the player
 // credited with a kill (shooter, striker, mine owner).
 function hitZombie(state, z, dmg, by) {
+  if (z.boss) bossHit(state, z, dmg, by);   // damage credit, segment stall
   z.hp -= dmg;
   if (z.hp > 0) return { damage: dmg, killed: false };
   killZombie(state, z, by);
@@ -1956,15 +1971,24 @@ function hitZombie(state, z, dmg, by) {
 }
 
 // killZombie(state, z, by) — z leaves the board, drops a random normal item on its node, stats; fx 'zombieDie'.
+// The boss: no drop; the game ends at once (boss.outcome 'killed', checkOver) whatever killed it.
 function killZombie(state, z, by) {
   state.zombies.splice(state.zombies.indexOf(z), 1);
   var drop = null;
-  if (ZOMBIE_DROP_P >= 1 || seedDraw(state, 'zombieSeed') < ZOMBIE_DROP_P) {
+  if (!z.boss && (ZOMBIE_DROP_P >= 1 || seedDraw(state, 'zombieSeed') < ZOMBIE_DROP_P)) {
     drop = DROP_TYPES[Math.floor(seedDraw(state, 'zombieSeed') * DROP_TYPES.length)];
     state.drops.push({ node: z.node, type: drop, round: state.round });
   }
   state.stats.zombiesKilled++;
   if (typeof by === 'number' && state.stats.kills[by] !== undefined) state.stats.kills[by]++;
+  if (z.boss) {
+    pushFx(state, { type: 'zombieDie', id: z.id, node: z.node, by: by, drop: null, boss: true });
+    state.log.push('z' + z.id + ' (boss) died at ' + z.node);
+    state.boss.outcome = 'killed';
+    state.boss.stall = false;
+    checkOver(state);   // the single finalization point: shot, both sword paths, mine
+    return;
+  }
   pushFx(state, { type: 'zombieDie', id: z.id, node: z.node, by: by, drop: drop });
   state.log.push('z' + z.id + ' died at ' + z.node + (drop ? ' drop=' + drop : ''));
   // I3: if a living player stands on the drop node, give the drop at once (fx dropPick)
@@ -2025,6 +2049,7 @@ function zombieTarget(state, node) {
 
 // zombieAct(state, z) — z rolls 1d4 and walks / attacks (see the section comment).
 function zombieAct(state, z) {
+  if (z.boss) return bossAct(state, z);
   var tg = zombieTarget(state, z.node);
   var steps = Math.floor(seedDraw(state, 'zombieSeed') * ZOMBIE_STEPS) + 1;
   if (!tg) { pushFx(state, { type: 'zombieMove', id: z.id, path: [z.node], steps: steps, target: null }); return; }
@@ -2055,6 +2080,162 @@ function zombieAct(state, z) {
     if (killed) state.stats.deaths[tg.pid] = state.round;
   }
   checkOver(state);
+}
+
+// --- polymerase boss (co-op variant) ---
+// Room mode 'boss' ("Polymerase"): newGame turns it into a co-op game (state.mode 'coop') with
+// state.boss, so every co-op rule holds (friendly fire off, mines never hurt players, no respawn, drops,
+// epics, sword). The boss is one zombie ({ id, node, hp, boss: true }, target id 'z' + id) that walks a
+// fixed public route: one strand's backbone 5' to 3' (bossRoute). It enters on route[0] at the start of
+// round BOSS_ENTRY_ROUND with BOSS_HP_PER HP per living player; its HP bar is cut into segments of
+// BOSS_SEG: damage that crosses a segment line (the boss survives) stalls its next action (no stacking).
+// Boss action (zombie phase; the boss is the oldest zombie, it acts first): unless stalled, 1d4 route
+// nodes forward; every living player it enters or that stands within 1 bond of its stop takes 1 (once
+// per action, shields absorb). A live mine on the way (any owner, hidden too) stops it there: MINE_DMG
+// to the boss, credited to the owner; a mine under a standing living player is passed over (I2).
+// Every BOSS_SHED_EVERY rounds after entry it sheds BOSS_SHED normal zombies on its node (ZOMBIE_CAP
+// counts the boss); no normal spawn waves. Players start with BOSS_START_MINES mine charge(s).
+// Over (checkOver): boss dead → 'killed'; boss on the route's last node after its action → 'arrived';
+// every player dead, or every human seat left for good → 'wiped'. Precedence killed > arrived > wiped;
+// the raid plays on while any player (bot included) lives. over 'end', winner null; outcome in boss.outcome.
+// state.boss = { route: [nodeId], id: null|number, pos, maxHp, enter: null|round, stall, outcome }
+// (outcome null | 'killed' | 'arrived' | 'wiped'); state.stats.bossDmg { pid: damage dealt to the boss }.
+// All boss randomness comes from state.zombieSeed (no main-rng draw: versus / co-op seeds unchanged).
+// fx: the zombie ones with boss: true — zombieSpawn { id, node, boss, hp } (entry) · zombieSpawn
+//     { id, node, from } (shed add) · zombieMove { id, path, steps, boss[, stalled] } (exactly one per
+//     boss action, first) · zombieMine { …, boss } · zombieHit { …, boss } · zombieDie { …, drop: null,
+//     boss } — plus bossStall { id, hp } (a segment line crossed, the stall newly set).
+var BOSS_ENTRY_ROUND = 3;
+var BOSS_HP_PER = 9;        // HP per living player at entry
+var BOSS_SEG = 9;           // HP per bar segment
+var BOSS_STEPS = 4;         // 1d4
+var BOSS_SHED_EVERY = 3;
+var BOSS_SHED = 2;
+var BOSS_START_MINES = 1;
+
+// isBoss(state) -> boolean — a co-op state in the boss variant.
+function isBoss(state) { return state.mode === 'coop' && !!state.boss; }
+
+// bossRoute(map, side) -> [nodeId] — strand side ('L' | 'R') backbone from its 5' OP3 to its 3' O3:
+// X0.OP3, then per nucleotide P, O5, C5, C4, C3, O3 (sugar via the direct C4–C3 bond).
+function bossRoute(map, side) {
+  var n = map.pIds.length / 2, out = [side + '0.OP3'];
+  for (var i = 0; i < n; i++) {
+    var pf = side + i + '.';
+    out.push(pf + 'P', pf + 'O5', pf + 'C5', pf + 'C4', pf + 'C3', pf + 'O3');
+  }
+  return out;
+}
+
+// bossPickRoute(state, u) — u in [0,1): the L strand below 0.5, else R; sets state.boss.route.
+function bossPickRoute(state, u) {
+  state.boss.route = bossRoute(state.map, u < 0.5 ? 'L' : 'R');
+}
+
+// bossOf(state) -> the live boss zombie or null
+function bossOf(state) {
+  return state.boss && state.boss.id !== null ? zombieOf(state, 'z' + state.boss.id) : null;
+}
+
+// spawnBoss(state) — spawnZombies in the boss variant: the entry (from BOSS_ENTRY_ROUND, once), then
+// every BOSS_SHED_EVERY rounds after it BOSS_SHED adds on the boss's node (cap ZOMBIE_CAP, boss included).
+function spawnBoss(state) {
+  var bs = state.boss;
+  if (bs.id === null) {
+    if (state.round < BOSS_ENTRY_ROUND) return;
+    var alive = 0;
+    for (var i = 0; i < state.players.length; i++) if (state.players[i].alive) alive++;
+    var hp = BOSS_HP_PER * alive, id = state.nextZombie++, node = bs.route[0];
+    state.zombies.push({ id: id, node: node, hp: hp, boss: true });
+    bs.id = id; bs.pos = 0; bs.maxHp = hp; bs.enter = state.round;
+    pushFx(state, { type: 'zombieSpawn', id: id, node: node, boss: true, hp: hp });
+    state.log.push('z' + id + ' (boss) entered at ' + node + ' hp=' + hp);
+    return;
+  }
+  var b = bossOf(state);
+  if (!b || state.round <= bs.enter || (state.round - bs.enter) % BOSS_SHED_EVERY !== 0) return;
+  var want = Math.min(BOSS_SHED, ZOMBIE_CAP - state.zombies.length);
+  for (var k = 0; k < want; k++) {
+    var zid = state.nextZombie++;
+    state.zombies.push({ id: zid, node: b.node, hp: ZOMBIE_HP });
+    pushFx(state, { type: 'zombieSpawn', id: zid, node: b.node, from: b.id });
+    state.log.push('z' + zid + ' shed by z' + b.id + ' at ' + b.node);
+  }
+}
+
+// bossHit(state, z, dmg, by) — hitZombie's boss part before the HP change: damage credit (at most the
+// HP left) and the segment stall (fx bossStall, only when the stall is newly set and the boss survives).
+function bossHit(state, z, dmg, by) {
+  var before = z.hp, after = before - dmg;
+  if (typeof by === 'number' && state.stats.bossDmg[by] !== undefined) state.stats.bossDmg[by] += Math.min(dmg, before);
+  if (after > 0 && Math.ceil(before / BOSS_SEG) > Math.ceil(after / BOSS_SEG) && !state.boss.stall) {
+    state.boss.stall = true;
+    pushFx(state, { type: 'bossStall', id: z.id, hp: after });
+    state.log.push('z' + z.id + ' (boss) stalled at hp=' + after);
+  }
+}
+
+// bossAct(state, z) — the boss's zombie-phase action (see the section comment): exactly one zombieMove
+// fx first, then the mine, then the hits; ends with checkOver.
+function bossAct(state, z) {
+  var bs = state.boss;
+  if (bs.stall) {
+    bs.stall = false;
+    pushFx(state, { type: 'zombieMove', id: z.id, path: [z.node], steps: 0, boss: true, stalled: true });
+    state.log.push('z' + z.id + ' (boss) stalled');
+    return;
+  }
+  var steps = Math.floor(seedDraw(state, 'zombieSeed') * BOSS_STEPS) + 1;
+  var last = bs.route.length - 1, walked = [z.node], mine = null;
+  for (var t = 1; t <= steps && bs.pos + t <= last; t++) {
+    var nid = bs.route[bs.pos + t];
+    walked.push(nid);
+    var nm = mineAt(state, nid);
+    // I2: a mine on a node where a living player stands is exempt (same as the zombies)
+    if (nm && !occupied(state, nid)) { mine = nm; break; }
+  }
+  bs.pos += walked.length - 1;
+  z.node = walked[walked.length - 1];
+  pushFx(state, { type: 'zombieMove', id: z.id, path: walked, steps: steps, boss: true });
+  if (walked.length > 1) state.log.push('z' + z.id + ' (boss) moved to ' + z.node + ' (steps ' + steps + ')');
+  if (mine) {
+    state.mines.splice(state.mines.indexOf(mine), 1);
+    pushFx(state, { type: 'zombieMine', id: z.id, owner: mine.owner, node: z.node, damage: MINE_DMG, hidden: mine.hidden, boss: true });
+    state.log.push('z' + z.id + " (boss) hit P" + mine.owner + "'s mine at " + z.node);
+    if (hitZombie(state, z, MINE_DMG, mine.owner).killed) return;   // killZombie finalized the game
+  }
+  if (bs.pos === last) bs.outcome = 'arrived';   // before the hits: arrived beats wiped
+  var entered = {}, dist = distances(state.map, z.node);
+  for (var w = 1; w < walked.length; w++) entered[walked[w]] = true;
+  for (var i = 0; i < state.players.length; i++) {
+    var p = state.players[i];
+    if (!p.alive || !(entered[p.node] || dist[p.node] <= 1)) continue;
+    var hr = hitPlayer(state, i, 1);
+    var killed = !p.alive;
+    pushFx(state, { type: 'zombieHit', id: z.id, pid: i, damage: hr.damage, shielded: hr.shielded, killed: killed, boss: true });
+    state.log.push('z' + z.id + ' (boss) hit P' + i + ' dmg=' + hr.damage + (hr.shielded ? (hr.epicShield ? ' EPIC-SHIELD' : ' SHIELD') : '') + (killed ? ' KILLED' : ''));
+    if (killed) state.stats.deaths[i] = state.round;
+  }
+  checkOver(state);
+}
+
+// bossCheckOver(state) — checkOver in the boss variant: an outcome already set ends the game; otherwise
+// no living player, or (a human seat exists and every human seat left for good) → 'wiped'. Idempotent.
+function bossCheckOver(state) {
+  var bs = state.boss;
+  if (!bs.outcome) {
+    var anyAlive = false, anyHuman = false, allLeft = true;
+    for (var i = 0; i < state.players.length; i++) {
+      var p = state.players[i];
+      if (p.alive) anyAlive = true;
+      if (p.human) { anyHuman = true; if (!p.left) allLeft = false; }
+    }
+    if (anyAlive && !(anyHuman && allLeft)) return;
+    bs.outcome = 'wiped';
+  }
+  state.over = 'end';
+  state.winner = null;
+  state.zphase = null;
 }
 
 // --- bot section ---
