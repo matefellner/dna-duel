@@ -1438,6 +1438,22 @@ test('i18n keys match (single)', () => {
   assertI18nParity(I18N.hu, I18N.en, 'single');
 });
 
+test('single: teams 2v2 texts and controls in index.html', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const block = src.slice(src.indexOf('/*I18N-START*/') + '/*I18N-START*/'.length, src.indexOf('/*I18N-END*/')).trim();
+  const I18N = new Function(block + '\nreturn I18N;')();
+  ['btn_new_teams', 'btn_new_teams_short', 'btn_new_teams_title', 'team_yours', 'team_opponents', 'teams_you_out',
+    'tip_mine_ally', 'tip_mine_own_hidden_team', 'log_mine_set_hidden_team', 'log_mine_gone_hidden_team',
+    'log_gameover_team_win', 'log_gameover_team_lose', 'ov_team_win_title', 'ov_team_win_text', 'ov_team_lose_title',
+    'ov_team_lose_text', 'tut10_title', 'tut10_text', 'tut10_lbl'].forEach(k => {
+    assert.ok(I18N.hu[k] && I18N.en[k], 'index.html I18N has ' + k);
+  });
+  assert.strictEqual(I18N.en.btn_new_teams_short, '2v2');
+  assert.ok(/id="btn-teams"/.test(src) && /id="ov-teams"/.test(src), 'start buttons present');
+  assert.ok(/newGameUI\('teams'\)/.test(src), 'teams start wired');
+});
+
 test('i18n keys match (web)', () => {
   const dict = require('./web/src/i18n.json');
   const { hu, en } = dict;

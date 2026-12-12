@@ -39,6 +39,7 @@
   --overlay: rgba(20, 18, 14, .55);
   --shadow: 0 6px 24px rgba(60, 45, 20, .12);
   --zombie: #8fae5a; --zombie-edge: #2f3d1a; --zombie-ink: #3f6212; --zombie-soft: rgba(132, 204, 22, .14); --zombie-eye: #b91c1c;
+  --team-0: #2563eb; --team-1: #b45309;
 }
 :root[data-theme="dark"] {
   --bg: #0e1120; --bg2: #1b2038;
@@ -65,6 +66,7 @@
   --overlay: rgba(4, 6, 14, .65);
   --shadow: 0 6px 24px rgba(0, 0, 0, .35);
   --zombie: #7d9a4a; --zombie-edge: #0b1006; --zombie-ink: #bef264; --zombie-soft: rgba(132, 204, 22, .16); --zombie-eye: #ff4d4d;
+  --team-0: #6ea8ff; --team-1: #fbbf24;
 }
 
 * { box-sizing: border-box; }
@@ -217,6 +219,9 @@ aside {
 }
 .buttons button.secondary, .overlay button.secondary { background: transparent; color: var(--text); border: 1px solid var(--panel-border); }
 .buttons button:disabled { opacity: .4; cursor: not-allowed; }
+/* desktop panel: End turn + New game on the first line, Co-op + 2v2 on the second (4 do not fit in 330 px) */
+.buttons.game-btns { flex-wrap: wrap; }
+.game-btns > button { flex: 1 1 40%; }
 
 .log-title { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
 .log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 80px; font-size: 13px; line-height: 1.4; }
@@ -295,6 +300,10 @@ aside {
   paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-width: 3px; }
 .fig .ring { fill: none; stroke-width: 3; opacity: 0; }
 .fig.active .ring { opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
+/* teams 2v2: solid team ring just outside the body (under the badges; the pulsing turn ring sits further out) */
+.fig .team-ring { fill: none; stroke-width: 4.5; pointer-events: none; }
+.fig .team-ring.t0 { stroke: var(--team-0); }
+.fig .team-ring.t1 { stroke: var(--team-1); }
 @keyframes pulse { 0%, 100% { stroke-opacity: .9; } 50% { stroke-opacity: .2; } }
 .fig.target { cursor: crosshair; }
 .fig.flash circle.body { animation: flash .5s ease-out 2; }
@@ -424,6 +433,8 @@ aside > .log-title, aside > .log { order: 3; }
   .tut { padding: 8px; }
   .tut-card { padding: 14px 14px 12px; max-height: calc(100vh - 16px); }
   .tut-btn { min-width: 0; }
+  .tut-dots { flex-wrap: wrap; justify-content: center; min-width: 0; }
+  .tut-dots button { width: 18px; }
 }
 @media (max-width: 420px) { .theme-cycle .tc-label { display: none; } }
 /* portrait phone: the turn controls become a fixed bottom bar; the page pads for it */
@@ -505,8 +516,18 @@ aside > .log-title, aside > .log { order: 3; }
 .overlay p.coop-record.new { color: var(--zombie-ink); font-weight: 800; }
 .ov-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 @media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
-  .actbar #btn-coop { flex: 0 1 auto; }
+  .actbar #btn-coop, .actbar #btn-teams { flex: 0 1 auto; }
+  /* phone bar: one line where it fits (375 px: yes, both languages); narrower, the mode buttons wrap to a second line */
+  .actbar > .buttons.game-btns { min-width: 0; gap: 6px; }
+  .actbar .game-btns > #btn-end { flex: 1 0 auto; }
 }
+/* --- teams 2v2: player list groups, team chips, tutorial cross (same look as web/src/game.css) --- */
+.players li.team-head { display: flex; gap: 6px; padding: 4px 8px 0; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .5px; color: var(--team-0); border: 0; background: none; opacity: 1; text-decoration: none; }
+.players li.team-head.t1 { color: var(--team-1); }
+.chip.team-0 { outline: 3px solid var(--team-0); outline-offset: 1px; }
+.chip.team-1 { outline: 3px solid var(--team-1); outline-offset: 1px; }
+.tut-x { fill: none; stroke: var(--hit); stroke-width: 4; stroke-linecap: round; }
 </style>
 </head>
 <body class="busy">
@@ -577,10 +598,11 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="btn-mine" hidden disabled></button>
       <button type="button" id="btn-strike" class="toggle" aria-pressed="false" hidden disabled></button>
     </div>
-    <div class="buttons">
+    <div class="buttons game-btns">
       <button type="button" id="btn-end" disabled>Kör vége</button>
       <button type="button" id="btn-new" class="secondary">Új játék</button>
       <button type="button" id="btn-coop" class="secondary" title="Új kooperatív játék: te és 3 bot társ a zombik ellen">Kooperatív</button>
+      <button type="button" id="btn-teams" class="secondary" title="Új csapatjáték (2v2): te és egy bot társ két bot ellen">2v2</button>
     </div>
     </div>
     <div class="log-title" id="lbl-log">Eseménynapló</div>
@@ -597,6 +619,7 @@ aside > .log-title, aside > .log { order: 3; }
     <div class="ov-btns">
       <button type="button" id="ov-new">Új játék</button>
       <button type="button" id="ov-coop" class="secondary">Kooperatív (3 bot társ)</button>
+      <button type="button" id="ov-teams" class="secondary">Csapat 2v2 (bot társsal)</button>
     </div>
   </div>
 </div>
@@ -643,7 +666,7 @@ aside > .log-title, aside > .log { order: 3; }
     return Math.min(Z_BEAT_MAX_MS, Z_BEAT_MS + n * Z_BEAT_HIT_MS);
   }
   var ZOMBIE_R = 15;     // zombie body radius (players are 24)
-  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop)
+  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams)
   var RECORD_KEY = 'dnaGame.coopBest';   // local co-op record (best rounds survived)
   var PIP_N = 8;         // 2d4: at most 8 actions
   var ME = 0;            // the only human seat
@@ -955,7 +978,26 @@ aside > .log-title, aside > .log { order: 3; }
       tut9_lbl: 'zombi: 4 élet|1. lépés|2. lépés|3–4: ütés|zsákmány|dobás 1d4 = 4: 2 lépés + 2 ütés',
       btn_new_coop: 'Kooperatív (3 bot társ)',
       btn_new_coop_short: 'Kooperatív',
-      btn_new_coop_title: 'Új kooperatív játék: te és 3 bot társ a zombik ellen'
+      btn_new_coop_title: 'Új kooperatív játék: te és 3 bot társ a zombik ellen',
+      btn_new_teams: 'Csapat 2v2 (bot társsal)',
+      btn_new_teams_short: '2v2',
+      btn_new_teams_title: 'Új csapatjáték (2v2): te és egy bot társ két bot ellen',
+      team_yours: 'Csapatod',
+      team_opponents: 'Ellenfelek',
+      teams_you_out: 'Kiestél — a csapattársad harcol tovább.',
+      tip_mine_ally: 'Csapattársad aknája ({name}) — rád nem hat; {n} kör múlva eltűnik',
+      tip_mine_own_hidden_team: 'A rejtett aknád: csak a csapatod látja; {n} kör múlva eltűnik',
+      log_mine_set_hidden_team: 'Rejtett aknát raktál le — {node} (csak a csapatod látja)',
+      log_mine_gone_hidden_team: 'A rejtett aknád eltűnt — {node} (csak a csapatod látta)',
+      log_gameover_team_win: 'A játék véget ért: csapatotok nyert.',
+      log_gameover_team_lose: 'A játék véget ért: a másik csapat nyert.',
+      ov_team_win_title: 'Csapatotok nyert!',
+      ov_team_win_text: 'Mindkét ellenfél kiesett — a csapatod maradt talpon.',
+      ov_team_lose_title: 'A másik csapat nyert',
+      ov_team_lose_text: 'A csapatod mindkét tagja kiesett.',
+      tut10_title: 'Csapatjáték (2v2)',
+      tut10_text: 'Két kétfős csapat; a körök felváltva jönnek (A, B, A, B). Itt te és egy <b>bot társ</b> játszotok két bot ellen (a „2v2” gombbal indul).|A két szál a két oldal: mindkét csapat a saját szálán kezd, az egyik társ elöl, a másik hátul. A figura körüli gyűrű színe mutatja a csapatot.|<b>Nincs baráti tűz</b>: csapattársra nem lőhetsz és nem csaphatsz le, az aknája rád nem hat. Mezőt viszont ugyanúgy foglal.|A <b>rejtett aknákat</b> (epikus) a csapattársad is látja, a hátralévő töltetekkel együtt; az ellenfelek nem.|Az a csapat nyer, amelyik utolsóként áll. Ha kiesel, nézőként követed: a bot társad még megnyerheti a játékot.',
+      tut10_lbl: '1. csapat|2. csapat|nincs baráti tűz'
     },
     en: {
       page_title: 'DNA Duel',
@@ -1248,7 +1290,26 @@ aside > .log-title, aside > .log { order: 3; }
       tut9_lbl: 'zombie: 4 HP|step 1|step 2|3–4: hits|drop|roll 1d4 = 4: 2 steps + 2 hits',
       btn_new_coop: 'Co-op (3 bot teammates)',
       btn_new_coop_short: 'Co-op',
-      btn_new_coop_title: 'New co-op game: you and 3 bot teammates against zombies'
+      btn_new_coop_title: 'New co-op game: you and 3 bot teammates against zombies',
+      btn_new_teams: 'Teams 2v2 (bot teammate)',
+      btn_new_teams_short: '2v2',
+      btn_new_teams_title: 'New teams game (2v2): you and a bot teammate against 2 bots',
+      team_yours: 'Your team',
+      team_opponents: 'Opponents',
+      teams_you_out: 'You are out — your teammate fights on.',
+      tip_mine_ally: 'Teammate\'s mine ({name}) — harmless to you; gone in {n} round(s)',
+      tip_mine_own_hidden_team: 'Your hidden mine: only your team sees it; gone in {n} round(s)',
+      log_mine_set_hidden_team: 'You laid a hidden mine — {node} (only your team sees it)',
+      log_mine_gone_hidden_team: 'Your hidden mine expired — {node} (only your team saw it)',
+      log_gameover_team_win: 'Game over: your team won.',
+      log_gameover_team_lose: 'Game over: the other team won.',
+      ov_team_win_title: 'Your team won!',
+      ov_team_win_text: 'Both opponents are out — your team is the last one standing.',
+      ov_team_lose_title: 'The other team won',
+      ov_team_lose_text: 'Both members of your team are out.',
+      tut10_title: 'Teams (2v2)',
+      tut10_text: 'Two teams of two; turns alternate (A, B, A, B). Here you and a <b>bot teammate</b> play against two bots (start it with the “2v2” button).|The two strands are the two sides: each team starts on its own strand, one teammate at the front, one at the back. The ring around a token shows its team.|<b>No friendly fire</b>: you cannot shoot or strike a teammate, and their mines never hurt you. They still occupy their node.|Your teammate also sees your <b>hidden mines</b> (epic), and the uses left; opponents do not.|The last team standing wins. If you are eliminated you watch on: your bot teammate can still win the game.',
+      tut10_lbl: 'Team 1|Team 2|no friendly fire'
     }
   };
   /*I18N-END*/
@@ -1589,14 +1650,16 @@ aside > .log-title, aside > .log { order: 3; }
     var ep = epicOf(s, p.id);
     if (!ep) return null;
     var own = p.id === ME;
+    // teams: a teammate's mine epic also shows its uses left (shared hidden-mine vision)
+    var allyMine = !own && s.mode === 'teams' && ep.cat === 'mine' && allyOf(p.id);
     var tier = t('epic_tier_' + ep.tier), cat = t('epic_cat_' + ep.cat);
     var left = own ? Math.max(0, ep.until - s.round) : null;
-    var uses = own && ep.left !== null && ep.left !== undefined ? t('bonus_epic_uses', { n: ep.left }) : '';
+    var uses = (own || allyMine) && ep.left !== null && ep.left !== undefined ? t('bonus_epic_uses', { n: ep.left }) : '';
     var chip = own ? t('bonus_epic_chip_own', { tier: tier, cat: cat, n: left }) + uses : t('bonus_epic_chip', { tier: tier, cat: cat });
     return {
       type: 'epic', cat: ep.cat, tier: ep.tier, left: left, short: '', text: chip, chip: chip,
       title: t('bonus_epic_title', { tier: tier, cat: cat, desc: t('epic_' + ep.cat + '_' + ep.tier) }) +
-        (own ? ' ' + t('bonus_epic_title_own', { n: left }) + uses : '')
+        (own ? ' ' + t('bonus_epic_title_own', { n: left }) + uses : uses)
     };
   }
 
@@ -1619,7 +1682,9 @@ aside > .log-title, aside > .log { order: 3; }
       case 'move': return t('log_move', { name: pname(ev.pid), node: describeNode(ev.to), cost: ev.cost });
       case 'pickup': return t('log_pickup', { name: pname(ev.pid), item: t('item_' + ev.item + '_name') });
       case 'elim': return ev.pid === 0 ? t('log_elim_you') : t('log_elim_bot', { name: pname(ev.pid) });
-      case 'gameover': return ev.result === 'win' ? t('log_gameover_win') : t('log_gameover_lose');
+      case 'gameover':
+        if (ev.team) return ev.result === 'win' ? t('log_gameover_team_win') : t('log_gameover_team_lose');
+        return ev.result === 'win' ? t('log_gameover_win') : t('log_gameover_lose');
       // epic / mine lines: a separate "_you" key when the human is the subject (as log_elim_you)
       case 'jump': return t(you('log_jump', ev.pid), { name: pname(ev.pid), node: describeNode(ev.to) });
       case 'epicWarn': return t('log_epic_warn', tierCat(ev, { node: describeNode(ev.node), n: ev.n }));
@@ -1630,8 +1695,12 @@ aside > .log-title, aside > .log { order: 3; }
       case 'epicHeal': return t(you('log_epic_heal', ev.pid), { name: pname(ev.pid) });
       case 'epicExpire': return t(you('log_epic_expire', ev.pid), tierCat(ev, { name: pname(ev.pid) }));
       case 'epicVanish': return t('log_epic_vanish', tierCat(ev, { node: describeNode(ev.node) }));
-      case 'mineSet': return t(you(ev.hidden ? 'log_mine_set_hidden' : 'log_mine_set', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
-      case 'mineGone': return t(you(ev.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', ev.owner), { name: pname(ev.owner), node: describeNode(ev.node) });
+      case 'mineSet':
+        if (ev.hidden && ev.team && ev.pid === ME) return t('log_mine_set_hidden_team', { node: describeNode(ev.node) });
+        return t(you(ev.hidden ? 'log_mine_set_hidden' : 'log_mine_set', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
+      case 'mineGone':
+        if (ev.hidden && ev.team && ev.owner === ME) return t('log_mine_gone_hidden_team', { node: describeNode(ev.node) });
+        return t(you(ev.hidden ? 'log_mine_gone_hidden' : 'log_mine_gone', ev.owner), { name: pname(ev.owner), node: describeNode(ev.node) });
       case 'swordHit': {
         var so = !ev.shielded ? t('log_sword_dmg', { dmg: ev.damage })
           : ev.epicShield ? t('log_sword_epic_shielded') : t('log_sword_shielded');
@@ -1863,6 +1932,8 @@ aside > .log-title, aside > .log { order: 3; }
     ui.figEls = ui.state.players.map(function (p) {
       var g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
+      var team = ui.state.mode === 'teams' ? teamOf(ui.state, p.id) : null;
+      if (team === 0 || team === 1) el('circle', { r: FIG_R + 3.5, 'class': 'team-ring t' + team }, g);   // teams mode only
       drawFigToken(g, p.id);
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === 0) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
@@ -1883,6 +1954,16 @@ aside > .log-title, aside > .log { order: 3; }
     var s = ui.state;
     return !ui.busy && s.over === null && !s.zphase && s.turn === 0 && s.players[0].alive;
   }
+  // pid is on the human's team (ME included): teams mode P0 + P2, co-op everyone, versus only ME.
+  function mateOf(pid) { return pid === ME || sameTeam(ui.state, pid, ME); }
+  // pid is a teammate other than ME (ally tip, no target / strike hints, its mines harmless to ME)
+  function allyOf(pid) { return pid !== ME && mateOf(pid); }
+  // Walk / strike preview: a visible mine on nid stops ME (mirrors rules.js mineTrap:
+  // not a teammate's mine, and no other living figure stands on it).
+  function trapAt(nid, vm) {
+    if (!vm.some(function (m) { return m.node === nid && !mateOf(m.owner); })) return false;
+    return !ui.state.players.some(function (p) { return p.id !== ME && p.alive && p.node === nid; });
+  }
 
   function renderBoard() {
     var s = ui.state;
@@ -1892,7 +1973,7 @@ aside > .log-title, aside > .log { order: 3; }
       setFig(p.id, figPlace(p.id));
       g.classList.toggle('active', s.over === null && s.turn === p.id);
       g.classList.toggle('target', p.id !== 0 && humanCanAct() && !strikeMode() && canShoot(s, 0, p.id));
-      g.classList.toggle('strike', p.id !== 0 && p.alive && (strikeSet()[p.node] !== undefined || canStrikeHere(p.id)));
+      g.classList.toggle('strike', p.id !== 0 && p.alive && !allyOf(p.id) && (strikeSet()[p.node] !== undefined || canStrikeHere(p.id)));
       renderBadges(p);
     });
     renderItems();
@@ -1956,11 +2037,11 @@ aside > .log-title, aside > .log { order: 3; }
     });
   }
 
-  // Mines the human may see: every normal mine, own hidden (epic) ones; bots' hidden mines never
-  // (all of them once the game is over).
+  // Mines the human may see: every normal mine, own and teammates' hidden (epic) ones; enemy bots'
+  // hidden mines never (all of them once the game is over). Co-op: the whole team sees them.
   function visibleMines() {
     var s = ui.state;
-    return (s.mines || []).filter(function (m) { return s.round < m.until && (!m.hidden || m.owner === ME || s.over !== null || s.mode === 'coop'); });   // co-op: the team sees them
+    return (s.mines || []).filter(function (m) { return s.round < m.until && (!m.hidden || mateOf(m.owner) || s.over !== null || s.mode === 'coop'); });
   }
   // Placed mine: owner-coloured ring; own hidden ones are drawn ghosted and dashed.
   // Next to an item or epic on the same node it shrinks into the lower-right corner.
@@ -2067,9 +2148,10 @@ aside > .log-title, aside > .log { order: 3; }
     var s = ui.state;
     var st, coop = s.mode === 'coop', zph = s.over === null && (ui.zphase || !!s.zphase);
     if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
-    else if (s.over === 'win') st = t('ov_win_title');
-    else if (s.over === 'lose') st = t('ov_lose_title');
+    else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
+    else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');
+    else if (s.mode === 'teams' && !s.players[ME].alive) st = t('teams_you_out') + ' ' + pname(s.turn) + '…';
     else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : strikeMode() ? t('status_strike_mode') : t('status_your_turn');
     else st = pname(s.turn) + '…';
     $('status').textContent = st;
@@ -2100,12 +2182,25 @@ aside > .log-title, aside > .log { order: 3; }
     $('round-n').textContent = s.round;
 
     var ul = $('players'); ul.innerHTML = '';
-    s.players.forEach(function (p) {
+    var teams = s.mode === 'teams', myTeam = teamOf(s, ME);
+    // teams: "Your team" (ME first) then "Opponents", each under a header in its team colour
+    var order = s.players.slice();
+    if (teams) order.sort(function (a, b) { return (teamOf(s, a.id) !== myTeam) - (teamOf(s, b.id) !== myTeam) || a.id - b.id; });
+    var lastTeam = null;
+    order.forEach(function (p) {
+      var pt = teams ? teamOf(s, p.id) : null;
+      if (teams && pt !== lastTeam) {
+        lastTeam = pt;
+        var hd = document.createElement('li');
+        hd.className = 'team-head t' + pt;
+        hd.textContent = t(pt === myTeam ? 'team_yours' : 'team_opponents');
+        ul.appendChild(hd);
+      }
       var li = document.createElement('li');
       if (p.alive && s.over === null && s.turn === p.id) li.className = 'active';
       if (!p.alive) li.className = 'dead';
       var chip = document.createElement('span');
-      chip.className = 'chip'; chip.style.background = figColor(p.id); chip.textContent = p.id === 0 ? t('you') : String(p.id);
+      chip.className = 'chip' + (teams ? ' team-' + pt : ''); chip.style.background = figColor(p.id); chip.textContent = p.id === 0 ? t('you') : String(p.id);
       var mid = document.createElement('div');
       var extras = [];
       var b = p.alive ? baseAt(s, p.id) : null;
@@ -2231,7 +2326,10 @@ aside > .log-title, aside > .log { order: 3; }
     visibleMines().forEach(function (m) {
       if (m.node !== id) return;
       var n = m.until - s.round;
-      if (m.owner === ME) lines.push('<span class="warn">' + t(m.hidden && ui.state.mode !== 'coop' ? 'tip_mine_own_hidden' : 'tip_mine_own', { n: n }) + '</span>');
+      if (m.owner === ME) {
+        var mk = !m.hidden || s.mode === 'coop' ? 'tip_mine_own' : s.mode === 'teams' ? 'tip_mine_own_hidden_team' : 'tip_mine_own_hidden';
+        lines.push('<span class="warn">' + t(mk, { n: n }) + '</span>');
+      } else if (allyOf(m.owner)) lines.push(t('tip_mine_ally', { name: pname(m.owner), n: n }));
       else lines.push('<b>' + t('tip_mine', { name: pname(m.owner), n: n }) + '</b>');
     });
     return lines;
@@ -2264,7 +2362,7 @@ aside > .log-title, aside > .log { order: 3; }
         lines.push(t('tip_move', { cost: r[id], free: freeStr, left: s.actions - (r[id] - freeUse) }));
         // Warn if the path crosses a visible enemy mine (the walk will stop there).
         var vm = visibleMines();
-        var hasMineOnPath = path.slice(1).some(function (nid) { return vm.some(function (m) { return m.node === nid && m.owner !== ME; }); });
+        var hasMineOnPath = path.slice(1).some(function (nid) { return trapAt(nid, vm); });
         if (hasMineOnPath) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
       } else if (ui.jumpMode) {
         if (id !== s.players[ME].node) lines.push('<span class="warn">' + t('tip_jump_out') + '</span>');
@@ -2281,7 +2379,7 @@ aside > .log-title, aside > .log { order: 3; }
   // strike path warnings: a visible enemy mine or an epic on the way ends the move before the strike
   function strikeWarn(path, lines) {
     var vm = visibleMines(), way = path.slice(1, -1);
-    if (way.some(function (nid) { return vm.some(function (m) { return m.node === nid && m.owner !== ME; }); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
+    if (way.some(function (nid) { return trapAt(nid, vm); })) lines.push('<span class="warn">' + t('tip_move_mine') + '</span>');
     if (way.some(function (nid) { return epicAt(ui.state, nid); })) lines.push('<span class="warn">' + t('tip_strike_epic') + '</span>');
   }
 
@@ -2301,8 +2399,9 @@ aside > .log-title, aside > .log { order: 3; }
     if (bl.length) lines.push(t('tip_fig_bonus', { bonuses: bl.map(function (x) { return x.text; }).join(' \xb7 ') }));
     var b = baseAt(s, pid);
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
-    if (s.mode === 'coop' && pid !== ME) lines.push(t('tip_ally'));
-    if (pid !== 0 && humanCanAct() && s.mode !== 'coop') {
+    var ally = pid !== ME && (s.mode === 'coop' || allyOf(pid));
+    if (ally) lines.push(t('tip_ally'));
+    if (pid !== 0 && humanCanAct() && !ally) {
       var fsk = strikeSet()[p.node];
       if (fsk !== undefined) {
         lines.push('<b>' + t('tip_strike', { cost: fsk, dmg: SWORD_DMG, left: s.actions - (fsk - Math.min(fsk, s.freeMoves || 0)) }) + '</b>');
@@ -2332,7 +2431,7 @@ aside > .log-title, aside > .log { order: 3; }
 
   // Click on an enemy: a shot. In strike mode a sword strike (walk onto it / in place); Shift+click shoots there.
   function onFigClick(pid, e) {
-    if (tut.open || !humanCanAct() || pid === ME) return;
+    if (tut.open || !humanCanAct() || pid === ME || allyOf(pid)) return;
     if (strikeMode() && !(e && e.shiftKey)) {
       if (strikeSet()[ui.state.players[pid].node] !== undefined) humanMove(ui.state.players[pid].node);
       else if (canStrikeHere(pid)) humanStrike(pid);
@@ -2442,7 +2541,24 @@ aside > .log-title, aside > .log { order: 3; }
       if (d > Math.max(c.r, tol)) return;
       // a tap inside a figure/zombie picks it over the node underneath (P and base nodes are bigger)
       var score = d - c.r - (c.tgt && d <= c.r ? 1e4 : 0);
-      if (score < bestScore) { bestScore = score; best = c; }
+      if (score < bestScore) { bestScore = score; best = Object.assign({}, c, { d: d, inBody: d <= c.r }); }
+    });
+    return best;
+  }
+  // Teams: the teammate whose body the tap hits (nearest centre), or null. Checked before the actionable
+  // candidates so a reachable node within tap tolerance never wins a tap on a teammate and spends a move.
+  // (Co-op keeps its old behaviour: zombies stand on players' nodes there.) Same as web/src/board.js allyTap.
+  function allyTap(cx, cy) {
+    if (!ui.state || ui.state.mode === 'coop') return null;
+    var pt = toSvg(cx, cy);
+    if (!pt) return null;
+    var best = null;
+    ui.state.players.forEach(function (p) {
+      var fg = ui.figEls[p.id];
+      if (!p.alive || !fg || fg.style.display === 'none' || !allyOf(p.id)) return;
+      var q = figPlace(p.id);
+      var d = Math.hypot(q.x - pt.x, q.y - pt.y);
+      if (d <= FIG_R * q.k && (!best || d < best.d)) best = { d: d, hover: function (ev) { onFigHover(p.id, ev); } };
     });
     return best;
   }
@@ -2470,6 +2586,8 @@ aside > .log-title, aside > .log { order: 3; }
     e.stopPropagation();
     if (lpFired) { lpFired = false; return; }   // a long press shows the tooltip only
     var a = touchPick(e.clientX, e.clientY, true);
+    var mate = allyTap(e.clientX, e.clientY);
+    if (mate && !(a && a.tgt && a.inBody && a.d < mate.d)) { mate.hover(e); return; }
     if (a) { clearHover(); a.act(e); return; }
     var c = touchPick(e.clientX, e.clientY, false);
     if (c) c.hover(e); else clearHover();
@@ -2619,8 +2737,9 @@ aside > .log-title, aside > .log { order: 3; }
       if (a.killed) pushEvent({ type: 'elim', pid: a.pid, cls: 'big' });
     }
     fx.forEach(function (ev) {
-      // co-op: hidden mines are seen by the whole team (logged like plain ones)
-      var coopMine = s.mode === 'coop', foreignHidden = !coopMine && !!ev.hidden && (ev.type === 'mineSet' ? ev.pid : ev.owner) !== ME;
+      // co-op: hidden mines are seen by the whole team (logged like plain ones); teams: by the owner's team
+      var coopMine = s.mode === 'coop', foreignHidden = !coopMine && !!ev.hidden && !mateOf(ev.type === 'mineSet' ? ev.pid : ev.owner);
+      var teamMine = s.mode === 'teams';
       var hasPid = ev.pid !== null && ev.pid !== undefined;
       if (ev.type !== 'zombieHit' && ev.type !== 'epicAbsorb' && ev.type !== 'epicExpire') flushAttack();
       switch (ev.type) {
@@ -2659,8 +2778,8 @@ aside > .log-title, aside > .log { order: 3; }
         case 'epicAbsorb': ui.absorbed[ev.pid] = true; break;
         case 'epicExpire': if (!ev.died) pushEvent({ type: 'epicExpire', pid: ev.pid, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
         case 'epicVanish': pushEvent({ type: 'epicVanish', node: ev.node, cat: ev.cat, tier: ev.tier, cls: 'sys' }); break;
-        case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden && !coopMine, cls: 'sys' }); break;
-        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, cls: 'sys' }); break;
+        case 'mineSet': if (!foreignHidden) pushEvent({ type: 'mineSet', pid: ev.pid, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
+        case 'mineGone': if (!foreignHidden) pushEvent({ type: 'mineGone', owner: ev.owner, node: ev.node, hidden: !!ev.hidden && !coopMine, team: teamMine, cls: 'sys' }); break;
         case 'mineHit': {
           var dead = !s.players[ev.pid].alive;
           pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
@@ -3054,9 +3173,9 @@ aside > .log-title, aside > .log { order: 3; }
       }
       return;
     }
-    var win = s.over === 'win';
-    $('ov-title').textContent = win ? t('ov_win_title') : t('ov_lose_title');
-    $('ov-text').textContent = win ? t('ov_win_text') : t('ov_lose_text');
+    var win = s.over === 'win', pre = s.mode === 'teams' ? 'ov_team_' : 'ov_';   // teams: the result is P0's team's
+    $('ov-title').textContent = t(pre + (win ? 'win_title' : 'lose_title'));
+    $('ov-text').textContent = t(pre + (win ? 'win_text' : 'lose_text'));
   }
   // Co-op local record (best rounds survived), checked once per game.
   function coopRecord() {
@@ -3072,22 +3191,23 @@ aside > .log-title, aside > .log { order: 3; }
     if (s.mode === 'coop') {
       if (!ui.record) ui.record = coopRecord();
       pushEvent({ type: 'zover', rounds: s.stats.roundsSurvived || 0, zombiesKilled: s.stats.zombiesKilled || 0, cls: 'big' });
-    } else pushEvent({ type: 'gameover', result: s.over, cls: 'big' });
+    } else pushEvent({ type: 'gameover', result: s.over, team: s.mode === 'teams', cls: 'big' });
     overlayText();
     $('overlay').classList.add('show');
     renderPanel();
   }
 
   // ---------------------------------------------------------------- new game
-  // mode: 'versus' (default) or 'coop' (P0 human + 3 bot teammates against zombies); remembered for the next load
+  // mode: 'versus' (default), 'coop' (P0 human + 3 bot teammates against zombies) or 'teams'
+  // (P0 + bot teammate in seat 2 against bots 1 and 3); remembered for the next load
   function newGameUI(mode) {
-    mode = mode === 'coop' ? 'coop' : 'versus';
+    mode = mode === 'coop' || mode === 'teams' ? mode : 'versus';
     try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
     ui.gen++;
     $('overlay').classList.remove('show');
     clearHover();
     ui.rng = makeRng(Date.now());
-    ui.state = mode === 'coop' ? newGame(SEQ, ui.rng, null, { mode: 'coop' }) : newGame(SEQ, ui.rng);
+    ui.state = mode === 'versus' ? newGame(SEQ, ui.rng) : newGame(SEQ, ui.rng, null, { mode: mode });
     ui.zEls = {};
     ui.zPos = {};
     ui.spawned = {};
@@ -3427,6 +3547,31 @@ aside > .log-title, aside > .log { order: 3; }
           tText(s, 300, 160, lbls[5], 'mid');
           return s;
         }
+      },
+      {
+        title: t('tut10_title'),
+        text: t('tut10_text').split('|'),
+        pic: function () {
+          var lbls = t('tut10_lbl').split('|');
+          var s = tSvg(600, 170);
+          // teams 2v2: one strand per team (front + back start), team rings; no shot between teammates
+          var rows = [{ y: 50, team: 0, pids: [0, 2] }, { y: 125, team: 1, pids: [1, 3] }];
+          var xs = [180, 355, 530];
+          rows.forEach(function (r) {
+            tBond(s, [xs[0] - 40, r.y], [xs[2] + 40, r.y]);
+            [xs[0], xs[2]].forEach(function (x, k) {
+              var f = el('g', { 'class': 'fig', transform: 'translate(' + x + ' ' + r.y + ') scale(0.8)' }, s);
+              el('circle', { r: FIG_R + 3.5, 'class': 'team-ring t' + r.team }, f);
+              drawFigToken(f, r.pids[k]);
+            });
+            tText(s, 60, r.y, lbls[r.team], 'mid big');
+          });
+          // teammates 0 and 2: an aim line, crossed out
+          el('line', { x1: xs[0] + 26, y1: 50, x2: xs[2] - 26, y2: 50, 'class': 'aim' }, s);
+          el('path', { d: 'M' + (xs[1] - 12) + ' 38L' + (xs[1] + 12) + ' 62M' + (xs[1] + 12) + ' 38L' + (xs[1] - 12) + ' 62', 'class': 'tut-x' }, s);
+          tText(s, xs[1], 85, lbls[2], 'mid hit');
+          return s;
+        }
       }
     ];
   }
@@ -3532,6 +3677,8 @@ aside > .log-title, aside > .log { order: 3; }
     var bc = $('btn-coop');
     if (bc) { bc.textContent = t('btn_new_coop_short'); bc.title = t('btn_new_coop_title'); }
     var ovc = $('ov-coop'); if (ovc) { ovc.textContent = t('btn_new_coop'); ovc.title = t('btn_new_coop_title'); }
+    var btt = $('btn-teams'); if (btt) { btt.textContent = t('btn_new_teams_short'); btt.title = t('btn_new_teams_title'); }
+    var ovt = $('ov-teams'); if (ovt) { ovt.textContent = t('btn_new_teams'); ovt.title = t('btn_new_teams_title'); }
     // theme switch group + buttons
     var tsw = $('theme-sw'); if (tsw) tsw.setAttribute('aria-label', t('theme_label'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
@@ -3610,6 +3757,8 @@ aside > .log-title, aside > .log { order: 3; }
   $('ov-new').addEventListener('click', function () { newGameUI('versus'); });
   $('btn-coop').addEventListener('click', function () { newGameUI('coop'); });
   $('ov-coop').addEventListener('click', function () { newGameUI('coop'); });
+  $('btn-teams').addEventListener('click', function () { newGameUI('teams'); });
+  $('ov-teams').addEventListener('click', function () { newGameUI('teams'); });
 
   var lastMode = 'versus';
   try { lastMode = localStorage.getItem(MODE_KEY) || 'versus'; } catch (e) {}
