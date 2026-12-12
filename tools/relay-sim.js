@@ -8,8 +8,8 @@
 // pickups (fx relayPick); for each delivery the opponent turns played between the deliverer's pickup and the
 // delivery (a knocked-out seat's respawn is not a turn, so every counted turn is actionable).
 //
-// Usage: node tools/relay-sim.js [--games N] [--seed S] [--slow K] [--staller]
-//   --slow K     RELAY_CARRIER_SLOW = K for this run
+// Usage: node tools/relay-sim.js [--games N] [--seed S] [--dice K] [--staller]
+//   --dice K     RELAY_CARRIER_DICE = K for this run (d4 count the carrier rolls; default 1)
 //   --staller    seat 0 stalls: while it leads on score and carries the token it retreats (moves to the reachable
 //                node farthest from the nearest enemy, then ends) instead of racing home; else the normal bot.
 'use strict';
@@ -25,7 +25,7 @@ const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] :
 const GAMES = parseInt(opt('--games', '500'), 10);
 const SEED0 = parseInt(opt('--seed', '1000'), 10), STEP_CAP = 40;
 const STALLER = args.includes('--staller');
-if (args.includes('--slow')) ctx.RELAY_CARRIER_SLOW = parseInt(opt('--slow', '0'), 10);
+if (args.includes('--dice')) ctx.RELAY_CARRIER_DICE = parseInt(opt('--dice', '1'), 10);
 const STARTS = Array.from(ctx.relayStarts(ctx.buildMap('ACTG')));
 
 // the staller's retreat: the reachable node farthest from the nearest living enemy (ties: map order)
@@ -101,7 +101,7 @@ const quick = allDel.filter(d => d.opp < 2).length;
 const two = res.filter(r => r.deliveries.length >= 2), repeat = two.filter(r => r.deliveries[0].pid === r.deliveries[1].pid).length;
 const ts = times.slice().sort((a, b) => a - b);
 
-console.log(`relay sim: ${GAMES} games, seeds ${SEED0}..${SEED0 + GAMES - 1}, 4 bots (profiles rotated), RELAY_CARRIER_SLOW ${ctx.RELAY_CARRIER_SLOW}` +
+console.log(`relay sim: ${GAMES} games, seeds ${SEED0}..${SEED0 + GAMES - 1}, 4 bots (profiles rotated), RELAY_CARRIER_DICE ${ctx.RELAY_CARRIER_DICE}` +
             `${STALLER ? ', staller seat 0' : ''}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 console.log('');
 console.log('| metric | value |');

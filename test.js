@@ -1460,7 +1460,7 @@ test('single: infection texts and controls in index.html', () => {
   const block = src.slice(src.indexOf('/*I18N-START*/') + '/*I18N-START*/'.length, src.indexOf('/*I18N-END*/')).trim();
   const I18N = new Function(block + '\nreturn I18N;')();
   ['btn_new_infection', 'btn_new_infection_short', 'btn_new_infection_title', 'inf_role_human', 'inf_role_infected',
-    'inf_status', 'inf_lone_chip', 'inf_pack_chip', 'inf_team_humans', 'inf_team_infected', 'inf_down', 'inf_down_you',
+    'inf_status', 'inf_chip', 'inf_team_humans', 'inf_team_infected', 'inf_down', 'inf_down_you',
     'tip_infected', 'btn_bite', 'btn_bite_title', 'tip_bite', 'tip_bite_cap', 'tip_inf_walk', 'shot_bite', 'shot_bite_shielded',
     'log_bite', 'log_bite_shielded', 'log_bite_epic_shielded', 'log_infect', 'log_infect_you', 'log_inf_down', 'log_inf_down_you',
     'log_inf_rise', 'log_inf_rise_you', 'inf_end_humans', 'inf_end_infected', 'inf_end_you_won', 'inf_end_you_lost', 'inf_res_row',
@@ -4139,8 +4139,12 @@ const fxTypes = s => plain(G.drainFx(s)).map(f => f.type);
 test('infection: constants and MODES', () => {
   const G2 = load();
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
-  assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_LONE_DICE, G2.INFECT_PACK_DICE,
-    G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 1, 3, 0, 1]);
+  // INFECT_DICE / INFECT_PLUS replaced the lone 2d4 / pack 1d4+1 split (Máté 2026-12-12: every infected turn 2d4+1)
+  assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_DICE,
+    G2.INFECT_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 3, 0, 1]);
+  assert.strictEqual(G2.INFECT_LONE_DICE, undefined);
+  assert.strictEqual(G2.INFECT_PACK_DICE, undefined);
+  assert.strictEqual(G2.INFECT_PACK_PLUS, undefined);
 });
 
 test('infection: newGame: one infected seat from infectSeed, teams set; all 4 seats occur over 40 seeds; same seed → same seat; versus/coop rng draws unchanged', () => {
@@ -4202,38 +4206,39 @@ test('infection: isInfected / infectedCount / seatActs', () => {
   assert.strictEqual(G2.seatActs(t, 1), false);
 });
 
-test('infection: dice: 1 member 2d4; 2 and 3 members 1d4+1 = 2..5 (a down member counts); mid-turn conversion keeps the rolled steps', () => {
+// was: 1 member 2d4, 2+ members 1d4+1; now 2d4+1 = 3..9 whatever the team size (Máté 2026-12-12)
+test('infection: dice: 2d4+1 = 3..9 for 1, 2 and 3 members (a down member counts); mid-turn conversion keeps the rolled steps', () => {
   const G2 = load();
   const s = infectionState(G2);
-  assert.strictEqual(G2.rollActions(s, seq([0.0, 0.99])), 5);
-  assert.deepStrictEqual(plain([s.lastDice, s.lastRoll, s.actions, s.freeMoves]), [[1, 4], 5, 5, 0]);
+  assert.strictEqual(G2.rollActions(s, seq([0.0, 0.99])), 6);
+  assert.deepStrictEqual(plain([s.lastDice, s.lastRoll, s.actions, s.freeMoves]), [[1, 4], 6, 6, 0]);
   // a human rolls 2d4 as today
   s.turn = 1;
   G2.rollActions(s, seq([0.5, 0.5]));
   assert.deepStrictEqual(plain([s.lastDice, s.actions]), [[3, 3], 6]);
-  // two members: 1d4 + 1
-  for (const inf of [[0, 1], [0, 1, 2]]) {
+  // 1, 2 and 3 members: the same 2d4 + 1
+  for (const inf of [[0], [0, 1], [0, 1, 2]]) {
     const p = infectionState(G2, inf);
-    assert.strictEqual(G2.rollActions(p, () => 0.0), 2);
-    assert.deepStrictEqual(plain(p.lastDice), [1]);
-    assert.strictEqual(G2.rollActions(p, () => 0.99), 5);
-    assert.deepStrictEqual(plain([p.lastDice, p.lastRoll, p.freeMoves]), [[4], 5, 0]);
+    assert.strictEqual(G2.rollActions(p, () => 0.0), 3);
+    assert.deepStrictEqual(plain(p.lastDice), [1, 1]);
+    assert.strictEqual(G2.rollActions(p, () => 0.99), 9);
+    assert.deepStrictEqual(plain([p.lastDice, p.lastRoll, p.freeMoves]), [[4, 4], 9, 0]);
     const rng = G2.makeRng(9), got = {};
-    for (let k = 0; k < 200; k++) got[G2.rollActions(p, rng)] = true;
-    assert.deepStrictEqual(Object.keys(got).sort(), ['2', '3', '4', '5']);
+    for (let k = 0; k < 400; k++) got[G2.rollActions(p, rng)] = true;
+    assert.deepStrictEqual(Object.keys(got).sort(), ['3', '4', '5', '6', '7', '8', '9']);
   }
   const d = infectionState(G2, [0, 3]);
   d.players[3].alive = false;
   G2.rollActions(d, () => 0.99);
-  assert.deepStrictEqual(plain([d.lastDice, d.actions]), [[4], 5], 'a down member counts');
-  // the lone infected rolls 8, converts a human with its first bite: its steps stay
+  assert.deepStrictEqual(plain([d.lastDice, d.actions]), [[4, 4], 9], 'a down member: same dice');
+  // the lone infected rolls 9, converts a human with its first bite: its steps stay
   const c = infectionState(G2);
   c.players[1].node = 'L0.P'; c.players[1].hp = 1;
   G2.rollActions(c, () => 0.99);
-  assert.strictEqual(c.actions, 8);
+  assert.strictEqual(c.actions, 9);
   assert.ok(G2.bite(c, 0, 1).converted);
   assert.strictEqual(G2.infectedCount(c), 2);
-  assert.deepStrictEqual(plain([c.actions, c.lastDice]), [7, [4, 4]]);
+  assert.deepStrictEqual(plain([c.actions, c.lastDice]), [8, [4, 4]]);
 });
 
 test('infection: infected cannot shoot, mine, jump, strike or pick up items/drops/epics; epic landing on a node with an infected and a human goes to the human, either seat order', () => {
@@ -4445,7 +4450,7 @@ test('infection: survival: round INFECT_ROUNDS fully played with a human left �
   assert.deepStrictEqual([v.over, v.round], [null, G2.INFECT_ROUNDS + 1]);
 });
 
-test('infection: converted seat acts later in the same round as infected with 1d4+1', () => {
+test('infection: converted seat acts later in the same round as infected with 2d4+1', () => {
   const G2 = load();
   const s = infectionState(G2);
   s.players[2].node = 'L0.P'; s.players[2].hp = 1;
@@ -4457,7 +4462,7 @@ test('infection: converted seat acts later in the same round as infected with 1d
   G2.endTurn(s);
   assert.deepStrictEqual([s.turn, s.round], [2, 5]);
   G2.rollActions(s, () => 0.99);
-  assert.deepStrictEqual(plain([s.lastDice, s.actions]), [[4], 5]);
+  assert.deepStrictEqual(plain([s.lastDice, s.actions]), [[4, 4], 9]);   // was [[4], 5] (pack 1d4+1)
   assert.strictEqual(G2.reachable(s, 2)['L0.OP1'], 1, 'moves as infected');
 });
 
@@ -4778,7 +4783,8 @@ const toHome = ['L1.B', 'L1.C1', 'L1.O4', 'L1.C4', 'L1.C5', 'L1.O5', 'L1.P'];
 test('relay: constants and MODES', () => {
   const G2 = load();
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
-  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_SLOW], [2, 24, 5, 1]);
+  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_DICE], [2, 24, 5, 1]);   // RELAY_CARRIER_DICE replaced RELAY_CARRIER_SLOW (2026-12-12)
+  assert.strictEqual(G2.RELAY_CARRIER_SLOW, undefined);
 });
 
 test('relay: newGame fields', () => {
@@ -5279,23 +5285,33 @@ test('relay: winning delivery passing an occupied home ends there', () => {
   assert.deepStrictEqual([s.over, s.winner], ['end', 0]);
 });
 
-test('relay: carrier slow', () => {
+// was 'relay: carrier slow' (2d4 - RELAY_CARRIER_SLOW); the carrier rolls RELAY_CARRIER_DICE d4 since 2026-12-12
+test('relay: carrier dice', () => {
   const G2 = load();
-  const roll = (carrier, slow, rv, shield) => {
+  const roll = (carrier, nd, rv, shield) => {
     const s = relayState(G2);
     s.relay.carrier = carrier; s.players[0].shield = !!shield;
-    const keep = G2.RELAY_CARRIER_SLOW;
-    if (slow !== undefined) G2.RELAY_CARRIER_SLOW = slow;
-    const a = G2.rollActions(s, () => rv);
-    G2.RELAY_CARRIER_SLOW = keep;
-    return a;
+    const keep = G2.RELAY_CARRIER_DICE;
+    if (nd !== undefined) G2.RELAY_CARRIER_DICE = nd;
+    let draws = 0;
+    const a = G2.rollActions(s, () => { draws++; return rv; });
+    G2.RELAY_CARRIER_DICE = keep;
+    return [a, Array.from(s.lastDice), s.lastRoll, draws];
   };
-  assert.strictEqual(roll(0, undefined, 0.99), 7, 'default 1 (tools/relay-sim.js KO-drop bar)');
-  assert.strictEqual(roll(0, 0, 0.99), 8, '0: no penalty');
-  assert.strictEqual(roll(0, 1, 0.99), 7);
-  assert.strictEqual(roll(0, 1, 0), 1, 'never below 1');
-  assert.strictEqual(roll(1, 1, 0.99), 8, 'a non-carrier is not slowed');
-  assert.strictEqual(roll(0, 1, 0.99, true), 6, 'shield then carrier');
+  assert.deepStrictEqual(roll(0, undefined, 0.99), [4, [4], 4, 1], 'default 1d4: one draw, lastDice holds the one die');
+  assert.deepStrictEqual(roll(0, undefined, 0), [1, [1], 1, 1]);
+  assert.deepStrictEqual(roll(0, 2, 0.99), [8, [4, 4], 8, 2], '2: same as anyone');
+  assert.deepStrictEqual(roll(1, undefined, 0.99), [8, [4, 4], 8, 2], 'a non-carrier rolls 2d4');
+  assert.deepStrictEqual(roll(0, undefined, 0.99, true), [3, [4], 4, 1], 'shield: max(1, roll - 1)');
+  assert.deepStrictEqual(roll(0, undefined, 0, true), [1, [1], 1, 1], 'shield never below 1');
+  // speed still adds free moves to the carrier
+  const s = relayState(G2);
+  s.relay.carrier = 0; s.players[0].speed = [3];
+  G2.rollActions(s, () => 0.5);
+  assert.deepStrictEqual([s.actions, s.freeMoves], [3, 1]);
+  const rng = G2.makeRng(4), got = {};
+  for (let k = 0; k < 200; k++) { s.players[0].speed = []; got[G2.rollActions(s, rng)] = true; }
+  assert.deepStrictEqual(Object.keys(got).sort(), ['1', '2', '3', '4']);
 });
 
 // --- relay bots ---
@@ -5307,7 +5323,8 @@ test('relay bots: other modes\' bot games hash to the pre-relay-bot recording', 
   const seeds = Array.from({ length: 20 }, (_, i) => 4000 + i);
   assert.strictEqual(botGamesHash(G2, 'coop', seeds), '96121d5c90329de5e176f73b0b77503dda44e3861a09360b22a2ce95903de03d');
   assert.strictEqual(botGamesHash(G2, 'teams', seeds), 'ddc241e91b7e8ed675a3a799782cac7a59fb0b591cec4bf695f3326e2fb24b79');
-  assert.strictEqual(botGamesHash(G2, 'infection', seeds), 'fed86168d1415248a42e642bd49021e6e32a8de00a2292e4ed6bd35f932d0d53');
+  // infection re-recorded 2026-12-12 for the 2d4+1 infected dice (was fed86168… with lone 2d4 / pack 1d4+1)
+  assert.strictEqual(botGamesHash(G2, 'infection', seeds), 'f514feb860c68e8d4fe2e51ab2b0ad0ff2a61ede5495ad27aad15c4e86817da4');
 });
 
 test('relay bots: constants and profile weights', () => {

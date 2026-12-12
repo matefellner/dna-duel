@@ -717,7 +717,7 @@ aside > .log-title, aside > .log { order: 3; }
     <div class="relay-hud" id="relay-hud" hidden></div>
     <div class="row">
       <div class="die" id="die">–</div>
-      <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum" id="dice-plus">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
+      <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum" id="dice-plus">+</span><div class="die small" id="die-b"></div><span class="dice-sum"><span id="dice-extra"></span>= <b id="die-sum"></b></span></div>
       <div class="die-cap" id="die-cap">Még nem volt dobás.</div>
     </div>
     <div class="row between">
@@ -1013,6 +1013,7 @@ aside > .log-title, aside > .log { order: 3; }
       shot_sword_shielded: 'KARD · PAJZS',
       shot_epic_shielded: 'EPIKUS PAJZS',
       dice_pair: '{a}+{b}={sum}',
+      dice_plus: '{a}+{b}+{c}={sum}',
       log_roll_dice: 'dobás {roll} → {n} akció',
       status_jump_mode: 'Ugrás: kattints egy szaggatott karikás mezőre (J / Esc: vissza a lépéshez).',
       btn_jump: 'Ugrás',
@@ -1144,8 +1145,7 @@ aside > .log-title, aside > .log { order: 3; }
       inf_role_human: 'Ember vagy: éld túl a(z) {n}. kört!',
       inf_role_infected: 'Fertőzött vagy: harapd meg mindet!',
       inf_status: '{r}/{n}. kör · Emberek {h} · Fertőzöttek {i}',
-      inf_lone_chip: 'Magányos fertőzött: 2d4 lépés',
-      inf_pack_chip: 'Falka: 1d4+1 lépés',
+      inf_chip: 'Fertőzött: 2d4+1 lépés',
       inf_team_humans: 'Emberek',
       inf_team_infected: 'Fertőzöttek',
       inf_down: 'elesett — a következő körében visszatér',
@@ -1181,7 +1181,7 @@ aside > .log-title, aside > .log { order: 3; }
       lbl_steps: 'Lépések:',
       kills_inf_title: 'Leterített fertőzöttek',
       tut11_title: 'Fertőzés',
-      tut11_text: 'Egy játékos fertőzötten kezd (itt véletlenszerű, lehetsz te is; a „Fertőzés” gombbal indul). A fertőzött csak lép és harap: egyedül 2d4, ketten már 1d4+1 lépés, körönként legfeljebb 2 harapás.|Harapni a veled egy mezőn álló emberre lehet: koppints a figurájára vagy nyomd meg a <b>Harapás</b> gombot (B). A fertőzött ráléphet egy ember mezőjére.|Az elesett ember azonnal fertőzött lesz. A megölt fertőzött a következő körében visszatér, de nem közelebb.|Az emberek {n} kör túlélésével nyernek.',
+      tut11_text: 'Egy játékos fertőzötten kezd (itt véletlenszerű, lehetsz te is; a „Fertőzés” gombbal indul). A fertőzött csak lép és harap: 2d4+1 lépés, körönként legfeljebb 2 harapás.|Harapni a veled egy mezőn álló emberre lehet: koppints a figurájára vagy nyomd meg a <b>Harapás</b> gombot (B). A fertőzött ráléphet egy ember mezőjére.|Az elesett ember azonnal fertőzött lesz. A megölt fertőzött a következő körében visszatér, de nem közelebb.|Az emberek {n} kör túlélésével nyernek.',
       tut11_lbl: 'fertőzött|ember|harapás',
       btn_new_relay: 'Váltó (3 bot)',
       btn_new_relay_short: 'Váltó',
@@ -1210,7 +1210,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_ko_waiting: 'Kiütöttek — {name} jön…',
       relay_down: 'kiütve — a következő körében újraéled',
       relay_pending_tip: '(a következő körtől vehető fel)',
-      tip_relay_token: 'Primer: lépj rá a felvételhez, majd vidd a saját kezdő foszfátodra.',
+      tip_relay_token: 'Primer: lépj rá a felvételhez, majd vidd a saját kezdő foszfátodra. A primer vivője csak 1d4-et dob.',
       tip_relay_home: '{name} kezdő foszfátja (leadási hely)',
       tip_relay_target: 'Ide viszi a primert: {name}',
       tip_relay_next: 'A primer következő helye (a következő leadás után)',
@@ -1458,6 +1458,7 @@ aside > .log-title, aside > .log { order: 3; }
       shot_sword_shielded: 'SWORD · SHIELD',
       shot_epic_shielded: 'EPIC SHIELD',
       dice_pair: '{a}+{b}={sum}',
+      dice_plus: '{a}+{b}+{c}={sum}',
       log_roll_dice: 'roll {roll} → {n} action(s)',
       status_jump_mode: 'Jump: click a dashed-ring node (J / Esc: back to walking).',
       btn_jump: 'Jump',
@@ -1589,8 +1590,7 @@ aside > .log-title, aside > .log { order: 3; }
       inf_role_human: 'You are human: survive until round {n}.',
       inf_role_infected: 'You are infected: bite them all.',
       inf_status: 'Round {r}/{n} · Humans {h} · Infected {i}',
-      inf_lone_chip: 'Lone infected: 2d4 steps',
-      inf_pack_chip: 'Pack: 1d4+1 steps',
+      inf_chip: 'Infected: 2d4+1 steps',
       inf_team_humans: 'Humans',
       inf_team_infected: 'Infected',
       inf_down: 'down — rises at its next turn',
@@ -1626,7 +1626,7 @@ aside > .log-title, aside > .log { order: 3; }
       lbl_steps: 'Steps:',
       kills_inf_title: 'Infected put down',
       tut11_title: 'Infection',
-      tut11_text: 'One player starts infected (here at random, it may be you; start it with the “Infection” button). Infected only walk and bite: 2d4 steps while alone, 1d4+1 once there are two or more, at most 2 bites a turn.|You bite a human on your own node: tap its token or press <b>Bite</b> (B). An infected may walk onto a human\'s node.|A human who dies joins them on the spot. A killed infected comes back next turn, never closer than it fell.|Humans win by surviving {n} rounds.',
+      tut11_text: 'One player starts infected (here at random, it may be you; start it with the “Infection” button). Infected only walk and bite: 2d4+1 steps, at most 2 bites a turn.|You bite a human on your own node: tap its token or press <b>Bite</b> (B). An infected may walk onto a human\'s node.|A human who dies joins them on the spot. A killed infected comes back next turn, never closer than it fell.|Humans win by surviving {n} rounds.',
       tut11_lbl: 'infected|human|bite',
       btn_new_relay: 'Relay (3 bots)',
       btn_new_relay_short: 'Relay',
@@ -1655,7 +1655,7 @@ aside > .log-title, aside > .log { order: 3; }
       relay_ko_waiting: 'Knocked out — {name} is playing…',
       relay_down: 'knocked out — respawns on their next turn',
       relay_pending_tip: '(can be picked up from next turn)',
-      tip_relay_token: 'Primer: visit it to pick it up, then carry it to your own start phosphate.',
+      tip_relay_token: 'Primer: visit it to pick it up, then carry it to your own start phosphate. The primer carrier rolls only 1d4.',
       tip_relay_home: '{name}\'s start phosphate (delivery point)',
       tip_relay_target: '{name} is carrying the primer here',
       tip_relay_next: 'Next primer spot (after the next delivery)',
@@ -2199,7 +2199,8 @@ aside > .log-title, aside > .log { order: 3; }
   }
   // Roll text of a turn: the 2d4 pair "3+4=7" when known, then the shield penalty if any.
   function rollText(ev) {
-    var r = ev.dice ? t('dice_pair', { a: ev.dice[0], b: ev.dice.length > 1 ? ev.dice[1] : ev.plus, sum: ev.roll }) : ev.roll;
+    var r = !ev.dice ? ev.roll : ev.plus !== undefined ? t('dice_plus', { a: ev.dice[0], b: ev.dice[1], c: ev.plus, sum: ev.roll })
+      : t('dice_pair', { a: ev.dice[0], b: ev.dice[1], sum: ev.roll });
     if (ev.steps) return t('log_roll_steps', { roll: r, n: ev.actions });
     if (!ev.hasShield) return ev.dice ? t('log_roll_dice', { roll: r, n: ev.actions }) : t('log_roll_plain', { n: ev.actions });
     return ev.actions < ev.roll ? t('log_roll_shield_reduced', { roll: r, n: ev.actions }) : t('log_roll_shield_min', { roll: r, n: ev.actions });
@@ -2849,7 +2850,7 @@ aside > .log-title, aside > .log { order: 3; }
       ir.className = 'inf-role' + (meInf ? ' infected' : '');
       ir.textContent = meInf ? t('inf_role_infected') : t('inf_role_human', { n: INFECT_ROUNDS });
       is.innerHTML = '<span>' + t('inf_status', { r: s.round, n: INFECT_ROUNDS, h: s.players.length - infN, i: infN }) + '</span>' +
-        '<span class="zcount">' + t(infN <= 1 ? 'inf_lone_chip' : 'inf_pack_chip') + '</span>';
+        '<span class="zcount">' + t('inf_chip') + '</span>';
     }
     $('lbl-actions').textContent = t(infection && infected(s.turn) ? 'lbl_steps' : 'lbl_actions');
     renderRelayHud();
@@ -2947,12 +2948,10 @@ aside > .log-title, aside > .log { order: 3; }
     d.hidden = !!dice;
     pair.hidden = !dice;
     if (dice) {
-      // infection pack roll: one d4 "+1 = sum" (the second die hidden)
-      var one = dice.length === 1;
+      // infected roll: 2d4 "+1 = sum" (INFECT_PLUS in #dice-extra)
       $('die-a').textContent = dice[0];
-      $('die-b').hidden = one;
-      $('dice-plus').textContent = one ? '+' + info.plus : '+';
-      $('die-b').textContent = one ? '' : dice[1];
+      $('die-b').textContent = dice[1];
+      $('dice-extra').textContent = info.plus !== undefined ? '+' + info.plus + ' ' : '';
       $('die-sum').textContent = value;
       pair.classList.remove('pop'); void pair.offsetWidth; pair.classList.add('pop');
     } else {
@@ -3878,10 +3877,11 @@ aside > .log-title, aside > .log { order: 3; }
     ui.strikeMode = false;
     var n = rollActions(s, ui.rng);
     var roll = s.lastRoll;
-    // infection: an infected seat rolls steps, 2d4 while lone or 1d4 + INFECT_PACK_PLUS (shown "3+1=4")
-    var inf = infected(pid), ld = s.lastDice || [];
-    var dice = ld.length === 2 && ld[0] + ld[1] === roll ? ld.slice() : inf && ld.length === 1 && ld[0] + INFECT_PACK_PLUS === roll ? ld.slice() : null;
-    var plus = dice && dice.length === 1 ? INFECT_PACK_PLUS : undefined;
+    // infection: an infected seat rolls steps, 2d4 + INFECT_PLUS (shown "3+2+1=6"); a relay carrier's
+    // single d4 (RELAY_CARRIER_DICE) has no dice pair and shows as a plain die
+    var inf = infected(pid), ld = s.lastDice || [], plusN = inf ? INFECT_PLUS : 0;
+    var dice = ld.length === 2 && ld[0] + ld[1] + plusN === roll ? ld.slice() : null;
+    var plus = dice && inf ? INFECT_PLUS : undefined;
     // Shield cost: rules.js already applied it; the UI only explains the difference.
     var hasShield = !inf && !!s.players[pid].shield;
     var shieldReduced = hasShield && n < roll;

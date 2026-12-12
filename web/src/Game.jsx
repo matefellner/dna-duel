@@ -116,10 +116,12 @@ function snap(st, pid) {
 // snapshots). They are turned into plain text at render time with the current t (never HTML:
 // player names are user input). ctx = { t, map, me, seats }.
 // Roll text of a turn: the 2d4 pair "3+4=7" when known, then the shield penalty if any.
-// Infected turns roll steps: 2d4 (lone) or 1d4 + INFECT_PACK_PLUS, shown as "3+1=4" (data.plus).
+// Infected turns roll steps: 2d4 + INFECT_PLUS, shown as "3+2+1=6" (data.plus). A relay carrier's
+// single d4 (RELAY_CARRIER_DICE) has no dice array: it shows as a plain die.
 function rollText(data, tr) {
   const { roll, actions, shield, dice } = data;
-  const r = dice ? tr('dice_pair', { a: dice[0], b: dice.length > 1 ? dice[1] : data.plus, sum: roll }) : roll;
+  const r = !dice ? roll : data.plus !== undefined ? tr('dice_plus', { a: dice[0], b: dice[1], c: data.plus, sum: roll })
+    : tr('dice_pair', { a: dice[0], b: dice[1], sum: roll });
   if (data.steps) return tr('log_roll_steps', { roll: r, n: actions });
   if (!shield) return dice ? tr('log_roll_dice', { roll: r, n: actions }) : tr('log_roll_plain', { n: actions });
   return actions < roll ? tr('log_roll_shield_reduced', { roll: r, n: actions }) : tr('log_roll_shield_min', { roll: r, n: actions });
@@ -417,10 +419,9 @@ export default function Game({ room, code, onLeave }) {
         const inf = isInf(st, pid);
         const shield = !inf && (!!(p && p.shield) || ev.actions < ev.roll);
         const ld = Array.isArray(st.lastDice) ? st.lastDice : [];
-        const plus = G.INFECT_PACK_PLUS || 1;
-        const dice = ld.length === 2 && ld[0] + ld[1] === ev.roll ? ld.slice()
-          : inf && ld.length === 1 && ld[0] + plus === ev.roll ? ld.slice() : null;
-        const data = { pid, who, roll: ev.roll, actions: ev.actions, shield, dice, steps: inf, plus: dice && dice.length === 1 ? plus : undefined };
+        const plus = inf ? (G.INFECT_PLUS || 1) : 0;
+        const dice = ld.length === 2 && ld[0] + ld[1] + plus === ev.roll ? ld.slice() : null;
+        const data = { pid, who, roll: ev.roll, actions: ev.actions, shield, dice, steps: inf, plus: dice && inf ? plus : undefined };
         pushLog([{ tag: 'turn', data, cls: 'sys' }]);
         showDie('turn', data);
       } else if (ev.type === 'move') {
@@ -963,7 +964,7 @@ export default function Game({ room, code, onLeave }) {
               )}
               <div className="coop-stats inf-stats">
                 <span>{t('inf_status', { r: s.round, n: G.INFECT_ROUNDS, h: s.players.length - infCount, i: infCount })}</span>
-                <span className="zcount">{t(infCount <= 1 ? 'inf_lone_chip' : 'inf_pack_chip')}</span>
+                <span className="zcount">{t('inf_chip')}</span>
               </div>
             </>
           )}
@@ -979,9 +980,11 @@ export default function Game({ room, code, onLeave }) {
             </div>
           )}
           <div className="row">
-            {die && die.tag === 'turn' && die.data.dice && die.data.dice.length === 1 ? (
-              <div className="dice-pair pop" key={die.n} aria-label={t('dice_pair', { a: die.data.dice[0], b: die.data.plus, sum: die.value })}>
+            {die && die.tag === 'turn' && die.data.dice && die.data.plus !== undefined ? (
+              <div className="dice-pair pop" key={die.n} aria-label={t('dice_plus', { a: die.data.dice[0], b: die.data.dice[1], c: die.data.plus, sum: die.value })}>
                 <div className="die small">{die.data.dice[0]}</div>
+                <span className="dice-sum">+</span>
+                <div className="die small">{die.data.dice[1]}</div>
                 <span className="dice-sum">+{die.data.plus} = <b>{die.value}</b></span>
               </div>
             ) : die && die.tag === 'turn' && die.data.dice ? (

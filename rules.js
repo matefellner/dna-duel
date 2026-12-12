@@ -600,10 +600,9 @@ function rollActions(state, rng) {
   if (state.mode === 'infection') {
     state.bites = 0;
     if (isInfected(state, state.turn)) {
-      // steps only: lone infected 2d4, a pack (2+ members, down ones included) 1d4+1; no speed / epic / shield effects
-      var lone = infectedCount(state) <= 1;
-      var nd = lone ? INFECT_LONE_DICE : INFECT_PACK_DICE, dice = [], sum = lone ? 0 : INFECT_PACK_PLUS;
-      for (var di = 0; di < nd; di++) { var dv = Math.floor(rng() * 4) + 1; dice.push(dv); sum += dv; }
+      // steps only: INFECT_DICE d4 + INFECT_PLUS (2d4+1) whatever the team size; no speed / epic / shield effects
+      var dice = [], sum = INFECT_PLUS;
+      for (var di = 0; di < INFECT_DICE; di++) { var dv = Math.floor(rng() * 4) + 1; dice.push(dv); sum += dv; }
       state.freeMoves = 0;
       state.lastRoll = sum;
       state.lastDice = dice;
@@ -621,13 +620,13 @@ function rollActions(state, rng) {
       pushFx(state, { type: 'epicHeal', pid: p.id });
     }
   }
-  // 2d4 (2..8): two draws, sum = actions; the pair is kept for display
-  var d1 = Math.floor(rng() * 4) + 1, d2 = Math.floor(rng() * 4) + 1;
-  var roll = d1 + d2;
+  // 2d4 (2..8): two draws, sum = actions; the pair is kept for display.
+  // A relay carrier rolls RELAY_CARRIER_DICE d4 instead (1: a single draw, lastDice = [d]).
+  var nd = state.mode === 'relay' && state.relay.carrier === state.turn ? RELAY_CARRIER_DICE : 2, roll = 0, ds = [];
+  for (var k = 0; k < nd; k++) { var dk = Math.floor(rng() * 4) + 1; ds.push(dk); roll += dk; }
   state.lastRoll = roll;
-  state.lastDice = [d1, d2];
+  state.lastDice = ds;
   state.actions = p.shield ? Math.max(1, roll - 1) : roll;
-  if (state.mode === 'relay' && state.relay.carrier === state.turn) state.actions = Math.max(1, state.actions - RELAY_CARRIER_SLOW);
   return state.actions;
 }
 
@@ -1463,7 +1462,7 @@ function aliveTeams(state) {
 var RELAY_WIN = 2;            // deliveries to win
 var RELAY_ROUNDS = 24;        // round cap
 var RELAY_HOLD = 5;           // a carrier ending this many own turns still holding loses the token (reset to its spot)
-var RELAY_CARRIER_SLOW = 1;   // carrier's step penalty (tuning lever; 1: tools/relay-sim.js KO drops/delivery was 0.295 < 0.3 at 0, seed 1000)
+var RELAY_CARRIER_DICE = 1;   // d4 count the carrier rolls (others 2d4); Máté 2026-12-12, replaced RELAY_CARRIER_SLOW (2d4 - 1)
 
 // relayK(map) -> k = floor((n-1)/2), n = nucleotides per strand.
 function relayK(map) {
@@ -1670,7 +1669,7 @@ function relayAdvance(state) {
 // --- infection (asymmetric 4-seat mode) ---
 // state.mode 'infection': one seat starts infected (newGame, drawn from state.infectSeed); humans (TEAM_H) win
 // by surviving INFECT_ROUNDS rounds (advanceTurn), the infected (TEAM_I) by converting every human (checkOver).
-// Infected: steps only (rollActions: lone 2d4, a pack 1d4+1), walk (reachable: free nodes or a node with exactly
+// Infected: steps only (rollActions: 2d4+1, INFECT_DICE / INFECT_PLUS), walk (reachable: free nodes or a node with exactly
 // one human) and bite (bite, at most INFECT_BITE_CAP a turn); no shots, mines, jumps, strikes, pickups, epics,
 // base bonuses or shields. A human at 0 HP converts on the spot (convertPlayer); an infected at 0 HP goes down
 // (afterHit) and respawns at the start of its own next turn (respawnInfected), never nearer than it fell.
@@ -1680,9 +1679,8 @@ function relayAdvance(state) {
 var INFECT_ROUNDS = 17;   // tools/infection-sim.js: humans win 60-63 % on both seeds (plan Execution log)
 var INFECT_HP = 4;
 var INFECT_BITE_CAP = 2;
-var INFECT_LONE_DICE = 2;      // d4 count while the infected team has 1 member
-var INFECT_PACK_DICE = 1;      // d4 count with 2+ members (down ones included) ...
-var INFECT_PACK_PLUS = 1;      // ... plus this
+var INFECT_DICE = 2;           // d4 count of every infected turn, whatever the team size ...
+var INFECT_PLUS = 1;           // ... plus this (2d4+1; Máté 2026-12-12, replaced lone 2d4 / pack 1d4+1)
 var INFECT_RESPAWN_D = 3;      // respawn at least this far from the nearest human (and never nearer than at death)
 var TEAM_H = 0;
 var TEAM_I = 1;
@@ -2613,7 +2611,7 @@ var BOT_COOP_ALLY_D = 3;
 // botZombieDmg(D, shc, dice, cap, plus) — expected damage a chaser D steps away does to us on its next go if
 // we are its target: `dice` d4 (+ plus) steps, each one left after reaching us is a 1-damage attack, at most
 // `cap` of them; shc hits are absorbed. Co-op zombies: (1, Infinity, 0) (the defaults); infection: the
-// infected's dice (lone 2d4, pack 1d4+1) and INFECT_BITE_CAP.
+// infected's dice (INFECT_DICE d4 + INFECT_PLUS) and INFECT_BITE_CAP.
 function botZombieDmg(D, shc, dice, cap, plus) {
   dice = dice || 1;
   if (cap === undefined) cap = Infinity;
@@ -2854,9 +2852,8 @@ function botAction(state, pid) {
     }
   }
   if (infection) {
-    var pack = infectedCount(state) > 1;
-    ctx.zDice = pack ? INFECT_PACK_DICE : INFECT_LONE_DICE;
-    ctx.zPlus = pack ? INFECT_PACK_PLUS : 0;
+    ctx.zDice = INFECT_DICE;
+    ctx.zPlus = INFECT_PLUS;
     ctx.zCap = INFECT_BITE_CAP;
   }
 

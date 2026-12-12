@@ -2433,7 +2433,8 @@ test('infection: grace takeover of a human seat, it converts as bot and plays as
   assert.ok(tryUntil(t, () => lastOf(alice.msgs, 'state').state.turn === 2), 'bot seat 1 played its turn');
   const evs = eventsOf(alice.msgs.slice(from));
   const turn1 = evs.find(e => e.type === 'turn' && e.pid === 1);
-  assert.ok(turn1.actions >= 2 && turn1.actions <= 5, 'pack dice 1d4+1: ' + turn1.actions);
+  // was 2..5 (pack 1d4+1); every infected turn rolls 2d4+1 since 2026-12-12
+  assert.ok(turn1.actions >= 3 && turn1.actions <= 9, 'infected dice 2d4+1: ' + turn1.actions);
   const acts = evs.filter(e => e.pid === 1 && ['move', 'shot', 'jump', 'mineSet', 'bite', 'swordHit'].includes(e.type));
   assert.ok(acts.every(e => e.type === 'move' || e.type === 'bite'), 'infected bot only moves / bites');
   // Bob is back: plays seat 1 as infected
