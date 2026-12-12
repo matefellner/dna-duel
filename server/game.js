@@ -206,6 +206,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     if (state.mode === 'relay') {
       const r = state.relay;
       const cap = !r.score.some(s => s >= rules.RELAY_WIN);
+      // relayCheckWin (single-player) sets only state.over, not state.winner — guard for undefined
       const w = state.winner === undefined ? null : state.winner;
       return {
         mode: 'relay',

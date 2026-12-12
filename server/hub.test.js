@@ -2760,3 +2760,44 @@ test('relay: played-out match ends with relay result; winner, cap, draw consiste
   assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room result matches over.result');
   g.hub.dispose();
 });
+
+test('relay: seat-0 online winner (2 deliveries)', (t) => {
+  // Set up: Alice has 1 delivery, is the carrier, positioned one step from home.
+  // A single move to home delivers the token → score[0]=2 → seat 0 wins.
+  const r = withSetup(state => {
+    if (state.mode !== 'relay') return;
+    const home = state.players[0].home;
+    // Place Alice at an unoccupied neighbor of home (Alice starts at home, so home is occupied by her)
+    const neighbor = state.map.adj[home].find(id => !rules.occupied(state, id));
+    if (!neighbor) return;
+    state.players[0].node = neighbor;
+    state.relay.carrier = 0;
+    state.relay.at = null;
+    state.relay.live = false;
+    state.relay.score = [1, 0, 0, 0];
+    state.actions = 4;   // withSetup runs after rollActions, so this overrides the rolled value
+  });
+  const g = relayRoom(t, 2, 7, r);
+  const [alice, bob] = g.ps;
+  g.hub.message(alice.cid, { t: 'start' });
+
+  // After setup fires (Alice's first rollActions): Alice is a neighbor of home with the token
+  const st0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(st0.relay.carrier, 0, 'setup: Alice is carrier');
+  assert.deepEqual(st0.relay.score, [1, 0, 0, 0], 'setup: score[0]=1');
+  const home = st0.players[0].home;
+
+  // Alice moves to her home → delivery → score[0]=2 → win
+  g.hub.message(alice.cid, { t: 'move', to: home });
+
+  const over = eventsOf(alice.msgs).find(e => e.type === 'over');
+  assert.ok(over, 'game over after delivery');
+  assert.equal(over.winner, 0, 'seat 0 wins');
+  assert.ok(over.result, 'result present');
+  assert.equal(over.result.mode, 'relay');
+  assert.equal(over.result.draw, false, 'not a draw');
+  assert.equal(over.result.cap, false, 'not a cap (delivery win)');
+  assert.equal(over.result.score[0], 2, 'score[0] = 2');
+
+  g.hub.dispose();
+});
