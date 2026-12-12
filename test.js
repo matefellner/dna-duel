@@ -1477,6 +1477,32 @@ test('single: infection texts and controls in index.html', () => {
   assert.ok(/infectWon\(/.test(src), 'end screen reads won[] from rules.infectWon');
 });
 
+test('single: relay texts and controls in index.html', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const block = src.slice(src.indexOf('/*I18N-START*/') + '/*I18N-START*/'.length, src.indexOf('/*I18N-END*/')).trim();
+  const I18N = new Function(block + '\nreturn I18N;')();
+  ['btn_new_relay', 'btn_new_relay_short', 'btn_new_relay_title', 'relay_primer_at', 'relay_primer_dropped', 'relay_primer_pending',
+    'relay_carrier', 'relay_next', 'relay_round', 'relay_hold', 'relay_hold_title', 'relay_scores_title', 'relay_hint_pick',
+    'relay_hint_carry', 'relay_hint_stop', 'relay_end_win', 'relay_end_cap', 'relay_end_draw', 'relay_res_row', 'relay_ko_you',
+    'relay_down', 'relay_pending_tip', 'tip_relay_token', 'tip_relay_home', 'tip_relay_target', 'tip_relay_next', 'tip_relay_carrier',
+    'log_relay_ko', 'log_relay_ko_you', 'log_relay_pick', 'log_relay_pick_you', 'log_relay_drop', 'log_relay_drop_you',
+    'log_relay_drop_jump', 'log_relay_drop_jump_you', 'log_relay_deliver', 'log_relay_deliver_you', 'log_relay_spot',
+    'log_relay_reset', 'log_relay_respawn', 'log_relay_respawn_you', 'relay_end_you_win', 'relay_end_other_win',
+    'log_relay_over_you', 'log_relay_over_other'].forEach(k => {
+    assert.ok(I18N.hu[k] && I18N.en[k], 'index.html I18N has ' + k);
+  });
+  // the win / round / hold numbers are read from rules.js (RELAY_WIN / RELAY_ROUNDS / RELAY_HOLD), never written into a text
+  Object.keys(I18N.en).filter(k => /relay/.test(k)).forEach(k => {
+    assert.ok(!/\b(2|5|24)\b/.test(I18N.en[k] + I18N.hu[k]), k + ' has no hard-coded relay constant');
+  });
+  assert.ok(/id="btn-relay"/.test(src) && /id="ov-relay"/.test(src) && /id="relay-hud"/.test(src) && /id="layer-relay"/.test(src),
+    'relay controls present');
+  assert.ok(/newGameUI\('relay'\)/.test(src), 'relay start wired');
+  assert.ok(/mode === 'relay'/.test(src) && /relaySpots\(/.test(src), 'relay mode accepted and spots read from rules.js');
+  assert.ok(/'draw'/.test(src), 'relay draw handled');
+});
+
 test('i18n keys match (web)', () => {
   const dict = require('./web/src/i18n.json');
   const { hu, en } = dict;

@@ -40,6 +40,7 @@
   --shadow: 0 6px 24px rgba(60, 45, 20, .12);
   --zombie: #8fae5a; --zombie-edge: #2f3d1a; --zombie-ink: #3f6212; --zombie-soft: rgba(132, 204, 22, .14); --zombie-eye: #b91c1c;
   --team-0: #2563eb; --team-1: #b45309;
+  --primer: #eab308; --primer-edge: #854d0e; --primer-ink: #a16207; --primer-soft: rgba(234, 179, 8, .14);
 }
 :root[data-theme="dark"] {
   --bg: #0e1120; --bg2: #1b2038;
@@ -67,6 +68,7 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, .35);
   --zombie: #7d9a4a; --zombie-edge: #0b1006; --zombie-ink: #bef264; --zombie-soft: rgba(132, 204, 22, .16); --zombie-eye: #ff4d4d;
   --team-0: #6ea8ff; --team-1: #fbbf24;
+  --primer: #facc15; --primer-edge: #422006; --primer-ink: #fde047; --primer-soft: rgba(250, 204, 21, .14);
 }
 
 * { box-sizing: border-box; }
@@ -549,12 +551,58 @@ aside > .log-title, aside > .log { order: 3; }
 .overlay p.inf-you.won { color: var(--zombie-ink); }
 .coop-result.inf-result li.won b { color: var(--zombie-ink); }
 .coop-result .meta { font-weight: 400; }
-/* five buttons (desktop panel and phone bar alike; 5 never fit one 375 px line): End turn + New game on the
-   first line, the three mode starts on the second */
-.game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection { flex: 1 1 26%; padding-left: 4px; padding-right: 4px; min-width: 0; font-size: 14px; }
+/* six buttons (desktop panel and phone bar alike; 6 never fit one 375 px line): End turn + New game on the
+   first line, the four mode starts on the second (2 + 2 where the bar is narrow, see below) */
+.game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay { flex: 1 1 19%; padding-left: 4px; padding-right: 4px; min-width: 0; font-size: 14px; }
 @media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
   .actbar .game-btns > #btn-end, .actbar .game-btns > #btn-new { flex: 1 1 40%; }
-  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection { flex: 1 1 26%; }
+  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay { flex: 1 1 19%; }
+}
+/* a bar / panel narrower than ~360 px (phones up to 375 px, the 330 px desktop panel) cannot fit the four mode
+   starts on one line ("Kooperatív" clips), so they wrap 2 + 2 there (a container query on the button bar) */
+.buttons.game-btns { container-type: inline-size; }
+@container (max-width: 360px) {
+  .game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay,
+  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay { flex: 1 1 40%; }
+}
+/* --- relay: primer token, spots, homes, carrier badge, HUD strip (same look as web/src/game.css) --- */
+.primer { pointer-events: none; }
+.primer-body { fill: var(--primer); stroke: var(--primer-edge); stroke-width: 1.8; }
+.primer-rung { stroke: var(--primer-edge); stroke-width: 1.6; stroke-linecap: round; }
+.primer.next { opacity: .4; }
+.primer.pending .primer-body { stroke-dasharray: 3 2; }
+.relay-spot, .relay-drop { fill: var(--primer-soft); stroke: var(--primer); stroke-width: 3; pointer-events: none; }
+.relay-spot.live, .relay-drop.live { animation: relay-glow 1.6s ease-in-out infinite; }
+.relay-spot.next { fill: none; stroke-dasharray: 6 6; opacity: .55; }
+.relay-spot.pending, .relay-drop.pending { stroke-dasharray: 8 5; }
+.relay-home { stroke-width: 2.5; stroke-dasharray: 5 4; fill-opacity: 0; pointer-events: none; }
+.relay-home.target { stroke-width: 4; stroke-dasharray: none; fill-opacity: .22; animation: relay-glow 1.2s ease-in-out infinite; }
+.relay-pulse { fill: none; stroke: var(--primer); stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes relay-glow { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .relay-spot.live, .relay-drop.live, .relay-home.target { animation: none; } }
+.relay-hud { display: flex; flex-direction: column; gap: 4px; font-size: 13px; order: 0; }
+.relay-hud[hidden] { display: none; }
+.relay-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); }
+.relay-line b { color: var(--text); }
+.relay-where { font-weight: 600; color: var(--primer-ink); }
+.relay-scores { display: inline-flex; gap: 4px; }
+.relay-score { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 20px; padding: 0 5px;
+  border-radius: 10px; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.relay-score small { font-size: inherit; opacity: .85; }
+.relay-score.carrier { outline: 2px solid var(--primer); outline-offset: 1px; }
+.relay-hold.warn b { color: var(--hit); }
+.relay-hint { font-weight: 600; }
+.coop-result.relay-result li.won b { color: var(--primer-ink); }
+.players .kills.relay-sc { color: var(--primer-ink); }
+/* phones: the HUD is one compact line just above the bottom bar (the hint and next spot hidden) */
+@media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
+  .actbar > .relay-hud { flex: 1 1 100%; min-width: 0; font-size: 12px; }
+  .actbar .relay-line { flex-wrap: nowrap; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .actbar .relay-line > * { flex: none; }
+  .actbar .relay-line > .relay-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+  .actbar .relay-next, .actbar .relay-hint { display: none; }
+  .actbar .relay-score { min-width: 0; height: 18px; padding: 0 5px; font-size: 11px; }
+  .actbar .relay-score small { display: none; }
 }
 /* tutorial on phones: 12 dots get their own line above Prev / Next, so the finish button is never clipped */
 @media (max-width: 700px) {
@@ -602,6 +650,7 @@ aside > .log-title, aside > .log { order: 3; }
       <g id="layer-sugar"></g>
       <g id="layer-bonds"></g>
       <g id="layer-nodes"></g>
+      <g id="layer-relay"></g>
       <g id="layer-items"></g>
       <g id="layer-drops"></g>
       <g id="layer-mines"></g>
@@ -619,6 +668,7 @@ aside > .log-title, aside > .log { order: 3; }
     <ul class="players" id="players"></ul>
     <!-- actbar: turn controls; phones show it as a bottom bar / sticky panel footer (CSS) -->
     <div class="actbar" id="actbar">
+    <div class="relay-hud" id="relay-hud" hidden></div>
     <div class="row">
       <div class="die" id="die">–</div>
       <div class="dice-pair" id="dice-pair" hidden><div class="die small" id="die-a"></div><span class="dice-sum" id="dice-plus">+</span><div class="die small" id="die-b"></div><span class="dice-sum">= <b id="die-sum"></b></span></div>
@@ -640,6 +690,7 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="btn-coop" class="secondary" title="Új kooperatív játék: te és 3 bot társ a zombik ellen">Kooperatív</button>
       <button type="button" id="btn-teams" class="secondary" title="Új csapatjáték (2v2): te és egy bot társ két bot ellen">2v2</button>
       <button type="button" id="btn-infection" class="secondary" title="Új fertőzéses játék: te és 3 bot, egyikőtök fertőzötten kezd">Fertőzés</button>
+      <button type="button" id="btn-relay" class="secondary" title="Új váltójáték: te és 3 bot, vidd haza a primert">Váltó</button>
     </div>
     </div>
     <div class="log-title" id="lbl-log">Eseménynapló</div>
@@ -659,6 +710,7 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="ov-coop" class="secondary">Kooperatív (3 bot társ)</button>
       <button type="button" id="ov-teams" class="secondary">Csapat 2v2 (bot társsal)</button>
       <button type="button" id="ov-infection" class="secondary">Fertőzés (3 bot)</button>
+      <button type="button" id="ov-relay" class="secondary">Váltó (3 bot)</button>
     </div>
   </div>
 </div>
@@ -705,7 +757,7 @@ aside > .log-title, aside > .log { order: 3; }
     return Math.min(Z_BEAT_MAX_MS, Z_BEAT_MS + n * Z_BEAT_HIT_MS);
   }
   var ZOMBIE_R = 15;     // zombie body radius (players are 24)
-  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams / infection)
+  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams / infection / relay)
   var RECORD_KEY = 'dnaGame.coopBest';   // local co-op record (best rounds survived)
   var PIP_N = 8;         // 2d4: at most 8 actions
   var ME = 0;            // the only human seat
@@ -1081,7 +1133,52 @@ aside > .log-title, aside > .log { order: 3; }
       kills_inf_title: 'Leterített fertőzöttek',
       tut11_title: 'Fertőzés',
       tut11_text: 'Egy játékos fertőzötten kezd (itt véletlenszerű, lehetsz te is; a „Fertőzés” gombbal indul). A fertőzött csak lép és harap: egyedül 2d4, ketten már 1d4+1 lépés, körönként legfeljebb 2 harapás.|Harapni a veled egy mezőn álló emberre lehet: koppints a figurájára vagy nyomd meg a <b>Harapás</b> gombot (B). A fertőzött ráléphet egy ember mezőjére.|Az elesett ember azonnal fertőzött lesz. A megölt fertőzött a következő körében visszatér, de nem közelebb.|Az emberek {n} kör túlélésével nyernek.',
-      tut11_lbl: 'fertőzött|ember|harapás'
+      tut11_lbl: 'fertőzött|ember|harapás',
+      btn_new_relay: 'Váltó (3 bot)',
+      btn_new_relay_short: 'Váltó',
+      btn_new_relay_title: 'Új váltójáték: te és 3 bot, vidd haza a primert a középső bázisról',
+      relay_end_you_win: 'Te nyertél!',
+      relay_end_other_win: '{name} nyert',
+      log_relay_over_you: 'A játék véget ért: győzelem.',
+      log_relay_over_other: 'A játék véget ért: {name} nyert.',
+      relay_primer_at: 'Primer: {node}',
+      relay_primer_dropped: 'Elejtett primer: {node}',
+      relay_primer_pending: 'Primer a következő körtől: {node}',
+      relay_carrier: '{name} viszi — {n} kötés hazáig',
+      relay_next: 'következő hely: {node}',
+      relay_round: '{r}/{n}. kör',
+      relay_hold: 'tartás {n}/{max}',
+      relay_hold_title: 'Aki {max} saját körét a primerrel fejezi be, elveszti: visszakerül a helyére.',
+      relay_scores_title: 'Leadások ({w} nyer)',
+      relay_hint_pick: 'Lépj a primerre, hogy felvedd.',
+      relay_hint_carry: 'Vidd haza: {n} kötés',
+      relay_hint_stop: 'Üsd ki a vivőt: {name}',
+      relay_end_win: '{n} leadással nyert.',
+      relay_end_cap: 'A {n}. kör után a legtöbb leadás nyert.',
+      relay_end_draw: 'Döntetlen: a {n}. kör után egyenlő a leadások száma',
+      relay_res_row: '{s}/{w} leadás',
+      relay_ko_you: 'Kiütöttek — a következő körödben otthon újraéledsz.',
+      relay_down: 'kiütve — a következő körében újraéled',
+      relay_pending_tip: '(a következő körtől vehető fel)',
+      tip_relay_token: 'Primer: lépj rá a felvételhez, majd vidd a saját kezdő foszfátodra.',
+      tip_relay_home: '{name} kezdő foszfátja (leadási hely)',
+      tip_relay_target: 'Ide viszi a primert: {name}',
+      tip_relay_next: 'A primer következő helye (a következő leadás után)',
+      tip_relay_carrier: 'Nála a primer (tartás {n}/{max})',
+      log_relay_ko: '{name} kiütve — a következő körében újraéled.',
+      log_relay_ko_you: 'Kiütöttek — a következő körödben újraéledsz.',
+      log_relay_pick: '{name} felvette a primert — {node}',
+      log_relay_pick_you: 'Felvetted a primert — {node}. Vidd haza!',
+      log_relay_drop: '{name} elejtette a primert — {node}',
+      log_relay_drop_you: 'Elejtetted a primert — {node}',
+      log_relay_drop_jump: '{name} ugrás előtt letette a primert — {node}',
+      log_relay_drop_jump_you: 'Ugrás előtt letetted a primert — {node}',
+      log_relay_deliver: '{name} hazavitte a primert ({s}/{w})!',
+      log_relay_deliver_you: 'Hazavitted a primert ({s}/{w})!',
+      log_relay_spot: 'Új primer: {node} (a következő körtől)',
+      log_relay_reset: 'A primer visszakerült a helyére — {node}',
+      log_relay_respawn: '{name} újraéledt — {node}',
+      log_relay_respawn_you: 'Újraéledtél — {node}'
     },
     en: {
       page_title: 'DNA Duel',
@@ -1438,7 +1535,52 @@ aside > .log-title, aside > .log { order: 3; }
       kills_inf_title: 'Infected put down',
       tut11_title: 'Infection',
       tut11_text: 'One player starts infected (here at random, it may be you; start it with the “Infection” button). Infected only walk and bite: 2d4 steps while alone, 1d4+1 once there are two or more, at most 2 bites a turn.|You bite a human on your own node: tap its token or press <b>Bite</b> (B). An infected may walk onto a human\'s node.|A human who dies joins them on the spot. A killed infected comes back next turn, never closer than it fell.|Humans win by surviving {n} rounds.',
-      tut11_lbl: 'infected|human|bite'
+      tut11_lbl: 'infected|human|bite',
+      btn_new_relay: 'Relay (3 bots)',
+      btn_new_relay_short: 'Relay',
+      btn_new_relay_title: 'New relay game: you and 3 bots, carry the primer home from the middle base',
+      relay_end_you_win: 'You won!',
+      relay_end_other_win: '{name} won',
+      log_relay_over_you: 'Game over: you win.',
+      log_relay_over_other: 'Game over: {name} won.',
+      relay_primer_at: 'Primer: {node}',
+      relay_primer_dropped: 'Dropped primer: {node}',
+      relay_primer_pending: 'Primer from next turn: {node}',
+      relay_carrier: '{name} carries it — {n} bonds from home',
+      relay_next: 'next spot: {node}',
+      relay_round: 'Round {r}/{n}',
+      relay_hold: 'hold {n}/{max}',
+      relay_hold_title: 'A carrier who ends {max} own turns holding the primer loses it: it goes back to its spot.',
+      relay_scores_title: 'Deliveries ({w} win)',
+      relay_hint_pick: 'Walk onto the primer to pick it up.',
+      relay_hint_carry: 'Take it home: {n} bonds',
+      relay_hint_stop: 'Knock out the carrier: {name}',
+      relay_end_win: 'Won with {n} deliveries.',
+      relay_end_cap: 'Most deliveries after round {n}.',
+      relay_end_draw: 'Draw: deliveries tied after round {n}',
+      relay_res_row: '{s}/{w} deliveries',
+      relay_ko_you: 'Knocked out — you respawn at home on your next turn.',
+      relay_down: 'knocked out — respawns on their next turn',
+      relay_pending_tip: '(can be picked up from next turn)',
+      tip_relay_token: 'Primer: visit it to pick it up, then carry it to your own start phosphate.',
+      tip_relay_home: '{name}\'s start phosphate (delivery point)',
+      tip_relay_target: '{name} is carrying the primer here',
+      tip_relay_next: 'Next primer spot (after the next delivery)',
+      tip_relay_carrier: 'Carries the primer (hold {n}/{max})',
+      log_relay_ko: '{name} is knocked out — respawns on their next turn.',
+      log_relay_ko_you: 'You were knocked out — you respawn on your next turn.',
+      log_relay_pick: '{name} picked up the primer — {node}',
+      log_relay_pick_you: 'You picked up the primer — {node}. Take it home!',
+      log_relay_drop: '{name} dropped the primer — {node}',
+      log_relay_drop_you: 'You dropped the primer — {node}',
+      log_relay_drop_jump: '{name} left the primer behind to jump — {node}',
+      log_relay_drop_jump_you: 'You left the primer behind to jump — {node}',
+      log_relay_deliver: '{name} delivered the primer ({s}/{w})!',
+      log_relay_deliver_you: 'You delivered the primer ({s}/{w})!',
+      log_relay_spot: 'New primer: {node} (from next turn)',
+      log_relay_reset: 'The primer went back to its spot — {node}',
+      log_relay_respawn: '{name} respawned — {node}',
+      log_relay_respawn_you: 'You respawned — {node}'
     }
   };
   /*I18N-END*/
@@ -1474,7 +1616,7 @@ aside > .log-title, aside > .log { order: 3; }
   var $ = function (id) { return document.getElementById(id); };
   var L = {
     sugar: $('layer-sugar'), bonds: $('layer-bonds'), nodes: $('layer-nodes'),
-    items: $('layer-items'), drops: $('layer-drops'), mines: $('layer-mines'), path: $('layer-path'), zombies: $('layer-zombies'),
+    relay: $('layer-relay'), items: $('layer-items'), drops: $('layer-drops'), mines: $('layer-mines'), path: $('layer-path'), zombies: $('layer-zombies'),
     figs: $('layer-figs'), fx: $('layer-fx')
   };
   var tip = $('tip');
@@ -1872,6 +2014,18 @@ aside > .log-title, aside > .log { order: 3; }
       case 'infDown': return t(you('log_inf_down', ev.pid), { name: pname(ev.pid), by: Number.isInteger(ev.by) ? pname(ev.by) : '?' });
       case 'infRise': return ev.pid === ME ? t('log_inf_rise_you') : t('log_inf_rise', { name: pname(ev.pid) });
       case 'overInf': return t(ev.key, { n: ev.n });
+      // relay lines (as web/src/Game.jsx)
+      case 'relayKo': return t(you('log_relay_ko', ev.pid), { name: pname(ev.pid) });
+      case 'relayPick': return t(you('log_relay_pick', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
+      case 'relayDrop': return t(you(ev.cause === 'jump' ? 'log_relay_drop_jump' : 'log_relay_drop', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
+      case 'relayDeliver': return t(you('log_relay_deliver', ev.pid), { name: pname(ev.pid), s: ev.score, w: RELAY_WIN });
+      case 'relaySpot': return t('log_relay_spot', { node: describeNode(ev.node) });
+      case 'relayReset': return t('log_relay_reset', { node: describeNode(ev.node) });
+      case 'relayRespawn': return t(you('log_relay_respawn', ev.pid), { name: pname(ev.pid), node: describeNode(ev.node) });
+      case 'overRelay': {
+        var head = ev.winner === null ? '' : (ev.winner === ME ? t('log_relay_over_you') : t('log_relay_over_other', { name: pname(ev.winner) })) + ' ';
+        return head + t(ev.key, { n: ev.n });
+      }
       default: return ev.text || String(ev.type);
     }
   }
@@ -1906,7 +2060,9 @@ aside > .log-title, aside > .log { order: 3; }
       // jumps, mines and sword strikes are logged from the engine fx (handleFx), which also knows hidden mines
       // (co-op: zombie lines and strikes on zombies too)
       // (infection: bites, conversions, downs and rises too)
-      if (/^P\d+ (jumped |mined |hit P\d+'s mine |struck |stepped off |bit P|infected by |down at |rose at )/.test(s) || /^z\d+ /.test(s)) continue;
+      // (relay: pick / deliver / drop / respawn, resets and the round-cap end too)
+      if (/^P\d+ (jumped |mined |hit P\d+'s mine |struck |stepped off |bit P|infected by |down at |rose at |picked up the primer|delivered the primer|dropped the primer|respawned at )/.test(s) || /^z\d+ /.test(s)) continue;
+      if (/^(primer reset to |round cap: )/.test(s)) continue;
       m = /^P(\d+) moved to (\S+) \(cost (\d+)\)/.exec(s);
       if (m) { pushEvent({ type: 'move', pid: +m[1], to: m[2], cost: +m[3], cls: '' }); continue; }
       pushEvent({ type: 'raw', text: s, cls: 'sys' });
@@ -2111,6 +2267,13 @@ aside > .log-title, aside > .log { order: 3; }
     for (var i = 0; i < s.players.length; i++) if (canBite(s, ME, i)) return i;
     return -1;
   }
+  // Relay: the token's state (null outside relay), the two spots (rules.relaySpots) and the node the token
+  // lies on (its spot, also before it goes live, or the drop node; null while carried). As web/src/board.js.
+  function relay() { var s = ui.state; return s && s.mode === 'relay' && s.relay ? s.relay : null; }
+  function spots() { return relay() ? relaySpots(ui.state.map) : []; }
+  function tokenNode() { var r = relay(); return !r || r.carrier !== null ? null : r.at !== null ? r.at : spots()[r.spot]; }
+  // bonds from pid's node to its home (the carrier's way left)
+  function relayBonds(pid) { var p = ui.state.players[pid]; return p ? distances(ui.state.map, p.node)[p.home] : 0; }
   // Walk / strike preview: a visible mine on nid stops ME (mirrors rules.js mineTrap:
   // not a teammate's mine, and no other living figure stands on it).
   function trapAt(nid, vm) {
@@ -2136,6 +2299,7 @@ aside > .log-title, aside > .log { order: 3; }
     renderItems();
     renderDrops();
     renderMines();
+    renderRelay();
     renderZombies();
     renderReach();
     $('board').parentNode.classList.toggle('zphase', ui.zphase);
@@ -2173,6 +2337,53 @@ aside > .log-title, aside > .log { order: 3; }
       if (b.type === 'epic') drawEpicBadge(bg, b.cat, b.tier, pos.epic[0], pos.epic[1], b.left);
       else drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
     });
+    var r = relay();
+    if (r && r.carrier === p.id && p.alive) {   // relay: the carrier's primer badge above the figure
+      var pb = el('g', { 'class': 'badge badge-primer' }, g);
+      el('title', {}, pb, t('tip_relay_carrier', { n: r.held || 0, max: RELAY_HOLD }));
+      drawPrimer(pb, 0, -36, 0.85);
+    }
+  }
+
+  // Relay primer token: a short strand (pill with base rungs). k scales it; cls adds e.g. 'next' (dimmed).
+  function drawPrimer(g, x, y, k, cls) {
+    var w = 30 * k, h = 13 * k;
+    var pg = el('g', { 'class': 'primer' + (cls ? ' ' + cls : '') }, g);
+    el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2, 'class': 'primer-body' }, pg);
+    [-1.5, -0.5, 0.5, 1.5].forEach(function (i) {
+      var lx = x + i * 6 * k;
+      el('line', { x1: lx, y1: y - h / 2 + 3 * k, x2: lx, y2: y + h / 2 - 3 * k, 'class': 'primer-rung' }, pg);
+    });
+    return pg;
+  }
+  // Relay: every home outlined in its player's colour, the carrier's home glowing; the token on its node
+  // (pending: dashed until it goes live), the other spot as a dimmed "next" marker.
+  function renderRelay() {
+    clear(L.relay);
+    var r = relay();
+    if (!r) return;
+    var s = ui.state, nodes = s.map.nodes, sp = spots();
+    s.players.forEach(function (p) {
+      var n = nodes[p.home];
+      if (!n) return;
+      var target = r.carrier === p.id;
+      el('circle', { cx: n.x, cy: n.y, r: target ? 30 : 27, 'class': 'relay-home' + (target ? ' target' : ''), stroke: figColor(p.id),
+        fill: target ? figColor(p.id) : 'none' }, L.relay);
+    });
+    var tn = tokenNode(), next = sp[1 - r.spot];
+    function mark(id, cls) {
+      var n = nodes[id];
+      if (!n) return;
+      if (n.kind === 'base') {
+        el('rect', { x: n.x - ROOM_W / 2 - 5, y: n.y - ROOM_H / 2 - 5, width: ROOM_W + 10, height: ROOM_H + 10, rx: 26, 'class': 'relay-spot ' + cls }, L.relay);
+        drawPrimer(L.relay, n.x + 30, n.y - 44, cls === 'next' ? 0.8 : 1, cls);
+      } else {
+        el('circle', { cx: n.x, cy: n.y, r: 22, 'class': 'relay-drop ' + cls }, L.relay);
+        drawPrimer(L.relay, n.x, n.y, 1.1, cls);
+      }
+    }
+    if (next && next !== tn) mark(next, 'next');
+    if (tn) mark(tn, r.live ? 'live' : 'pending');
   }
 
   function renderItems() {
@@ -2329,13 +2540,42 @@ aside > .log-title, aside > .log { order: 3; }
     $('act-btns').hidden = bj.hidden && bm.hidden && bs.hidden && bb.hidden;   // own row, so End turn / New game keep their width
   }
 
+  // Relay HUD: where the primer is (its spot / pending spot / dropped / carried, bonds from the carrier's
+  // home), the next spot, deliveries per seat, round / RELAY_ROUNDS, the carrier's hold count; then ME's hint
+  // (desktop only; phones keep one compact line above the bottom bar). As web/src/Game.jsx (relayHud / relayHint).
+  function renderRelayHud() {
+    var s = ui.state, r = relay(), hud = $('relay-hud');
+    hud.hidden = !r || s.over !== null;
+    if (hud.hidden) { clear(hud); return; }
+    var sp = spots(), carried = r.carrier !== null;
+    var where = carried
+      ? (r.carrier === ME ? t('relay_hint_carry', { n: relayBonds(ME) }) : t('relay_carrier', { name: pname(r.carrier), n: relayBonds(r.carrier) }))
+      : t(r.at !== null ? 'relay_primer_dropped' : r.live ? 'relay_primer_at' : 'relay_primer_pending', { node: describeNode(r.at !== null ? r.at : sp[r.spot]) });
+    var hint = r.carrier === ME ? null : carried ? t('relay_hint_stop', { name: pname(r.carrier) }) : t('relay_hint_pick');
+    var scores = r.score.map(function (sc, pid) {
+      return '<span class="relay-score' + (r.carrier === pid ? ' carrier' : '') + '" style="background:' + figColor(pid) + '" title="' + escAttr(pname(pid)) + '">' +
+        sc + '<small>/' + RELAY_WIN + '</small></span>';
+    }).join('');
+    var hold = carried ? '<span class="relay-hold' + ((r.held || 0) >= RELAY_HOLD - 1 ? ' warn' : '') + '" title="' + escAttr(t('relay_hold_title', { max: RELAY_HOLD })) + '">' +
+      t('relay_hold', { n: r.held || 0, max: RELAY_HOLD }) + '</span>' : '';
+    hud.innerHTML = '<div class="relay-line"><span class="relay-where" title="' + escAttr(where) + '">' + where + '</span>' +
+      '<span class="relay-next">' + t('relay_next', { node: describeNode(sp[1 - r.spot]) }) + '</span>' +
+      '<span class="relay-scores" title="' + escAttr(t('relay_scores_title', { w: RELAY_WIN })) + '">' + scores + '</span>' +
+      '<span class="relay-round">' + t('relay_round', { r: s.round, n: RELAY_ROUNDS }) + '</span>' + hold + '</div>' +
+      (hint ? '<div class="relay-hint">' + hint + '</div>' : '');
+  }
+
   function renderPanel() {
     var s = ui.state;
     var st, coop = s.mode === 'coop', zph = s.over === null && (ui.zphase || !!s.zphase);
     var infection = s.mode === 'infection', infOut = infection ? infectionOutcome() : null;
+    var relayMode = s.mode === 'relay', relOut = relayMode ? relayOutcome() : null;
     if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
     else if (infOut) st = t(infOut.key, { n: infOut.n });
     else if (infection && !s.players[ME].alive) st = t('inf_down_waiting', { name: pname(s.turn) });
+    else if (relOut) st = relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
+      : relOut.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(relOut.winner) });
+    else if (relayMode && !s.players[ME].alive) st = t('relay_ko_you') + ' ' + pname(s.turn) + '…';
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');
@@ -2363,6 +2603,7 @@ aside > .log-title, aside > .log { order: 3; }
         '<span class="zcount">' + t(infN <= 1 ? 'inf_lone_chip' : 'inf_pack_chip') + '</span>';
     }
     $('lbl-actions').textContent = t(infection && infected(s.turn) ? 'lbl_steps' : 'lbl_actions');
+    renderRelayHud();
 
     $('actions-n').textContent = s.actions;
     var pips = $('pips'); pips.innerHTML = '';
@@ -2414,14 +2655,15 @@ aside > .log-title, aside > .log { order: 3; }
       var extras = [];
       var b = p.alive ? baseAt(s, p.id) : null;
       if (b) extras.push(t('tip_base', { bonus: BASES[b].bonus, eff: BASES[b].eff }));
-      if (!p.alive) extras.push(t(pInf ? 'inf_down' : 'player_dead'));
+      if (!p.alive) extras.push(t(pInf ? 'inf_down' : relayMode ? 'relay_down' : 'player_dead'));
       // chips (icon + short value; full text in the title) share the second line with the base effect
       var chips = bonusList(p).map(function (x) {
         var icon = x.type === 'epic' ? drawnIcon(function (g) { drawEpic(g, x.cat, x.tier, 0, 0, 1); }, 'big') : iconSvg(x.type);
         return '<span class="bchip bchip-' + x.type + (x.tier ? ' ' + x.tier : '') + '" title="' + escAttr(x.title) + '">' + icon + x.chip + '</span>';
       }).join('');
       var meta = extras.length ? '<span class="meta">' + extras.join(' · ') + '</span>' : '';
-      var kills = coop || infection ? '<span class="kills" title="' + escAttr(t(coop ? 'kills_title' : 'kills_inf_title')) + '">' + t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 }) + '</span>' : '';
+      var kills = relayMode && s.relay ? '<span class="kills relay-sc" title="' + escAttr(t('relay_scores_title', { w: RELAY_WIN })) + '">' + s.relay.score[p.id] + '/' + RELAY_WIN + '</span>'
+        : coop || infection ? '<span class="kills" title="' + escAttr(t(coop ? 'kills_title' : 'kills_inf_title')) + '">' + t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 }) + '</span>' : '';
       mid.innerHTML = '<div>' + pname(p.id) + kills + '</div><div class="bonuses">' + (chips + meta || '<span class="meta">&nbsp;</span>') + '</div>';
       var hp = document.createElement('span');
       hp.className = 'hp';
@@ -2545,6 +2787,15 @@ aside > .log-title, aside > .log { order: 3; }
       } else if (allyOf(m.owner)) lines.push(t('tip_mine_ally', { name: pname(m.owner), n: n }));
       else lines.push('<b>' + t('tip_mine', { name: pname(m.owner), n: n }) + '</b>');
     });
+    var rl = relay();
+    if (rl) {   // relay: the token, the next spot, whose home (delivery point) this is
+      if (tokenNode() === id) lines.push('<b>' + t('tip_relay_token') + '</b>' + (rl.live ? '' : ' ' + t('relay_pending_tip')));
+      if (spots()[1 - rl.spot] === id && tokenNode() !== id) lines.push(t('tip_relay_next'));
+      s.players.forEach(function (p) {
+        if (p.home !== id) return;
+        lines.push(rl.carrier === p.id ? '<b>' + t('tip_relay_target', { name: pname(p.id) }) + '</b>' : t('tip_relay_home', { name: pname(p.id) }));
+      });
+    }
     return lines;
   }
 
@@ -2614,6 +2865,7 @@ aside > .log-title, aside > .log { order: 3; }
     if (b) lines.push(BASES[b].bonus + ': ' + BASES[b].eff);
     var ally = pid !== ME && (s.mode === 'coop' || allyOf(pid));
     if (infected(pid)) lines.push(t('tip_infected'));
+    if (relay() && relay().carrier === pid) lines.push('<b>' + t('tip_relay_carrier', { n: relay().held || 0, max: RELAY_HOLD }) + '</b>');
     if (ally) lines.push(t('tip_ally'));
     if (pid !== ME && humanCanAct() && !ally && meInfected()) {
       // infected actor on a human: bite (same node) or walk onto it
@@ -2862,6 +3114,7 @@ aside > .log-title, aside > .log { order: 3; }
     var s = ui.state;
     var path = walkedPath(s, pid, to);   // the nodes walked: strike path, cut at a mine (or an epic on a strike's way)
     var startPos = figPlace(pid);
+    var tokenWas = relay() && relay().live ? tokenNode() : null;   // relay: picked up on the way
     var before = {};
     s.map.itemIds.forEach(function (nid) { before[nid] = itemAt(s, nid); });
     if (!move(s, pid, to)) return false;
@@ -2876,6 +3129,7 @@ aside > .log-title, aside > .log { order: 3; }
       await tween(pid, i === 1 ? startPos : figPos(path[i - 1]), figPos(path[i]), STEP_MS);
       if (gen !== ui.gen) return false;
       takeEpicEl(path[i]);   // visiting takes an epic
+      if (tokenWas !== null && path[i] === tokenWas) { renderRelay(); renderBadges(s.players[pid]); }
     }
     await playAnims(anims, gen);
     if (gen !== ui.gen) return false;
@@ -2963,6 +3217,8 @@ aside > .log-title, aside > .log { order: 3; }
   // (a shot reports it through shoot()'s epicShield).
   // Co-op: one log line per attacking zombie (its hits summed, then "out" if it killed), zombie spawns and
   // vanished drops merged per batch, as web/src/Game.jsx.
+  // Knockout log line: relay players respawn (relayKo), elsewhere they are eliminated (elim).
+  function koEvent(pid) { return { type: ui.state.mode === 'relay' ? 'relayKo' : 'elim', pid: pid, cls: 'big' }; }
   function handleFx(fx) {
     var s = ui.state, anims = [];
     var zacc = null, zspawn = 0, dgone = 0, zmineAt = {};
@@ -3022,7 +3278,7 @@ aside > .log-title, aside > .log { order: 3; }
           pushEvent({ type: 'mineHit', pid: ev.pid, owner: ev.owner, node: ev.node, damage: ev.damage, shielded: !!ev.shielded,
             hidden: !!ev.hidden, epicShield: !!ui.absorbed[ev.pid], cls: ev.shielded ? '' : 'hit' });
           delete ui.absorbed[ev.pid];
-          if (dead && !inf) pushEvent({ type: 'elim', pid: ev.pid, cls: 'big' });
+          if (dead && !inf) pushEvent(koEvent(ev.pid));
           anims.push({ type: 'mineHit', pid: ev.pid, node: ev.node, damage: ev.damage, shielded: !!ev.shielded, kills: dead });
           break;
         }
@@ -3031,7 +3287,7 @@ aside > .log-title, aside > .log { order: 3; }
           pushEvent({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded,
             epicShield: !!ui.absorbed[ev.target], cls: ev.shielded ? '' : 'hit' });
           delete ui.absorbed[ev.target];
-          if (sdead && !inf) pushEvent({ type: 'elim', pid: ev.target, cls: 'big' });
+          if (sdead && !inf) pushEvent(koEvent(ev.target));
           anims.push({ type: 'swordHit', pid: ev.pid, target: ev.target, damage: ev.damage, shielded: !!ev.shielded, kills: sdead });
           break;
         }
@@ -3047,6 +3303,13 @@ aside > .log-title, aside > .log { order: 3; }
         case 'infect': pushEvent({ type: 'infect', pid: ev.pid, cls: 'big' }); anims.push(ev); break;
         case 'infectDown': pushEvent({ type: 'infDown', pid: ev.pid, by: ev.by, cls: ev.by === ME || ev.pid === ME ? 'big' : 'hit' }); anims.push(ev); break;
         case 'infectRise': pushEvent({ type: 'infRise', pid: ev.pid, cls: 'sys' }); anims.push(ev); break;
+        // relay (as web/src/Game.jsx); deliveries and drops flash their node, a respawn pulses the figure
+        case 'relayPick': pushEvent({ type: 'relayPick', pid: ev.pid, node: ev.node, cls: 'sys' }); break;
+        case 'relayDrop': pushEvent({ type: 'relayDrop', pid: ev.pid, node: ev.node, cause: ev.cause, cls: 'hit' }); anims.push(ev); break;
+        case 'relayDeliver': pushEvent({ type: 'relayDeliver', pid: ev.pid, node: ev.node, score: ev.score, cls: 'big' }); anims.push(ev); break;
+        case 'relaySpot': pushEvent({ type: 'relaySpot', node: ev.node, cls: 'sys' }); break;
+        case 'relayReset': pushEvent({ type: 'relayReset', node: ev.node, cls: 'sys' }); break;
+        case 'relayRespawn': pushEvent({ type: 'relayRespawn', pid: ev.pid, node: ev.node, cls: 'sys' }); anims.push(ev); break;
       }
     });
     flushAttack();
@@ -3068,6 +3331,8 @@ aside > .log-title, aside > .log { order: 3; }
       else if (anims[i].type === 'zombieDie') await playZombieDie(anims[i], gen);
       else if (anims[i].type === 'zombieSpawn') await playZombieSpawn(anims[i], gen);
       else if (anims[i].type === 'bite') await playBite(anims[i], gen);
+      else if (anims[i].type === 'relayDrop' || anims[i].type === 'relayDeliver') await playRelayPulse(anims[i], gen);
+      else if (anims[i].type === 'relayRespawn') await playRelayRespawn(anims[i], gen);
       else if (anims[i].type === 'infect') await playInfect(anims[i], gen);
       else if (anims[i].type === 'infectDown') await playInfectDown(anims[i], gen);
       else if (anims[i].type === 'infectRise') await playInfectRise(anims[i], gen);
@@ -3251,6 +3516,25 @@ aside > .log-title, aside > .log { order: 3; }
     rm(ring);
   }
 
+  // ---- relay animations (the engine state is already final; the next render() redraws from it)
+  function relayPulse(q) { return el('circle', { cx: q.x, cy: q.y, r: FIG_R + 6, 'class': 'relay-pulse' }, L.fx); }
+  // A delivery / drop flashes its node (the token is redrawn where it now lies).
+  async function playRelayPulse(ev, gen) {
+    if (!ui.state.map.nodes[ev.node]) return;
+    renderRelay();
+    var ring = relayPulse(nodePos(ev.node));
+    await sleep(INF_PULSE_MS);
+    rm(ring);
+  }
+  // A knocked-out player reappears (home or the nearest free node): pulse on the figure.
+  async function playRelayRespawn(ev, gen) {
+    if (!ui.figEls[ev.pid] || !ui.state.map.nodes[ev.node]) return;
+    renderBoard();
+    var ring = relayPulse(figPlace(ev.pid));
+    await sleep(INF_PULSE_MS);
+    rm(ring);
+  }
+
   // Applies an engine bite (infection, 1 step) on the human sharing pid's node.
   async function doBite(pid, tid, gen) {
     var s = ui.state;
@@ -3291,7 +3575,7 @@ aside > .log-title, aside > .log { order: 3; }
     if (line.parentNode) line.parentNode.removeChild(line);
     if (txt.parentNode) txt.parentNode.removeChild(txt);
     fg.classList.remove('flash');
-    if (!zt && !s.players[tid].alive && s.mode !== 'infection') pushEvent({ type: 'elim', pid: tid, cls: 'big' });   // infection: infectDown
+    if (!zt && !s.players[tid].alive && s.mode !== 'infection') pushEvent(koEvent(tid));   // infection: infectDown
     await playAnims(anims, gen);
     if (gen !== ui.gen) return null;
     render();
@@ -3343,8 +3627,9 @@ aside > .log-title, aside > .log { order: 3; }
     // epics warned / landed / expired / vanished and mines gone at the turn change;
     // the landing pulse plays alongside the next turn
     var ta = handleFx(drainFx(ui.state)), gen = ui.gen;
-    if (ta.some(function (a) { return a.type === 'infectRise'; })) {
-      // infection: a down infected rises at its turn start; its pulse plays before the roll / first bot step
+    if (ta.some(function (a) { return a.type === 'infectRise' || a.type === 'relayRespawn'; })) {
+      // infection: a down infected rises at its turn start (relay: a knocked-out seat respawns on its turn);
+      // the pulse plays before the roll / first bot step
       ui.busy = true;
       render();
       playAnims(ta, gen).then(function () { if (gen === ui.gen) startTurn(); });
@@ -3498,14 +3783,46 @@ aside > .log-title, aside > .log { order: 3; }
         kills: st.kills[p.id] || 0, bites: st.bites[p.id] || 0, won: !!won[p.id], first: p.id === st.firstInfected };
     }).sort(function (a, b) { return b.survived - a.survived || a.pid - b.pid; });
   }
+  // Relay end (single player): the unique top score wins, a tie at the round cap is a draw (over 'draw').
+  // { winner (pid | null), key, n } as web/src/relay.mjs relayOutcome; null while running / other modes.
+  function relayOutcome() {
+    var s = ui.state;
+    if (s.mode !== 'relay' || !s.relay || s.over === null) return null;
+    var sc = s.relay.score, top = -1, w = null;
+    sc.forEach(function (x, i) { if (x > top) { top = x; w = i; } else if (x === top) w = null; });
+    if (s.over === 'draw') w = null;
+    var cap = !sc.some(function (x) { return x >= RELAY_WIN; });
+    if (w === null) return { winner: null, key: 'relay_end_draw', n: s.round };
+    return cap ? { winner: w, key: 'relay_end_cap', n: s.round } : { winner: w, key: 'relay_end_win', n: sc[w] };
+  }
   function overlayText() {
     var s = ui.state, coop = s.mode === 'coop', io = s.mode === 'infection' ? infectionOutcome() : null;
     var res = $('ov-result'), rec = $('ov-record'), yo = $('ov-you');
-    res.hidden = !coop && !io;
+    var ro = relayOutcome();
+    res.hidden = !coop && !io && !ro;
     res.classList.toggle('inf-result', !!io);
+    res.classList.toggle('relay-result', !!ro);
     rec.hidden = !coop || !ui.record;
     yo.hidden = !io;
     $('ov-text').hidden = !!io;
+    if (ro) {
+      // relay: winner / draw title, how it was won, one row per seat by deliveries
+      $('ov-title').textContent = ro.winner === null ? t('relay_end_draw', { n: ro.n })
+        : ro.winner === ME ? t('relay_end_you_win') : t('relay_end_other_win', { name: pname(ro.winner) });
+      $('ov-text').hidden = ro.winner === null;
+      $('ov-text').textContent = ro.winner === null ? '' : t(ro.key, { n: ro.n });
+      clear(res);
+      s.relay.score.map(function (sc, pid) { return { pid: pid, score: sc }; })
+        .sort(function (a, b) { return b.score - a.score || a.pid - b.pid; })
+        .forEach(function (r) {
+          var li = document.createElement('li');
+          if (r.pid === ro.winner) li.className = 'won';
+          li.innerHTML = '<span><span class="chip" style="background:' + figColor(r.pid) + '">' + (r.pid === ME ? t('you') : r.pid) + '</span>' +
+            (r.pid === ME ? '' : pname(r.pid)) + '</span><b>' + t('relay_res_row', { s: r.score, w: RELAY_WIN }) + '</b>';
+          res.appendChild(li);
+        });
+      return;
+    }
     if (io) {
       // infection: the outcome title, "You won / lost" from won[ME], then one row per seat
       $('ov-title').textContent = t(io.key, { n: io.n });
@@ -3563,6 +3880,9 @@ aside > .log-title, aside > .log { order: 3; }
       var io = infectionOutcome();
       pushEvent({ type: 'overInf', key: io.key, n: io.n, cls: 'big' });
       pushEvent({ type: 'overInf', key: io.you, cls: 'big' });
+    } else if (s.mode === 'relay') {
+      var ro = relayOutcome();
+      pushEvent({ type: 'overRelay', winner: ro.winner, key: ro.key, n: ro.n, cls: 'big' });
     } else pushEvent({ type: 'gameover', result: s.over, team: s.mode === 'teams', cls: 'big' });
     overlayText();
     $('overlay').classList.add('show');
@@ -3572,9 +3892,9 @@ aside > .log-title, aside > .log { order: 3; }
   // ---------------------------------------------------------------- new game
   // mode: 'versus' (default), 'coop' (P0 human + 3 bot teammates against zombies), 'teams'
   // (P0 + bot teammate in seat 2 against bots 1 and 3) or 'infection' (P0 + 3 bots, the first infected
-  // drawn by newGame: random, possibly P0); remembered for the next load
+  // drawn by newGame: random, possibly P0) or 'relay' (P0 + 3 bots, FFA primer relay); remembered for the next load
   function newGameUI(mode) {
-    mode = mode === 'coop' || mode === 'teams' || mode === 'infection' ? mode : 'versus';
+    mode = mode === 'coop' || mode === 'teams' || mode === 'infection' || mode === 'relay' ? mode : 'versus';
     try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
     ui.gen++;
     $('overlay').classList.remove('show');
@@ -4078,6 +4398,8 @@ aside > .log-title, aside > .log { order: 3; }
     var ovt = $('ov-teams'); if (ovt) { ovt.textContent = t('btn_new_teams'); ovt.title = t('btn_new_teams_title'); }
     var bti = $('btn-infection'); if (bti) { bti.textContent = t('btn_new_infection_short'); bti.title = t('btn_new_infection_title'); }
     var ovi = $('ov-infection'); if (ovi) { ovi.textContent = t('btn_new_infection'); ovi.title = t('btn_new_infection_title'); }
+    var btr = $('btn-relay'); if (btr) { btr.textContent = t('btn_new_relay_short'); btr.title = t('btn_new_relay_title'); }
+    var ovr = $('ov-relay'); if (ovr) { ovr.textContent = t('btn_new_relay'); ovr.title = t('btn_new_relay_title'); }
     // theme switch group + buttons
     var tsw = $('theme-sw'); if (tsw) tsw.setAttribute('aria-label', t('theme_label'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
@@ -4163,6 +4485,8 @@ aside > .log-title, aside > .log { order: 3; }
   $('ov-teams').addEventListener('click', function () { newGameUI('teams'); });
   $('btn-infection').addEventListener('click', function () { newGameUI('infection'); });
   $('ov-infection').addEventListener('click', function () { newGameUI('infection'); });
+  $('btn-relay').addEventListener('click', function () { newGameUI('relay'); });
+  $('ov-relay').addEventListener('click', function () { newGameUI('relay'); });
 
   var lastMode = 'versus';
   try { lastMode = localStorage.getItem(MODE_KEY) || 'versus'; } catch (e) {}
