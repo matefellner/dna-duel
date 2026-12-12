@@ -523,3 +523,42 @@ main.game-main {
   .tut-dots { order: -1; flex-basis: 100%; }
   .tut-nav .tut-btn { flex: 1 1 0; white-space: nowrap; }
 }
+
+/* ---- Relay: primer token, spots, homes, carrier badge, HUD strip ---- */
+.primer { pointer-events: none; }
+.primer-body { fill: var(--primer); stroke: var(--primer-edge); stroke-width: 1.8; }
+.primer-rung { stroke: var(--primer-edge); stroke-width: 1.6; stroke-linecap: round; }
+.primer.next { opacity: .4; }
+.primer.pending .primer-body { stroke-dasharray: 3 2; }
+.relay-spot, .relay-drop { fill: var(--primer-soft); stroke: var(--primer); stroke-width: 3; pointer-events: none; }
+.relay-spot.live, .relay-drop.live { animation: relay-glow 1.6s ease-in-out infinite; }
+.relay-spot.next { fill: none; stroke-dasharray: 6 6; opacity: .55; }
+.relay-spot.pending, .relay-drop.pending { stroke-dasharray: 8 5; }
+.relay-home { stroke-width: 2.5; stroke-dasharray: 5 4; fill-opacity: 0; pointer-events: none; }
+.relay-home.target { stroke-width: 4; stroke-dasharray: none; fill-opacity: .22; animation: relay-glow 1.2s ease-in-out infinite; }
+.relay-pulse { fill: none; stroke: var(--primer); stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes relay-glow { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .relay-spot.live, .relay-drop.live, .relay-home.target { animation: none; } }
+.relay-hud { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.relay-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); }
+.relay-line b { color: var(--text); }
+.relay-where { font-weight: 600; color: var(--primer-ink); }
+.relay-scores { display: inline-flex; gap: 4px; }
+.relay-score { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 20px; padding: 0 5px;
+  border-radius: 10px; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.relay-score small { font-size: inherit; opacity: .85; }
+.relay-score.carrier { outline: 2px solid var(--primer); outline-offset: 1px; }
+.relay-hold.warn b { color: var(--hit); }
+.relay-hint { font-weight: 600; }
+.relay-result li.won b { color: var(--primer-ink); }
+/* phones: the HUD is one compact line just above the bottom bar (the hint and next spot hidden) */
+@media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
+  .actbar > .relay-hud { flex: 1 1 100%; min-width: 0; font-size: 12px; }
+  .actbar .relay-line { flex-wrap: nowrap; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .actbar .relay-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+  .actbar .relay-line > * { flex: none; }
+  .actbar .relay-line > .relay-where { flex: 1 1 auto; }
+  .actbar .relay-next, .actbar .relay-hint { display: none; }
+  .actbar .relay-score { min-width: 0; height: 18px; padding: 0 5px; font-size: 11px; }
+  .actbar .relay-score small { display: none; }
+}

@@ -4,6 +4,7 @@ import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch, modeDesc } from './The
 import Game from './Game.jsx';
 import { useLang } from './i18n.js';
 import { isCoopResult, isTeamsResult, isInfectionResult, teamOutcome, teamGroups, infectionOutcome } from './teams.mjs';
+import { isRelayResult, relayOutcome } from './relay.mjs';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 const MAX_SEATS = 4;
@@ -249,7 +250,12 @@ export default function Room({ code, navigate }) {
             // the result's own mode decides (the host may already have switched the next match's mode)
             const to = isTeamsResult(res) ? teamOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
             const io = isInfectionResult(res) ? infectionOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
-            const winnerLine = io
+            const ro = isRelayResult(res) ? relayOutcome(res) : null;
+            const winnerLine = ro
+              ? (ro.winner === null ? t(ro.key, { n: ro.n })
+                : (ro.winner === myIdx ? t('end_you_win') : t('end_other_win', { name: room.seats[ro.winner]?.name || String(ro.winner + 1) }))
+                  + ' · ' + t(ro.key, { n: ro.n }))
+              : io
               ? t(io.key, { n: io.n }) + (io.you ? ' · ' + t(io.you) : '')
               : to
               ? t(to.key, { n: to.n })

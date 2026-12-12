@@ -23,6 +23,9 @@
 // seat ring; a down infected is hidden. For an infected actor, human nodes it can end on are walk targets
 // (red ring), a click / tap on a reachable human token walks there (onNode) and on a co-located one bites
 // (onBite(pid)). Humans shoot / strike the infected as usual, never each other.
+// Relay: the primer token lies on its spot (or where it was dropped), the other spot carries a dimmed "next"
+// marker, the carrier wears a primer badge, every player's home phosphate is outlined in its colour and the
+// carrier's home glows (state.relay; the relay* fx update it during the animations).
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
 
@@ -251,6 +254,18 @@ export function drawBadge(g, type, x, y, short) {
   }
 }
 
+// Relay primer token: a short strand (pill with base rungs). k scales it; cls adds e.g. 'next' (dimmed).
+export function drawPrimer(g, x, y, k, cls) {
+  const w = 30 * k, h = 13 * k;
+  const pg = el('g', { 'class': 'primer' + (cls ? ' ' + cls : '') }, g);
+  el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2, 'class': 'primer-body' }, pg);
+  [-1.5, -0.5, 0.5, 1.5].forEach(i => {
+    const lx = x + i * 6 * k;
+    el('line', { x1: lx, y1: y - h / 2 + 3 * k, x2: lx, y2: y + h / 2 - 3 * k, 'class': 'primer-rung' }, pg);
+  });
+  return pg;
+}
+
 // ---------------------------------------------------------------- names / text (shared with the panel)
 // describeNode(map, id, t?) — t is the i18n function.
 export function describeNode(map, id, t) {
@@ -368,7 +383,7 @@ export function createBoard(svg, opts) {
   const defs = el('defs', {}, svg);
   defs.innerHTML = SVG_DEFS;   // static markup, no player data
   const L = {};
-  ['sugar', 'bonds', 'nodes', 'items', 'drops', 'mines', 'path', 'zombies', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
+  ['sugar', 'bonds', 'nodes', 'relay', 'items', 'drops', 'mines', 'path', 'zombies', 'figs', 'fx'].forEach(k => { L[k] = el('g', {}, svg); });
 
   const tip = document.createElement('div');
   tip.className = 'tip';
@@ -505,6 +520,11 @@ export function createBoard(svg, opts) {
   function biteable(pid) { return canAct() && !jumpMode() && !!G.canBite && G.canBite(S, me, pid); }
   // an infected actor's walk onto the human pid's node (reachable cost) or undefined
   function walkOnto(pid) { return meInfected() && pid !== me && !infected(pid) ? walkable()[S.players[pid].node] : undefined; }
+  // Relay: the token's state (null outside relay) and the two spots.
+  function relay() { return S && S.mode === 'relay' && S.relay ? S.relay : null; }
+  const spots = G.relaySpots ? G.relaySpots(map) : [];
+  // node the token lies on (its spot, also before it goes live, or the drop node); null while carried
+  function tokenNode() { const r = relay(); return !r || r.carrier !== null ? null : r.at !== null ? r.at : spots[r.spot]; }
   // Walk / strike preview: a visible mine on nid stops the local player (mirrors rules.js mineTrap:
   // not a teammate's mine, and no other living figure stands on it).
   function trapAt(nid, vm) {
@@ -625,6 +645,40 @@ export function createBoard(svg, opts) {
       if (b.type === 'epic') drawEpicBadge(bg, b.cat, b.tier, pos.epic[0], pos.epic[1], b.left);
       else drawBadge(bg, b.type, pos[b.type][0], pos[b.type][1], b.short);
     });
+    const r = relay();
+    if (r && r.carrier === p.id) {   // relay: the carrier's primer badge above the figure
+      const bg = el('g', { 'class': 'badge badge-primer' }, g);
+      el('title', {}, bg, tr('tip_relay_carrier', { n: r.held || 0, max: G.RELAY_HOLD || 5 }));
+      drawPrimer(bg, 0, -36, 0.85);
+    }
+  }
+  // Relay: every home outlined in its player's colour, the carrier's home glowing; the token on its node
+  // (pending: dashed until it goes live), the other spot as a dimmed "next" marker.
+  function renderRelay() {
+    clear(L.relay);
+    const r = relay();
+    if (!r) return;
+    S.players.forEach(p => {
+      const n = nodes[p.home];
+      if (!n) return;
+      const target = r.carrier === p.id;
+      el('circle', { cx: n.x, cy: n.y, r: target ? 30 : 27, 'class': 'relay-home' + (target ? ' target' : ''), stroke: figColor(p.id),
+        fill: target ? figColor(p.id) : 'none' }, L.relay);
+    });
+    const tn = tokenNode(), next = spots[1 - r.spot];
+    const mark = (id, cls) => {
+      const n = nodes[id];
+      if (!n) return;
+      if (n.kind === 'base') {
+        el('rect', { x: n.x - ROOM_W / 2 - 5, y: n.y - ROOM_H / 2 - 5, width: ROOM_W + 10, height: ROOM_H + 10, rx: 26, 'class': 'relay-spot ' + cls }, L.relay);
+        drawPrimer(L.relay, n.x + 30, n.y - 44, cls === 'next' ? 0.8 : 1, cls);
+      } else {
+        el('circle', { cx: n.x, cy: n.y, r: 22, 'class': 'relay-drop ' + cls }, L.relay);
+        drawPrimer(L.relay, n.x, n.y, 1.1, cls);
+      }
+    };
+    if (next && next !== tn) mark(next, 'next');
+    if (tn) mark(tn, r.live ? 'live' : 'pending');
   }
   function renderItems() {
     clear(L.items);
@@ -719,7 +773,9 @@ export function createBoard(svg, opts) {
     const players = state.players.map(p => Object.assign({}, p, { speed: (p.speed || []).slice() }));
     const zombies = (state.zombies || []).map(z => Object.assign({}, z));
     const drops = (state.drops || []).map(d => Object.assign({}, d));
-    S = Object.assign({}, state, { map, players, zombies, drops });
+    // relay: own copy too (the relay* fx and a walk over the token update it during the animations)
+    const relayCopy = state.relay ? Object.assign({}, state.relay, { score: (state.relay.score || []).slice() }) : state.relay;
+    S = Object.assign({}, state, { map, players, zombies, drops, relay: relayCopy });
     if (mySeat !== me || figEls.length !== players.length) { me = mySeat; buildFigs(); }
     clear(L.fx);
     renderFigs();
@@ -727,6 +783,7 @@ export function createBoard(svg, opts) {
     renderItems();
     renderDrops();
     renderMines();
+    renderRelay();
     renderInteractive();
   }
 
@@ -824,6 +881,16 @@ export function createBoard(svg, opts) {
       lines.push([['b', tr('tip_drop', { name: tr('item_' + d.type + '_name') }) + ':'], ' ' + tr('item_' + d.type + '_desc') +
         (left !== null ? ' ' + tr('tip_drop_vanish', { n: Math.max(0, left) }) : '')]);
     });
+    const r = relay();
+    if (r) {
+      if (tokenNode() === id) lines.push([['b', tr('tip_relay_token')]].concat(r.live ? [] : [' ' + tr('relay_pending_tip')]));
+      if (spots[1 - r.spot] === id && tokenNode() !== id) lines.push([tr('tip_relay_next')]);
+      S.players.forEach(p => {
+        if (p.home !== id) return;
+        const name = opts.name ? opts.name(p.id) : String(p.id + 1);
+        lines.push([r.carrier === p.id ? ['b', tr('tip_relay_target', { name })] : tr('tip_relay_home', { name })]);
+      });
+    }
     visibleMines().forEach(m => {
       if (m.node !== id) return;
       const n = m.until - S.round;
@@ -904,6 +971,7 @@ export function createBoard(svg, opts) {
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
     const ally = pid !== me && (S.mode === 'coop' || allyOf(pid));
     if (infected(pid)) lines.push([tr('tip_infected')]);
+    if (relay() && relay().carrier === pid) lines.push([['b', tr('tip_relay_carrier', { n: relay().held || 0, max: G.RELAY_HOLD || 5 })]]);
     if (ally) lines.push([tr('tip_ally')]);
     if (pid !== me && canAct() && !ally && meInfected()) {
       // infected actor on a human: bite (same node) or walk onto it
@@ -1260,6 +1328,8 @@ export function createBoard(svg, opts) {
       if (destroyed) return;
       if (picked[path[i]] && itemEls[path[i]]) clear(itemEls[path[i]]);
       if (epicEls[path[i]]) { epicEls[path[i]].remove(); delete epicEls[path[i]]; }   // visiting takes an epic
+      const r = relay();   // relay: visiting the live token picks it up on the way (the relayPick fx follows)
+      if (r && r.live && tokenNode() === path[i]) { r.carrier = ev.pid; r.at = null; r.held = 0; renderRelay(); renderBadges(S.players[ev.pid]); }
     }
     const p = S.players[ev.pid];
     if (path.length && nodes[path[path.length - 1]]) p.node = path[path.length - 1];
@@ -1411,6 +1481,36 @@ export function createBoard(svg, opts) {
     if (destroyed) return;
     ring.remove();
   }
+  // ---- relay: the fx update the board's relay copy (the next render() redraws it from the state)
+  function relayFx(ev) {
+    const r = relay();
+    if (!r) return Promise.resolve();
+    const was = r.carrier;
+    if (ev.type === 'relayPick') Object.assign(r, { carrier: ev.pid, at: null, held: 0 });
+    else if (ev.type === 'relayDrop') Object.assign(r, { carrier: null, at: ev.node, held: 0 });
+    else if (ev.type === 'relayReset') Object.assign(r, { carrier: null, at: null, held: 0 });
+    else if (ev.type === 'relayDeliver') { r.score[ev.pid] = ev.score; Object.assign(r, { carrier: null, at: null, held: 0 }); }
+    else if (ev.type === 'relaySpot') { r.spot = Math.max(0, spots.indexOf(ev.node)); r.live = false; }
+    renderRelay();
+    [was, r.carrier].forEach(pid => { if (pid !== null && pid !== undefined && S.players[pid]) renderBadges(S.players[pid]); });
+    if (ev.type !== 'relayDeliver' && ev.type !== 'relayDrop') return Promise.resolve();
+    if (!nodes[ev.node]) return Promise.resolve();
+    const ring = pulseAt(nodePos(ev.node));   // a delivery / drop flashes its node
+    ring.setAttribute('class', 'relay-pulse');
+    return sleep(INF_PULSE_MS).then(() => { if (!destroyed) ring.remove(); });
+  }
+  // A knocked-out player reappears (home or the nearest free node).
+  async function playRelayRespawn(ev) {
+    const p = S.players[ev.pid];
+    if (!p || !nodes[ev.node]) return;
+    Object.assign(p, { node: ev.node, alive: true, hp: G.MAX_HP || 5 });
+    renderFigs();
+    const ring = pulseAt(figPlace(ev.pid));
+    ring.setAttribute('class', 'relay-pulse');
+    await sleep(INF_PULSE_MS);
+    if (destroyed) return;
+    ring.remove();
+  }
   function removeDrop(node, type) {
     const i = S.drops.findIndex(d => d.node === node && d.type === type);
     if (i >= 0) { S.drops.splice(i, 1); renderDrops(); }
@@ -1431,6 +1531,8 @@ export function createBoard(svg, opts) {
     if (ev.type === 'infect') return playInfect(ev);
     if (ev.type === 'infectDown') return playInfectDown(ev);
     if (ev.type === 'infectRise') return playInfectRise(ev);
+    if (ev.type === 'relayRespawn') return playRelayRespawn(ev);
+    if (/^relay(Pick|Drop|Reset|Deliver|Spot)$/.test(ev.type)) return relayFx(ev);
     if (ev.type === 'zombieMove') return playZombieMove(ev);
     if (ev.type === 'zombieHit') return playZombieHit(ev);
     if (ev.type === 'zombieMine') return playZombieMine(ev);

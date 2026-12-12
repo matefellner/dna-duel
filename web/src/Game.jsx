@@ -8,6 +8,7 @@ import { createBoard, bonusList, describeNode, BASES, ITEMS, figColor, boltPath,
 import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
 import { coopResult, teamsResult, teamOutcome, infectionResult, infectionOutcome, infectionRows } from './teams.mjs';
+import { relayResult, relayOutcome, relayRows, relayHud, relayHint } from './relay.mjs';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf, canSwordStrike (rules.js)
@@ -22,6 +23,8 @@ const isZid = tid => typeof tid === 'string' && tid[0] === 'z';
 const isInf = (st, pid) => !!st && !!G.isInfected && G.isInfected(st, pid);
 // Infection: the human sharing the local infected's node that it may bite now, or -1.
 const biteTarget = (st, me) => !st || !G.canBite ? -1 : st.players.findIndex(p => G.canBite(st, me, p.id));
+// Knockout log line: relay players respawn (relayKo), elsewhere they are eliminated (elim).
+const koEntry = (st, pid, who) => ({ tag: st.mode === 'relay' ? 'relayKo' : 'elim', data: { pid, who }, cls: 'big' });
 
 function readRecord() {
   try { const r = JSON.parse(localStorage.getItem(RECORD_KEY) || 'null'); return r && typeof r.rounds === 'number' ? r : null; } catch { return null; }
@@ -197,6 +200,18 @@ function renderLogEntry(entry, ctx) {
   if (tag === 'infDown') return tr(you('log_inf_down', data.pid), { name: nm(data.pid, data.who), by: nm(data.by, data.bw) });
   if (tag === 'infRise') return data.pid === me ? tr('log_inf_rise_you') : tr('log_inf_rise', { name: nm(data.pid, data.who) });
   if (tag === 'overInf') return tr(data.key, { n: data.n });
+  // relay
+  if (tag === 'relayKo') return tr(you('log_relay_ko', data.pid), { name: nm(data.pid, data.who) });
+  if (tag === 'relayPick') return tr(you('log_relay_pick', data.pid), { name: nm(data.pid, data.who), node });
+  if (tag === 'relayDrop') return tr(you(data.cause === 'jump' ? 'log_relay_drop_jump' : 'log_relay_drop', data.pid), { name: nm(data.pid, data.who), node });
+  if (tag === 'relayDeliver') return tr(you('log_relay_deliver', data.pid), { name: nm(data.pid, data.who), s: data.score, w: G.RELAY_WIN });
+  if (tag === 'relaySpot') return tr('log_relay_spot', { node });
+  if (tag === 'relayReset') return tr('log_relay_reset', { node });
+  if (tag === 'relayRespawn') return tr(you('log_relay_respawn', data.pid), { name: nm(data.pid, data.who), node });
+  if (tag === 'overRelay') {
+    const head = data.winner === null ? '' : (data.winner === me ? tr('log_over_you') : tr('log_over_other', { name: nm(data.winner, data.who) })) + ' ';
+    return head + tr(data.key, { n: data.n });
+  }
   if (tag === 'overTeam') return data.winTeam === 0 || data.winTeam === 1 ? tr('log_over_team', { n: data.winTeam + 1 }) : tr('end_match_over');
   if (tag === 'newmatch') return tr('log_newmatch_mp', { you: tr('you') });
   // co-op: zombie lines (one per attacking zombie, spawns / vanished drops merged per message)
@@ -395,7 +410,7 @@ export default function Game({ room, code, onLeave }) {
         const data = { pid, who, target: ev.target, tgt, roll: ev.roll, hit: ev.hit, shielded: ev.shielded, damage: ev.damage, burst: ev.burst,
           epicBurst: !!ev.epicBurst, epicShield: !!ev.epicShield };
         pushLog([{ tag: 'shot', data, cls: ev.hit && !ev.shielded ? 'hit' : '' }]);
-        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([koEntry(st, ev.target, tgt)]);
         showDie('shot', data);
         delete absorbed[ev.target];
       } else if (ev.type === 'jump') {
@@ -428,7 +443,7 @@ export default function Game({ room, code, onLeave }) {
         const data = { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] };
         delete absorbed[ev.target];
         pushLog([{ tag: 'swordHit', data, cls: ev.shielded ? '' : 'hit' }]);
-        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([koEntry(st, ev.target, tgt)]);
       } else if (ev.type === 'swordStep') {
         pushLog([{ tag: 'swordStep', data: { pid, who, to: ev.to }, cls: 'sys' }]);
       } else if (ev.type === 'mineHit') {
@@ -436,7 +451,7 @@ export default function Game({ room, code, onLeave }) {
           shielded: !!ev.shielded, hidden: !!ev.hidden, epicShield: !!absorbed[pid] };
         delete absorbed[pid];
         pushLog([{ tag: 'mineHit', data, cls: ev.shielded ? '' : 'hit' }]);
-        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid, who }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([koEntry(st, pid, who)]);
       } else if (ev.type === 'timeout') {
         pushLog([{ tag: 'timeout', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'botTakeover') {
@@ -455,6 +470,14 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'infDown', data: { pid, who, by: ev.by, bw: snap(st, ev.by) }, cls: ev.by === L.me ? 'big' : 'hit' }]);
       } else if (ev.type === 'infectRise') {
         pushLog([{ tag: 'infRise', data: { pid, who }, cls: 'sys' }]);
+      } else if (ev.type === 'relayPick' || ev.type === 'relayDrop' || ev.type === 'relayDeliver' || ev.type === 'relayRespawn') {
+        const tag = ev.type;
+        pushLog([{ tag, data: { pid, who, node: ev.node, cause: ev.cause, score: ev.score }, cls: tag === 'relayDeliver' ? 'big' : tag === 'relayDrop' ? 'hit' : 'sys' }]);
+      } else if (ev.type === 'relaySpot' || ev.type === 'relayReset') {
+        pushLog([{ tag: ev.type, data: { node: ev.node }, cls: 'sys' }]);
+      } else if (ev.type === 'over' && ev.result && ev.result.mode === 'relay') {
+        const o = relayOutcome(ev.result);
+        if (o) pushLog([{ tag: 'overRelay', data: { key: o.key, n: o.n, winner: o.winner, who: o.winner !== null ? snap(st, o.winner) : null }, cls: 'big' }]);
       } else if (ev.type === 'over' && ev.result && ev.result.mode === 'infection') {
         const o = infectionOutcome(ev.result, L.me);
         if (o) pushLog([{ tag: 'overInf', data: { key: o.key, n: o.n }, cls: 'big' }]);
@@ -747,6 +770,10 @@ export default function Game({ room, code, onLeave }) {
   const humanHere = infMe && myP && myP.alive && s.players.some(p => p.id !== me && p.alive && !isInf(s, p.id) && p.node === myP.node);
   const infRes = infection && isOver ? infectionResult(room, s) : null;
   const infOut = infRes ? infectionOutcome(infRes, me) : null;
+  // relay: the end result (score per seat, cap / draw) and the HUD (primer whereabouts, scores, hold)
+  const relay = (s ? s.mode : room.mode) === 'relay';
+  const relRes = relay && isOver ? relayResult(room, s, G.RELAY_WIN) : null;
+  const relOut = relRes ? relayOutcome(relRes) : null;
   const zphase = !!(s && s.zphase && s.over === null);
   const result = coop && isOver ? coopResult(room, s) : null;
   // teams: outcome from the match result's teams (seat.team may already be changed for the rematch)
@@ -755,6 +782,8 @@ export default function Game({ room, code, onLeave }) {
     ? (coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
        : teams ? (teamOut ? t(teamOut.key, { n: teamOut.n }) : t('end_match_over'))
        : infection ? (infOut ? t(infOut.key, { n: infOut.n }) : t('end_match_over'))
+       : relay ? (!relOut ? t('end_match_over') : relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
+         : relOut.winner === me ? t('end_you_win') : t('end_other_win', { name: pname(relOut.winner) }))
        : winner === null || winner === undefined ? t('end_bots_win')
        : winner === me ? t('end_you_win')
        : t('end_other_win', { name: pname(winner) }))
@@ -796,6 +825,43 @@ export default function Game({ room, code, onLeave }) {
   function doBite() { if (live.current.bite) live.current.bite(); }
   const infCount = infection && s ? s.players.filter(p => isInf(s, p.id)).length : 0;
   function endTurn() { if (live.current.intent) live.current.intent({ t: 'end' }); }
+  // Relay HUD: where the primer is (its spot / pending spot / dropped / carried, bonds from the carrier's
+  // home), the next spot, deliveries per seat, round / RELAY_ROUNDS, the carrier's hold count; then the
+  // local player's hint (desktop only; phones keep one compact line above the bottom bar).
+  let relayHudEl = null;
+  const rh = relay && s && !isOver ? relayHud(s, G.relaySpots(map)) : null;
+  if (rh) {
+    const nodeTxt = id => describeNode(map, id, t);
+    const bonds = pid => { const p = s.players[pid]; return p ? G.distances(map, p.node)[p.home] : 0; };
+    const where = rh.kind === 'carried'
+      ? (rh.carrier === me ? t('relay_hint_carry', { n: bonds(me) }) : t('relay_carrier', { name: pname(rh.carrier), n: bonds(rh.carrier) }))
+      : t(rh.kind === 'dropped' ? 'relay_primer_dropped' : rh.kind === 'pending' ? 'relay_primer_pending' : 'relay_primer_at', { node: nodeTxt(rh.node) });
+    const hk = relayHint(s, me);
+    const hint = !hk || hk === 'relay_hint_carry' || spectator ? null
+      : t(hk, { name: rh.carrier !== null ? pname(rh.carrier) : '' });
+    const holdMax = G.RELAY_HOLD || 5;
+    relayHudEl = (
+      <div className="relay-hud">
+        <div className="relay-line">
+          <span className="relay-where" title={where}>{where}</span>
+          <span className="relay-next">{t('relay_next', { node: nodeTxt(rh.next) })}</span>
+          <span className="relay-scores" title={t('relay_scores_title', { w: G.RELAY_WIN })}>
+            {rh.score.map((sc, pid) => (
+              <span key={pid} className={'relay-score' + (rh.carrier === pid ? ' carrier' : '')} style={{ background: figColor(pid) }}
+                title={pname(pid)}>{sc}<small>/{G.RELAY_WIN}</small></span>
+            ))}
+          </span>
+          <span className="relay-round">{t('relay_round', { r: s.round, n: G.RELAY_ROUNDS })}</span>
+          {rh.carrier !== null && (
+            <span className={'relay-hold' + (rh.held >= holdMax - 1 ? ' warn' : '')} title={t('relay_hold_title', { max: holdMax })}>
+              {t('relay_hold', { n: rh.held, max: holdMax })}
+            </span>
+          )}
+        </div>
+        {hint && <div className="relay-hint">{hint}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="page game-page">
@@ -834,11 +900,12 @@ export default function Game({ room, code, onLeave }) {
               </div>
             </>
           )}
-          {meDead && !isOver && <div className="meta">{t(infMe ? 'inf_down_you' : mateAlive ? 'teams_you_out' : 'dead_spectating')}</div>}
+          {meDead && !isOver && <div className="meta">{t(relay ? 'relay_ko_you' : infMe ? 'inf_down_you' : mateAlive ? 'teams_you_out' : 'dead_spectating')}</div>}
           {spectator && !isOver && <div className="meta">{t('spectating')}</div>}
           {/* actbar: the turn controls. Desktop: display: contents (same layout as before, ordered by CSS);
               phones: a fixed bottom bar (portrait) or a sticky panel footer (landscape). */}
           <div className="actbar" ref={actbarRef}>
+          {relayHudEl}
           {secs !== null && (
             <div className={'timer' + (timerMine ? ' mine' : '') + (secs <= 10 ? ' low' : '')}>
               {timerMine ? t('timer_mine') : t('timer_theirs', { name: pname(s.turn) })}<b> {t('timer_secs', { n: secs })}</b>
@@ -906,7 +973,7 @@ export default function Game({ room, code, onLeave }) {
                 const extras = [];
                 if (b) extras.push(t('base_' + b + '_bonus') + ': ' + t('base_' + b + '_eff'));
                 const pInf = infection && isInf(s, p.id);
-                if (!p.alive) extras.push(t(pInf ? 'inf_down' : 'player_dead'));
+                if (!p.alive) extras.push(t(pInf ? 'inf_down' : relay ? 'relay_down' : 'player_dead'));
                 const chips = bonusList(s, p, t, me);
                 const h = Math.max(0, p.hp);
                 return (
@@ -918,6 +985,7 @@ export default function Game({ room, code, onLeave }) {
                         {p.id === me && p.name ? <span className="meta"> ({p.name})</span> : null}
                         {p.human && !p.isBot && seat && !seat.connected ? <span className="meta"> {t('reconnecting_tag')}</span> : null}
                         {coop && s.stats ? <span className="kills" title={t('kills_title')}>{t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 })}</span> : null}
+                        {relay && s.relay ? <span className="kills" title={t('relay_scores_title', { w: G.RELAY_WIN })}>{s.relay.score[p.id]}/{G.RELAY_WIN}</span> : null}
                         {infection && s.stats ? <span className="kills" title={t('kills_inf_title')}>{t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 })}</span> : null}
                       </div>
                       <div className="bonuses">
@@ -979,6 +1047,18 @@ export default function Game({ room, code, onLeave }) {
                         <span className="meta"> · {r.first ? t('inf_res_first') : r.infectedAt !== null ? t('inf_res_infected_at', { r: r.infectedAt }) : t('inf_res_human')}</span>
                       </span>
                       <b>{t('inf_res_row', { s: r.survived, k: r.kills, b: r.bites })}</b>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : relay && relRes ? (
+              <>
+                {relOut && relOut.winner !== null && <p>{t(relOut.key, { n: relOut.n })}</p>}
+                <ul className="coop-result relay-result">
+                  {relayRows(relRes).map(r => (
+                    <li key={r.pid} className={r.won ? 'won' : ''}>
+                      <span><span className="chip" style={{ background: figColor(r.pid), display: 'inline-flex', verticalAlign: 'middle', marginRight: 6 }}>{r.pid === me ? t('you') : r.pid + 1}</span>{r.pid === me ? ((room.seats[r.pid] && room.seats[r.pid].name) || pname(r.pid)) : pname(r.pid)}</span>
+                      <b>{t('relay_res_row', { s: r.score, w: G.RELAY_WIN })}</b>
                     </li>
                   ))}
                 </ul>

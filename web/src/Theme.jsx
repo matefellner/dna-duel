@@ -75,7 +75,7 @@ export function Title({ sub }) {
 }
 
 // Game mode (multiplayer rooms): a small badge, and the host's mode switch.
-const MODE_LIST = ['versus', 'teams', 'coop', 'infection'];
+const MODE_LIST = ['versus', 'teams', 'coop', 'infection', 'relay'];
 const modeKey = m => (MODE_LIST.includes(m) ? m : 'versus');
 // Mode description; infection's names the survival rounds (rules.js INFECT_ROUNDS, never hard-coded).
 export function modeDesc(t, mode) { return t('mode_' + modeKey(mode) + '_desc', { n: globalThis.INFECT_ROUNDS }); }

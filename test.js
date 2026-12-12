@@ -3944,6 +3944,63 @@ test('web: infection end rows ranked by rounds survived as human', async () => {
   assert.deepStrictEqual(infectionRows(null), []);
 });
 
+// --- relay: web client helpers (web/src/relay.mjs) ---
+const loadRelayUi = () => import('./web/src/relay.mjs');
+
+test('web: relay result read in its own mode; winner, cap and draw', async () => {
+  const { isRelayResult, relayResult, relayWinner, relayOutcome, relayRows } = await loadRelayUi();
+  const { coopResult, teamsResult, infectionResult } = await loadTeamsUi();
+  const win = { mode: 'relay', score: [0, 2, 1, 0], rounds: 11, cap: false, draw: false };
+  assert.ok(isRelayResult(win));
+  assert.deepStrictEqual(relayResult({ result: win }, null, 2), win);
+  // a relay result is never read as another mode, nor another mode's result as relay
+  assert.strictEqual(coopResult({ result: win }, null), null);
+  assert.strictEqual(teamsResult({ result: win }, null), null);
+  assert.strictEqual(infectionResult({ result: win }, null), null);
+  assert.strictEqual(relayResult({ result: { mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] } }, null, 2), null);
+  assert.strictEqual(relayWinner(win), 1);
+  assert.deepStrictEqual(relayOutcome(win), { winner: 1, key: 'relay_end_win', n: 2 });
+  const cap = { mode: 'relay', score: [1, 0, 0, 0], rounds: 24, cap: true, draw: false };
+  assert.deepStrictEqual(relayOutcome(cap), { winner: 0, key: 'relay_end_cap', n: 24 });
+  const draw = { mode: 'relay', score: [1, 1, 0, 0], rounds: 24, cap: true, draw: true };
+  assert.deepStrictEqual(relayOutcome(draw), { winner: null, key: 'relay_end_draw', n: 24 });
+  assert.strictEqual(relayOutcome(null), null);
+  assert.deepStrictEqual(relayRows(win).map(r => [r.pid, r.score, r.won]), [[1, 2, true], [2, 1, false], [0, 0, false], [3, 0, false]]);
+  assert.deepStrictEqual(relayRows(draw).filter(r => r.won), []);
+  // no server result yet: built from an over relay state
+  const st = { mode: 'relay', over: 'end', round: 24, relay: { score: [1, 1, 0, 0] }, players: [] };
+  assert.deepStrictEqual(relayResult({ result: null }, st, 2), draw);
+  assert.strictEqual(relayResult({ result: null }, Object.assign({}, st, { over: null }), 2), null);
+  // the engine's result for the same state matches the client's
+  const s2 = G.newGame('ACTG', G.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
+  s2.relay.score = [0, 0, 2, 0]; s2.over = 'end'; s2.winner = 2;
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(relayResult({ result: null }, s2, G.RELAY_WIN))), { mode: 'relay', score: [0, 0, 2, 0], rounds: s2.round, cap: false, draw: false });
+});
+
+test('web: relay HUD and hint from the state', async () => {
+  const { relayHud, relayHint } = await loadRelayUi();
+  const spots = ['L1.B', 'R1.B'];
+  const players = [{ id: 0, home: 'L1.P' }, { id: 1, home: 'R3.P' }, { id: 2, home: 'L3.P' }, { id: 3, home: 'R1.P' }];
+  const mk = r => ({ mode: 'relay', players, relay: Object.assign({ spot: 0, live: true, carrier: null, at: null, held: 0, score: [0, 0, 0, 0] }, r) });
+  assert.deepStrictEqual(relayHud(mk({}), spots), { kind: 'spot', node: 'L1.B', next: 'R1.B', carrier: null, held: 0, score: [0, 0, 0, 0] });
+  assert.strictEqual(relayHud(mk({ spot: 1, live: false }), spots).kind, 'pending');
+  assert.strictEqual(relayHud(mk({ spot: 1, live: false }), spots).node, 'R1.B');
+  assert.strictEqual(relayHud(mk({ spot: 1, live: false }), spots).next, 'L1.B');
+  assert.deepStrictEqual(relayHud(mk({ at: 'L2.C1' }), spots).kind, 'dropped');
+  assert.strictEqual(relayHud(mk({ at: 'L2.C1' }), spots).node, 'L2.C1');
+  const c = relayHud(mk({ carrier: 1, held: 3 }), spots);
+  assert.deepStrictEqual([c.kind, c.node, c.carrier, c.held], ['carried', 'R3.P', 1, 3]);
+  assert.strictEqual(relayHud({ mode: 'versus', players }, spots), null);
+  assert.strictEqual(relayHint(mk({}), 0), 'relay_hint_pick');
+  assert.strictEqual(relayHint(mk({ carrier: 0 }), 0), 'relay_hint_carry');
+  assert.strictEqual(relayHint(mk({ carrier: 2 }), 0), 'relay_hint_stop');
+  assert.strictEqual(relayHint(mk({}), -1), null);
+  // the engine's spots and homes are what the HUD is given
+  const s = G.newGame('ACTG', G.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
+  const h = relayHud(s, G.relaySpots(s.map));
+  assert.deepStrictEqual([h.kind, h.node, h.next], ['spot', 'L1.B', 'R1.B']);
+});
+
 // --- infection (asymmetric: one infected seat, converts humans) ---
 // infectionState: 4 human seats, mode infection, no items / epics / mines; seats in `inf` are infected
 // (team 1, INFECT_HP), the rest human (team 0, MAX_HP); P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P, round 5, P0 to act.
