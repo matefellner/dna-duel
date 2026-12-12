@@ -3519,3 +3519,282 @@ test('teams: restored co-op state without team fields keeps allies friendly', ()
   r.players[1].node = 'L0.C1';
   assert.strictEqual(G2.canSwordStrike(r, 0, 1), false);
 });
+
+// --- teams plan, Task 2: teams mode (starts by strand, elimination, bots) ---
+// playBots(G2, seed, mode, onAction) — a full seeded bot game, every seat flagged human (the sims' setup)
+// with the four profiles in seat order; onAction(state, pid, action) sees each bot action before it is
+// applied. Cap 200 rounds, 40 steps per turn. Returns the final state.
+function playBots(G2, seed, mode, onAction) {
+  const rng = G2.makeRng(seed);
+  const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode });
+  s.players.forEach((p, i) => { p.profile = G2.PROFILES[(i + seed) % 4]; });
+  while (s.over === null && s.round <= 200) {
+    const pid = s.turn;
+    G2.rollActions(s, rng);
+    for (let steps = 0; steps < 40; steps++) {
+      const a = G2.botAction(s, pid);
+      if (onAction) onAction(s, pid, a);
+      if (a.type === 'end') break;
+      const ok = a.type === 'move' ? G2.move(s, pid, a.to) : a.type === 'jump' ? G2.jump(s, pid, a.to) :
+        a.type === 'mine' ? G2.placeMine(s, pid) : a.type === 'strike' ? G2.swordStrike(s, pid, a.target) :
+        G2.shoot(s, pid, a.target, rng);
+      if (!ok || s.over !== null) break;
+    }
+    G2.endTurn(s);
+  }
+  return s;
+}
+
+function botGamesHash(G2, mode, seeds) {
+  const h = require('crypto').createHash('sha256');
+  for (const seed of seeds) {
+    const s = playBots(G2, seed, mode, (st, pid, a) => { h.update(st.round + ':' + pid + ':' + JSON.stringify(a) + ';'); });
+    h.update('|' + s.over + ':' + s.winner + ':' + s.round + '|');
+  }
+  return h.digest('hex');
+}
+
+// teamsState(G2, multi) — a teams game (seats human in multi, P0 human + 3 bots otherwise) with an empty
+// board: P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P (teams 0/2 vs 1/3), round 3, P0 to move with 6 actions.
+function teamsState(G2, multi) {
+  const seats = multi ? [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })) : null;
+  const s = G2.newGame('ACTG', G2.makeRng(1), seats, { mode: 'teams' });
+  s.items = {}; s.epics = []; s.mines = []; s.fx = [];
+  ['L0.P', 'R0.P', 'L2.P', 'R2.P'].forEach((n, i) => { s.players[i].node = n; });
+  s.round = 3; s.turn = 0; s.actions = 6; s.freeMoves = 0;
+  return s;
+}
+
+test('versus bots unchanged: 20 seeded bot games hash to the pre-teams recording', () => {
+  const G2 = load();
+  // recorded on cee857e (before the team concept) and 466adae; any change to versus bot play changes it
+  const seeds = Array.from({ length: 20 }, (_, i) => 4000 + i);
+  assert.strictEqual(botGamesHash(G2, 'versus', seeds), '6a3c3ea4f953afe7b7512887272b21464b85f98ce3361ec254fcaf9a54ab284e');
+});
+
+test('teams: mode parse, team = id % 2, winTeam null', () => {
+  const G2 = load();
+  const t = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'teams' });
+  assert.strictEqual(t.mode, 'teams');
+  assert.deepStrictEqual(Array.from(t.players, p => p.team), [0, 1, 0, 1]);
+  assert.strictEqual(t.winTeam, null);
+  assert.strictEqual(G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'nope' }).mode, 'versus');
+  assert.strictEqual(G2.newGame('ACTG', G2.makeRng(5)).winTeam, undefined, 'versus has no winTeam');
+});
+
+test('teams: starts by strand, rng unchanged', () => {
+  const G2 = load();
+  assert.deepStrictEqual(Array.from(G2.teamStarts(['R2.P', 'L0.P', 'R0.P', 'L2.P'])), ['R2.P', 'L0.P', 'R0.P', 'L2.P']);
+  assert.deepStrictEqual(Array.from(G2.teamStarts(['L2.P', 'R0.P', 'L0.P', 'R2.P'])), ['L2.P', 'R0.P', 'L0.P', 'R2.P']);
+  assert.deepStrictEqual(Array.from(G2.teamStarts(['L0.P', 'L2.P', 'R2.P', 'R0.P'])), ['L0.P', 'R2.P', 'L2.P', 'R0.P']);
+  const seen = {};
+  for (let seed = 1; seed <= 50; seed++) {
+    const r1 = G2.makeRng(seed), r2 = G2.makeRng(seed);
+    const v = G2.newGame('ACTG', r1), t = G2.newGame('ACTG', r2, null, { mode: 'teams' });
+    const nodes = Array.from(t.players, p => p.node);
+    assert.strictEqual(nodes[0][0], nodes[2][0], 'seats 0/2 share a strand');
+    assert.strictEqual(nodes[1][0], nodes[3][0], 'seats 1/3 share a strand');
+    assert.notStrictEqual(nodes[0][0], nodes[1][0]);
+    assert.deepStrictEqual(nodes.slice().sort(), ['L0.P', 'L2.P', 'R0.P', 'R2.P']);
+    assert.strictEqual(nodes[0], v.players[0].node, 'seat 0 keeps the shuffled first start');
+    seen[nodes[0]] = true;
+    assert.deepStrictEqual(plain(t.items), plain(v.items));
+    assert.strictEqual(t.itemSeed, v.itemSeed);
+    assert.strictEqual(t.epicSeed, v.epicSeed);
+    assert.deepStrictEqual(Array.from(t.players, p => p.profile), Array.from(v.players, p => p.profile));
+    const d1 = [], d2 = [];
+    for (let k = 0; k < 10; k++) { d1.push(r1()); d2.push(r2()); }
+    assert.deepStrictEqual(d2, d1);
+  }
+  // both strands and both roles (front L2/R2, back L0/R0) for seat 0
+  assert.deepStrictEqual(Object.keys(seen).sort(), ['L0.P', 'L2.P', 'R0.P', 'R2.P']);
+});
+
+test('teams: friendly fire off and teammate mines spare on a real teams state', () => {
+  const G2 = load();
+  const s = teamsState(G2, true);
+  s.players[0].node = 'L0.C1'; s.players[2].node = 'L0.O4'; s.players[1].node = 'L0.C3';
+  assert.strictEqual(G2.canShoot(s, 0, 2), false);
+  assert.strictEqual(G2.hitChance(s, 0, 2), 0);
+  assert.strictEqual(G2.canShoot(s, 0, 1), true);
+  const m = teamsState(G2, true);
+  m.mines = [{ owner: 2, node: 'L0.C4', until: 8, hidden: true }];
+  assert.strictEqual(G2.mineTrap(m, 0, 'L0.C4'), null);
+  m.mines = [{ owner: 3, node: 'L0.C4', until: 8, hidden: true }];
+  assert.ok(G2.mineTrap(m, 0, 'L0.C4'));
+});
+
+test('teams: elimination (multiplayer)', () => {
+  const G2 = load();
+  for (const how of ['shot', 'strike', 'mine']) {
+    const s = teamsState(G2, true);
+    s.players[3].alive = false; s.players[3].hp = 0;
+    G2.checkOver(s);
+    assert.strictEqual(s.over, null, '2v1 is not over');
+    s.players[1].hp = 1;
+    if (how === 'shot') {
+      s.players[0].node = 'L0.C1'; s.players[1].node = 'L0.C2';
+      assert.ok(G2.shoot(s, 0, 1, ROLL6));
+    } else if (how === 'strike') {
+      s.players[0].node = 'L0.C1'; s.players[1].node = 'L0.C3';
+      G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+      assert.ok(G2.move(s, 0, 'L0.C3'));
+    } else {
+      s.turn = 1; s.mines = [{ owner: 0, node: 'R0.O5', until: 8, hidden: false }];
+      assert.ok(G2.mineTrap(s, 1, 'R0.O5'), 'enemy mine next to P1');
+      assert.ok(G2.move(s, 1, 'R0.O5'));
+    }
+    assert.strictEqual(s.players[1].alive, false, how);
+    assert.strictEqual(s.over, 'end', how);
+    assert.strictEqual(s.winTeam, 0, how);
+    assert.strictEqual(s.winner, null, how);
+  }
+  // team 0 eliminated -> winTeam 1
+  const t = teamsState(G2, true);
+  t.players[0].alive = false; t.players[2].alive = false;
+  G2.checkOver(t);
+  assert.strictEqual(t.over, 'end');
+  assert.strictEqual(t.winTeam, 1);
+});
+
+test('teams: single-player result keyed to P0\'s team, not to P0 alive', () => {
+  const G2 = load();
+  const s = teamsState(G2, false);
+  s.players[0].alive = false;
+  G2.checkOver(s);
+  assert.strictEqual(s.over, null, 'P0 dead, teammate alive: the game goes on');
+  s.players[1].alive = false; s.players[3].alive = false;
+  G2.checkOver(s);
+  assert.strictEqual(s.over, 'win', 'team 1 eliminated');
+  assert.strictEqual(s.winTeam, 0);
+  const l = teamsState(G2, false);
+  l.players[0].alive = false; l.players[2].alive = false;
+  G2.checkOver(l);
+  assert.strictEqual(l.over, 'lose');
+  assert.strictEqual(l.winTeam, 1);
+  // P0 alive but its team lost is impossible; P0 alive with the teammate dead plays on
+  const a = teamsState(G2, false);
+  a.players[2].alive = false; a.players[1].alive = false;
+  G2.checkOver(a);
+  assert.strictEqual(a.over, null);
+});
+
+test('teams: no living human does not end a multiplayer teams game', () => {
+  const G2 = load();
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: i < 2 })), { mode: 'teams' });
+  s.players[0].alive = false; s.players[1].alive = false;
+  G2.checkOver(s);
+  assert.strictEqual(s.over, null, 'bots on both teams play on');
+  // the versus rule still applies in versus
+  const v = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: i < 2 })));
+  v.players[0].alive = false; v.players[1].alive = false;
+  G2.checkOver(v);
+  assert.strictEqual(v.over, 'end');
+});
+
+test('teams: P0 dies on its own move / jump onto an enemy mine (single-player): game goes on, turn passes', () => {
+  const G2 = load();
+  for (const how of ['move', 'jump']) {
+    const s = teamsState(G2, false);
+    s.players[0].hp = 1;
+    s.mines = [{ owner: 1, node: 'L0.O5', until: 8, hidden: true }];
+    if (how === 'jump') {
+      G2.giveEpic(s, 0, { cat: 'jump', tier: 'silver' });
+      assert.ok(G2.jumpTargets(s, 0).indexOf('L0.O5') >= 0);
+      assert.ok(G2.jump(s, 0, 'L0.O5'));
+    } else {
+      assert.ok(G2.move(s, 0, 'L0.O5'));
+    }
+    assert.strictEqual(s.players[0].alive, false, how);
+    assert.strictEqual(s.over, null, how);
+    assert.strictEqual(G2.botAction(s, 0).type, 'end');
+    G2.endTurn(s);
+    assert.strictEqual(s.turn, 1, how);
+    s.players[1].alive = false; s.players[3].alive = false;   // skip to the teammate
+    s.turn = 1; G2.endTurn(s);
+    assert.strictEqual(s.turn, 2, 'the teammate gets its turn');
+  }
+});
+
+test('teams: strike moves — an enemy behind a teammate\'s mine is struck; an epic on the way ends the move', () => {
+  const G2 = load();
+  const s = teamsState(G2, true);
+  s.players[0].node = 'L0.C1'; s.players[1].node = 'L0.C3';
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  s.mines = [{ owner: 2, node: 'L0.C2', until: 8, hidden: false }];
+  assert.deepStrictEqual(Array.from(G2.walkedPath(s, 0, 'L0.C3')), ['L0.C1', 'L0.C2', 'L0.C3']);
+  assert.ok(G2.move(s, 0, 'L0.C3'));
+  assert.strictEqual(s.players[1].hp, G2.MAX_HP - G2.SWORD_DMG, 'struck');
+  assert.strictEqual(s.players[0].hp, G2.MAX_HP, 'teammate mine spared');
+  assert.ok(G2.drainFx(s).some(f => f.type === 'swordHit' && f.target === 1));
+  const e = teamsState(G2, true);
+  e.players[0].node = 'L0.C1'; e.players[1].node = 'L0.C3';
+  G2.giveEpic(e, 0, { cat: 'sword', tier: 'gold' });
+  e.epics = [{ node: 'L0.C2', cat: 'heal', tier: 'silver', landed: true, landRound: 3 }];
+  assert.ok(G2.move(e, 0, 'L0.C3'));
+  assert.strictEqual(e.players[0].node, 'L0.C2', 'the epic ends the move');
+  assert.strictEqual(e.players[1].hp, G2.MAX_HP, 'no strike');
+});
+
+test('teams: deterministic per seed; a JSON round trip mid-game plays on the same', () => {
+  const G2 = load();
+  const a = playBots(G2, 7, 'teams'), b = playBots(G2, 7, 'teams');
+  assert.deepStrictEqual(plain(a), plain(b));
+  assert.notStrictEqual(a.over, null);
+  // round trip: stop mid-game, continue the original and a JSON copy with equal rngs
+  const rng = G2.makeRng(8);
+  const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'teams' });
+  s.players.forEach((p, i) => { p.profile = G2.PROFILES[i]; });
+  const turn = (st, r) => {
+    G2.rollActions(st, r);
+    for (let k = 0; k < 40; k++) {
+      const x = G2.botAction(st, st.turn), pid = st.turn;
+      if (x.type === 'end') break;
+      const ok = x.type === 'move' ? G2.move(st, pid, x.to) : x.type === 'jump' ? G2.jump(st, pid, x.to) :
+        x.type === 'mine' ? G2.placeMine(st, pid) : x.type === 'strike' ? G2.swordStrike(st, pid, x.target) : G2.shoot(st, pid, x.target, r);
+      if (!ok || st.over !== null) break;
+    }
+    G2.endTurn(st);
+  };
+  while (s.round <= 6 && s.over === null) turn(s, rng);
+  const c = plain(s);
+  for (const st of [s, c]) { const r = G2.makeRng(99); while (st.over === null && st.round <= 40) turn(st, r); }
+  assert.deepStrictEqual(plain(c), plain(s));
+});
+
+test('teams bots: never target a teammate (40 seeded games)', () => {
+  const G2 = load();
+  let shots = 0, strikes = 0, overs = 0;
+  for (let seed = 200; seed < 240; seed++) {
+    const s = playBots(G2, seed, 'teams', (st, pid, a) => {
+      if (a.type === 'shoot') { shots++; assert.ok(!G2.sameTeam(st, pid, a.target), 'shot at a teammate'); }
+      if (a.type === 'strike') { strikes++; assert.ok(!G2.sameTeam(st, pid, a.target), 'strike at a teammate'); }
+      if (a.type === 'move') {
+        const v = G2.strikeVictim(st, pid, a.to);
+        if (v !== null) { strikes++; assert.ok(!G2.sameTeam(st, pid, v), 'strike move onto a teammate'); }
+      }
+      for (const f of st.fx) if (f.type === 'swordHit') assert.ok(!G2.sameTeam(st, f.pid, f.target), 'swordHit on a teammate');
+      st.fx.length = 0;
+    });
+    if (s.over === 'end') { overs++; assert.ok(s.winTeam === 0 || s.winTeam === 1); }
+  }
+  assert.ok(shots > 100, 'bots do shoot');
+  assert.ok(overs >= 38, 'games end by elimination');
+});
+
+test('teams bots: skip enemy public mines, walk over a teammate\'s', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const base = teamsState(G2, true);
+    base.players[0].profile = prof;
+    const free = Object.keys(base.map.nodes).filter(id => !base.players.some(p => p.node === id));
+    const mate = plain(base), foe = plain(base);
+    mate.mines = free.map(node => ({ owner: 2, node, until: 8, hidden: false }));
+    foe.mines = free.map(node => ({ owner: 1, node, until: 8, hidden: false }));
+    const a0 = G2.botAction(base, 0);
+    assert.deepStrictEqual(G2.botAction(mate, 0), a0, prof + ': teammate mines change nothing');
+    assert.strictEqual(a0.type, 'move', prof + ': walks on an empty board');
+    // every free node holds an enemy mine: any walk would cross one, so the bot does not walk
+    assert.notStrictEqual(G2.botAction(foe, 0).type, 'move', prof + ': no walk through enemy mines');
+  }
+});

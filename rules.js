@@ -252,16 +252,20 @@ function shuffleArr(arr, rng) {
 // Player = { id, name, isBot, human, node, hp, weapon, burst, speed, shield, epic, alive, profile, team }
 // team: versus = id (teams of one), co-op = 0 (one team), teams = id % 2; see teamOf / sameTeam.
 // items = { [oId]: { type: 'heal'|'weapon'|'burst'|'speed'|'shield', readyAt: number } }
-// opts.mode: 'versus' (default) | 'coop' (zombie survival, see the co-op section). Every state has
-// state.mode; a co-op state also has zombies, nextZombie, zombieSeed, zphase, drops, stats.
-// The mode never changes the rng draws, so a seed gives the same starts / items in both modes.
+// opts.mode: one of MODES, else 'versus': 'versus' (default) | 'coop' (zombie survival, see the co-op
+// section) | 'teams' (2v2: seats 0/2 vs 1/3, starts by strand, see teamStarts). Every state has
+// state.mode; a co-op state also has zombies, nextZombie, zombieSeed, zphase, drops, stats; a teams
+// state has winTeam (null while running, the winning team at the end, see checkOver).
+// The mode never changes the rng draws, so a seed gives the same starts / items in every mode (teams
+// only reorders the shuffled starts, teamStarts).
 function newGame(seq, rng, seats, opts) {
-  var mode = opts && opts.mode === 'coop' ? 'coop' : 'versus';
+  var mode = opts && MODES.indexOf(opts.mode) >= 0 ? opts.mode : 'versus';
   var map = buildMap(seq);
   var multi = !!(seats && seats.length);
 
   // Shuffle starts and assign to players
   var startOrder = shuffleArr(map.starts.slice(), rng);
+  if (mode === 'teams') startOrder = teamStarts(startOrder);   // reorder only: no rng draw
   var players = [];
   for (var i = 0; i < 4; i++) {
     var isBot  = seats ? !seats[i].human : (i !== 0);
@@ -335,6 +339,7 @@ function newGame(seq, rng, seats, opts) {
     struck: false,        // sword epic strike already used in the current turn
     fx: []
   };
+  if (mode === 'teams') state.winTeam = null;
   if (mode === 'coop') {
     state.zombies = [];       // [{ id, node, hp }], oldest (lowest id) first
     state.nextZombie = 1;
@@ -712,7 +717,19 @@ function hitPlayer(state, tid, dmg) {
 
 // checkOver(state) — sets state.over (and state.winner in multiplayer) if the game has ended.
 // Co-op: over ('end', winner null) once every player is dead.
+// Teams: over once at most one team has a living player: state.winTeam = that team (null: none, a draw),
+// winner null; 'end' in multiplayer (bots finish the match, no human rule), single-player 'win' / 'lose'
+// by P0's team (P0 dead with its teammate alive plays on).
 function checkOver(state) {
+  if (state.mode === 'teams') {
+    var at = aliveTeams(state);
+    if (at.length <= 1) {
+      state.winTeam = at.length ? at[0] : null;
+      state.winner = null;
+      state.over = state.multi ? 'end' : (state.winTeam === teamOf(state, 0) ? 'win' : 'lose');
+    }
+    return;
+  }
   if (state.mode === 'coop') {
     // over when no living human remains; a game without humans (sims) ends when every player is dead
     var anyHuman = false;
@@ -1302,6 +1319,15 @@ function sameTeam(state, a, b) {
   return a === b || teamOf(state, a) === teamOf(state, b);
 }
 
+// teamStarts(order) -> [4 nodes] — teams mode: the shuffled starts reordered by strand without any
+// rng draw: seat 0 keeps order[0], seat 2 gets the other start on its strand, seats 1 and 3 the other
+// strand's starts in shuffle order.
+function teamStarts(order) {
+  var side = order[0].charAt(0), a = [], b = [];
+  for (var i = 0; i < order.length; i++) (order[i].charAt(0) === side ? a : b).push(order[i]);
+  return [a[0], b[0], a[1], b[1]];
+}
+
 // aliveTeams(state) -> [team] — the distinct teams with a living player, ascending.
 function aliveTeams(state) {
   var out = [];
@@ -1859,7 +1885,8 @@ function botAction(state, pid) {
   var n = geo.n;
   var ci = geo.idx[player.node];
 
-  // enemies with their public stats (co-op: the zombies; players are allies, never targets)
+  // enemies with their public stats (co-op: the zombies; players are allies, never targets;
+  // teams: the other team, the living teammate is an ally)
   var coop = state.mode === 'coop';
   var enemies = [], allies = [];
   if (coop) {
@@ -1878,6 +1905,9 @@ function botAction(state, pid) {
                      allyD: allyD, allySeat: allySeat, others: 0 });
     }
   }
+  // others: every living player but me, in seat order (node index, def, shield) — the targets an enemy
+  // can hit instead of me
+  var others = [];
   for (var i = 0; i < state.players.length && !coop; i++) {
     var q = state.players[i];
     if (i === pid || !q.alive) continue;
@@ -1885,18 +1915,22 @@ function botAction(state, pid) {
     for (var s = 0; s < (q.speed || []).length; s++) if (q.speed[s] > 1) f++;
     var qi = geo.idx[q.node];
     var qf = botEpicFx(epicOf(state, i));
+    var rec = { pid: i, i: qi, shield: (q.shield ? 1 : 0) + qf.absorb, def: (geo.base[qi] === 'A' ? 1 : 0) + qf.def };
+    others.push(rec);
+    if (sameTeam(state, pid, i)) { allies.push({ pid: i, i: qi, hp: q.hp }); continue; }
     // shield = hits it can absorb (normal + epic); def and its own shooting include its epic
-    enemies.push({ pid: i, i: qi, hp: q.hp, shield: (q.shield ? 1 : 0) + qf.absorb, def: (geo.base[qi] === 'A' ? 1 : 0) + qf.def,
+    enemies.push({ pid: i, i: qi, hp: q.hp, shield: rec.shield, def: rec.def,
                    sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
                          rng: qf.rng, dbl: qf.dbl, sword: qf.sword }, others: 0 });
   }
   if (enemies.length === 0 && !coop) return { type: 'end' };
-  // each enemy's threat on the other enemies (fixed this call) for threat attribution
+  // each enemy's threat on every other living player not on its team (fixed this call) for threat
+  // attribution: in FFA the other enemies, in teams my teammate (so a bot next to it shares the danger)
   for (var a = 0; a < enemies.length && !coop; a++) {
     var sum = 0;
-    for (var b = 0; b < enemies.length; b++) {
-      if (a === b) continue;
-      var Tb = botExpDmg(enemies[a].sh, geo.D[enemies[a].i * n + enemies[b].i], enemies[b].def, enemies[b].shield);
+    for (var b = 0; b < others.length; b++) {
+      if (sameTeam(state, enemies[a].pid, others[b].pid)) continue;
+      var Tb = botExpDmg(enemies[a].sh, geo.D[enemies[a].i * n + others[b].i], others[b].def, others[b].shield);
       sum += Math.pow(Tb, BOT_ATTR);
     }
     enemies[a].others = sum;
