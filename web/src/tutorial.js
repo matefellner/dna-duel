@@ -315,6 +315,30 @@ return [
       tText(s, xs[1], 85, lbls[2], 'mid hit');
       return s;
     }
+  },
+  {
+    title: tr('tut_infection_title'),
+    text: tr('tut_infection_body', { n: globalThis.INFECT_ROUNDS }).split('|'),
+    pic() {
+      const lbls = tr('tut_infection_lbl').split('|');
+      const s = tSvg(600, 150);
+      // infection: an infected (zombie skin in its seat ring) walks onto a human's node and bites it
+      const y = 70, xs = [150, 300, 450];
+      tBond(s, [xs[0], y], [xs[2], y]);
+      drawAtom(s, xs[0], y, ''); drawAtom(s, xs[1], y, ''); drawAtom(s, xs[2], y, '');
+      el('polyline', { points: xs.map(x => x + ',' + y).join(' '), 'class': 'hover-path' }, s);
+      const inf = el('g', { 'class': 'fig infected', transform: 'translate(' + xs[0] + ' ' + y + ') scale(0.8)' }, s);
+      el('circle', { r: 31, 'class': 'ring', stroke: figColor(1), style: 'opacity:1' }, inf);
+      const skin = el('g', { 'class': 'inf-skin zombie' }, inf);
+      drawZombieToken(el('g', { transform: 'scale(1.6)' }, skin), 4, 4);
+      tFig(s, 0, xs[2] + 20, y, 0.7, figLabel);
+      const ghost = el('g', { 'class': 'inf-skin zombie', transform: 'translate(' + (xs[2] - 20) + ' ' + y + ') scale(1.12)', opacity: 0.85 }, s);
+      drawZombieToken(ghost);
+      tText(s, xs[0], y + 45, lbls[0], 'mid muted');
+      tText(s, xs[2] + 20, y + 45, lbls[1], 'mid muted');
+      tText(s, xs[2], y - 40, lbls[2], 'mid big hit');
+      return s;
+    }
   }
 ];}  // end buildTUT
 

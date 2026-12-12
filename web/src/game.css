@@ -495,3 +495,27 @@ main.game-main {
 .team-pick .team-name.t1 { color: var(--team-1); }
 .team-pick button { flex: none; padding: 4px 10px; font-size: 13px; }
 .end-banner .team-pick { margin-top: 0; justify-content: flex-start; font-size: 13px; }
+
+/* ---- Infection: infected players wear the zombie skin; bite / walk-onto targets; role banner ---- */
+.fig .inf-skin .inf-seat { fill: none; stroke-width: 3; pointer-events: none; }
+.fig .inf-skin .inf-label { font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; pointer-events: none;
+  stroke: var(--panel, #fff); stroke-width: 3px; paint-order: stroke; }
+.fig.flash .inf-skin .z-body { animation: flash .5s ease-out 2; }
+.fig.dying { opacity: .25; transition: opacity .3s ease-in; }
+.node.reach-human .hitarea { stroke: var(--hit); fill: rgba(214, 56, 56, .14); }
+.fig.bite, .fig.walkto { cursor: pointer; }
+.fig.bite .ring { opacity: 1; stroke: var(--hit); stroke-width: 3.5; stroke-dasharray: 4 3; animation: none; }
+.fig.walkto .ring { opacity: .9; stroke: var(--hit); stroke-dasharray: 2 5; animation: none; }
+.inf-pulse { fill: none; stroke: #84cc16; stroke-width: 5; pointer-events: none; animation: blast .6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.inf-role { font-weight: 700; font-size: 14px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--panel-border); }
+.inf-role.infected { color: var(--zombie-ink); border-color: var(--zombie-ink); background: var(--zombie-soft); }
+.chip.inf { outline: 3px solid #84cc16; outline-offset: 1px; }
+.buttons button.bite-btn:not(:disabled) { background: var(--hit); color: #fff; }
+.inf-you { font-weight: 700; font-size: 17px; }
+.inf-you.won { color: var(--zombie-ink); }
+.inf-result li.won b { color: var(--zombie-ink); }
+/* four modes: the end-screen / room mode switch wraps on narrow screens instead of overflowing */
+@media (max-width: 480px) {
+  .overlay .mode-switch, .mode-row .mode-switch { flex-wrap: wrap; justify-content: center; border-radius: 14px; }
+  .overlay .mode-switch button { padding: 6px 10px; font-size: 13px; }
+}

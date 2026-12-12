@@ -260,6 +260,7 @@ main.room-loading, main.room-notice, main.room-name-prompt {
 }
 .mode-badge.coop { color: var(--zombie-ink); border-color: var(--zombie-ink); background: var(--zombie-soft); }
 .mode-badge.teams { color: var(--team-0); border-color: var(--team-0); background: var(--team-0-soft); }
+.mode-badge.infection { color: var(--hit, #d63838); border-color: var(--hit, #d63838); background: var(--zombie-soft); }
 h1 small .mode-badge { margin-left: 8px; font-size: 10px; }
 .room-table .mode-badge { margin-left: 6px; }
 .mode-switch { display: inline-flex; border: 1px solid var(--panel-border); border-radius: 999px; overflow: hidden; background: var(--panel); }

@@ -6,7 +6,7 @@
 // animation). Engine functions are the classic globals from /rules.js; they are
 // only used for display (reach, hit chance, tooltips) — the server decides.
 //
-// createBoard(svg, { seq, t, onNode(id), onFig(pid), onJump(id)?, jumpMode()?, onStrike(pid)?, strikeMode()?, name(pid), canAct() })
+// createBoard(svg, { seq, t, onNode(id), onFig(pid), onJump(id)?, jumpMode()?, onStrike(pid)?, strikeMode()?, onBite(pid)?, name(pid), canAct() })
 //   -> { render(state, me), refresh(), play(event) -> Promise, clearHover(), destroy() }
 // canAct() is the caller's input gate (own turn, not animating, no intent in flight);
 // refresh() re-applies reach/target highlights after that gate changes.
@@ -19,6 +19,10 @@
 // Co-op: zombies (state.zombies) are drawn as their own tokens with an HP bar; a click on one shoots it
 // (onFig('z7')) or, in strike mode, strikes it (onNode / onStrike('z7')); allies are never targets.
 // Zombie drops (state.drops) lie on the board with a vanish countdown.
+// Infection: an infected player is drawn with the zombie skin (player size, HP bar, seat label) inside its
+// seat ring; a down infected is hidden. For an infected actor, human nodes it can end on are walk targets
+// (red ring), a click / tap on a reachable human token walks there (onNode) and on a co-located one bites
+// (onBite(pid)). Humans shoot / strike the infected as usual, never each other.
 
 const G = globalThis;   // buildMap, reachable, canShoot, hitChance, itemAt, ... (rules.js)
 
@@ -495,6 +499,12 @@ export function createBoard(svg, opts) {
   function mateOf(pid) { return me >= 0 && (pid === me || (!!G.sameTeam && G.sameTeam(S, pid, me))); }
   // pid is a teammate other than me (ally tip, no target / strike hints)
   function allyOf(pid) { return pid !== me && mateOf(pid); }
+  // Infection: pid is infected (alive or down); the local actor is; pid is a human it may bite now.
+  function infected(pid) { return !!G.isInfected && G.isInfected(S, pid); }
+  function meInfected() { return me >= 0 && infected(me); }
+  function biteable(pid) { return canAct() && !jumpMode() && !!G.canBite && G.canBite(S, me, pid); }
+  // an infected actor's walk onto the human pid's node (reachable cost) or undefined
+  function walkOnto(pid) { return meInfected() && pid !== me && !infected(pid) ? walkable()[S.players[pid].node] : undefined; }
   // Walk / strike preview: a visible mine on nid stops the local player (mirrors rules.js mineTrap:
   // not a teammate's mine, and no other living figure stands on it).
   function trapAt(nid, vm) {
@@ -562,7 +572,8 @@ export function createBoard(svg, opts) {
       const g = el('g', { 'class': 'fig', 'data-pid': p.id }, L.figs);
       el('circle', { r: FIG_R + 7, 'class': 'ring', stroke: figColor(p.id) }, g);
       el('circle', { r: FIG_R + 3.5, 'class': 'team-ring' }, g);   // teams mode only (renderFigs)
-      drawFigToken(g, p.id, p.id === me ? tr('you') : String(p.id + 1));
+      drawFigToken(g, p.id, p.id === me ? tr('you') : String(p.id + 1)).setAttribute('class', 'h-skin');
+      el('g', { 'class': 'inf-skin zombie' }, g);   // infection: zombie skin of an infected player (renderFigs)
       el('g', { 'class': 'badges' }, g);   // filled by renderBadges; moves with the figure
       if (p.id === me) g.style.pointerEvents = 'none';  // own figure: clicks fall through to nothing
       g.addEventListener('mouseenter', e => { if (!touchPtr) onFigHover(p.id, e); });
@@ -587,8 +598,21 @@ export function createBoard(svg, opts) {
       const ring = g.querySelector('.team-ring');
       ring.setAttribute('class', 'team-ring' + (team === 0 || team === 1 ? ' t' + team : ''));
       ring.style.display = team === 0 || team === 1 ? '' : 'none';
+      renderSkin(p);
       renderBadges(p);
     });
+  }
+  // Infection: an infected player wears the zombie skin at player size (HP bar of INFECT_HP, seat label).
+  const INF_K = FIG_R / ZOMBIE_R;
+  function renderSkin(p) {
+    const g = figEls[p.id], inf = infected(p.id), skin = g.querySelector('.inf-skin');
+    g.querySelector('.h-skin').style.display = inf ? 'none' : '';
+    g.classList.toggle('infected', inf);
+    clear(skin);
+    if (!inf) return;
+    drawZombieToken(el('g', { transform: 'scale(' + INF_K + ')' }, skin), Math.max(0, p.hp), G.INFECT_HP || 4);
+    el('circle', { r: FIG_R + 1, 'class': 'inf-seat', stroke: figColor(p.id) }, skin);   // seat colour
+    el('text', { y: FIG_R + 16, 'class': 'inf-label', style: 'fill:' + figColor(p.id) }, skin, p.id === me ? tr('you') : String(p.id + 1));
   }
   function renderBadges(p) {
     const g = figEls[p.id].querySelector('.badges');
@@ -663,10 +687,14 @@ export function createBoard(svg, opts) {
     const r = walkable();
     const j = jumpSet();
     const k = strikeSet();
+    // infection: an infected actor's walk targets holding a human get a red ring
+    const humanAt = {};
+    if (act && meInfected()) S.players.forEach(p => { if (p.alive && p.id !== me && !infected(p.id)) humanAt[p.node] = true; });
     Object.keys(nodeEls).forEach(id => {
       const strike = k[id] !== undefined;
       const walk = r[id] !== undefined && !strike;
       nodeEls[id].classList.toggle('reach', walk);
+      nodeEls[id].classList.toggle('reach-human', walk && !!humanAt[id]);
       nodeEls[id].classList.toggle('strike', strike);
       nodeEls[id].classList.toggle('jump', !walk && !strike && !!j[id]);
     });
@@ -674,6 +702,8 @@ export function createBoard(svg, opts) {
       const other = p.id !== me && act && p.alive;
       figEls[p.id].classList.toggle('target', other && !strikeMode() && G.canShoot(S, me, p.id));
       figEls[p.id].classList.toggle('strike', other && (k[p.node] !== undefined || canStrikeHere(p.id)));
+      figEls[p.id].classList.toggle('bite', other && biteable(p.id));
+      figEls[p.id].classList.toggle('walkto', other && !biteable(p.id) && walkOnto(p.id) !== undefined);
     });
     (S.zombies || []).forEach(z => {
       const g = zEls[z.id], tid = 'z' + z.id;
@@ -720,7 +750,7 @@ export function createBoard(svg, opts) {
     if (S) {
       const own = me >= 0 && figEls[me] ? figEls[me].querySelector('text') : null;   // token label
       if (own) own.textContent = tr('you');
-      S.players.forEach(p => { if (figEls[p.id]) renderBadges(p); });
+      S.players.forEach(p => { if (figEls[p.id]) { renderSkin(p); renderBadges(p); } });
     }
     hideTip();
   }
@@ -799,7 +829,7 @@ export function createBoard(svg, opts) {
       const n = m.until - S.round;
       const name = opts.name ? opts.name(m.owner) : String(m.owner + 1);
       if (m.owner === me) {
-        const key = !m.hidden || S.mode === 'coop' ? 'tip_mine_own' : S.mode === 'teams' ? 'tip_mine_own_hidden_team' : 'tip_mine_own_hidden';
+        const key = !m.hidden || S.mode === 'coop' ? 'tip_mine_own' : S.mode === 'teams' || S.mode === 'infection' ? 'tip_mine_own_hidden_team' : 'tip_mine_own_hidden';
         lines.push([['warn', tr(key, { n })]]);
       } else if (allyOf(m.owner)) lines.push([tr('tip_mine_ally', { name, n })]);
       else lines.push([['b', tr('tip_mine', { name, n })]]);
@@ -873,8 +903,24 @@ export function createBoard(svg, opts) {
     const b = G.baseAt(S, pid);
     if (b) lines.push([tr('tip_base', { bonus: tr('base_' + b + '_bonus'), eff: tr('base_' + b + '_eff') })]);
     const ally = pid !== me && (S.mode === 'coop' || allyOf(pid));
+    if (infected(pid)) lines.push([tr('tip_infected')]);
     if (ally) lines.push([tr('tip_ally')]);
-    if (pid !== me && canAct() && !ally) {
+    if (pid !== me && canAct() && !ally && meInfected()) {
+      // infected actor on a human: bite (same node) or walk onto it
+      const cap = G.INFECT_BITE_CAP || 2, bites = S.bites || 0, w = walkOnto(pid);
+      if (biteable(pid)) lines.push([['b', tr('tip_bite', { left: S.actions - 1, n: cap - bites - 1 })]]);
+      else if (p.node === S.players[me].node && bites >= cap) lines.push([['warn', tr('tip_bite_cap', { n: cap })]]);
+      else if (p.node === S.players[me].node) lines.push([['warn', tr('tip_no_actions')]]);
+      else if (w !== undefined) {
+        lines.push([tr('tip_inf_walk', { cost: w, left: S.actions - w })]);
+        const path = G.movePath ? G.movePath(S, me, p.node) : G.shortestPath(map, S.players[me].node, p.node);
+        el('polyline', { points: path.map(nid => { const q = nodePos(nid); return q.x + ',' + q.y; }).join(' '), 'class': 'hover-path' }, L.path);
+        if (path.slice(1).some(nid => trapAt(nid, visibleMines()))) lines.push([['warn', tr('tip_move_mine')]]);
+      } else {
+        const d = G.distances(map, S.players[me].node)[p.node];
+        lines.push([['warn', G.occupied(S, p.node) && figuresHere(p.node) > 1 ? tr('tip_occupied') : tr('tip_unreachable', { n: d })]]);
+      }
+    } else if (pid !== me && canAct() && !ally) {
       const sk = strikeSet()[p.node];
       if (sk !== undefined) {
         lines.push([['b', tr('tip_strike', { cost: sk, dmg: G.SWORD_DMG || 2, left: S.actions - (sk - Math.min(sk, S.freeMoves || 0)) })]]);
@@ -903,9 +949,16 @@ export function createBoard(svg, opts) {
     showTip(lines, e);
   }
 
+  function figuresHere(nid) { return S.players.filter(q => q.alive && q.node === nid).length; }
   // Click on an enemy: a shot. In strike mode a sword strike (walk onto it / in place); Shift+click shoots there.
   function onFigClick(pid, e) {
     if (!canAct() || pid === me) return;
+    // infection, infected actor: a co-located human is bitten, a reachable one walked onto (never a shot)
+    if (meInfected()) {
+      if (biteable(pid) && opts.onBite) { clearHover(); opts.onBite(pid); }
+      else if (walkOnto(pid) !== undefined) { clearHover(); opts.onNode(S.players[pid].node); }
+      return;
+    }
     if (strikeMode() && !(e && e.shiftKey)) {
       if (strikeSet()[S.players[pid].node] !== undefined) { clearHover(); opts.onNode(S.players[pid].node); }
       else if (canStrikeHere(pid) && opts.onStrike) { clearHover(); opts.onStrike(pid); }
@@ -995,7 +1048,7 @@ export function createBoard(svg, opts) {
     S.players.forEach(p => {
       const fg = figEls[p.id];
       if (!p.alive || !fg || fg.style.display === 'none') return;
-      if (actionable && (p.id === me || !(fg.classList.contains('target') || fg.classList.contains('strike')))) return;
+      if (actionable && (p.id === me || !['target', 'strike', 'bite', 'walkto'].some(c => fg.classList.contains(c)))) return;
       const q = figPlace(p.id);
       out.push({ x: q.x, y: q.y, r: FIG_R * q.k, tgt: true, act: e => onFigClick(p.id, e), hover: e => onFigHover(p.id, e) });
     });
@@ -1305,6 +1358,58 @@ export function createBoard(svg, opts) {
     if (destroyed) return;
     ring.remove();
   }
+  // ---- infection animations (the next render() redraws everything from the state)
+  const INF_PULSE_MS = 600;
+  function pulseAt(pos) { return el('circle', { cx: pos.x, cy: pos.y, r: FIG_R + 6, 'class': 'inf-pulse' }, L.fx); }
+  // Bite: the human flashes, "BITE −1" / shield text; its HP drops in place (a conversion follows as 'infect').
+  async function playBite(ev) {
+    const t = S.players[ev.target], fg = figEls[ev.target];
+    if (!t || !fg) return;
+    const b = figPlace(ev.target);
+    const txt = el('text', { x: b.x, y: b.y - FIG_R - 14, 'class': 'shot-text ' + (ev.shielded ? 'shield' : 'hit') }, L.fx,
+      ev.shielded ? tr('shot_bite_shielded') : tr('shot_bite', { dmg: ev.damage }));
+    if (!ev.shielded) { fg.classList.remove('flash'); void fg.getBoundingClientRect(); fg.classList.add('flash'); }
+    await sleep(Z_HIT_MS * 2);
+    if (destroyed) return;
+    txt.remove();
+    fg.classList.remove('flash');
+    t.hp = Math.max(0, t.hp - (ev.damage || 0));
+  }
+  // A human converts on its node: green pulse, re-skinned as infected.
+  async function playInfect(ev) {
+    const p = S.players[ev.pid];
+    if (!p) return;
+    Object.assign(p, { team: G.TEAM_I === undefined ? 1 : G.TEAM_I, alive: true, hp: G.INFECT_HP || 4, epic: null, shield: false, weapon: false, burst: 0, mines: 0, speed: [] });
+    const ring = pulseAt(figPlace(ev.pid));
+    renderFigs();
+    renderInteractive();
+    await sleep(INF_PULSE_MS);
+    if (destroyed) return;
+    ring.remove();
+  }
+  // A killed infected goes down (hidden until it rises).
+  async function playInfectDown(ev) {
+    const p = S.players[ev.pid], fg = figEls[ev.pid];
+    if (!p || !fg) return;
+    fg.classList.add('dying');
+    await sleep(360);
+    if (destroyed) return;
+    fg.classList.remove('dying');
+    p.alive = false;
+    fg.style.display = 'none';
+    placeFigs();
+  }
+  // A down infected rises on its respawn node: green pulse.
+  async function playInfectRise(ev) {
+    const p = S.players[ev.pid];
+    if (!p || !nodes[ev.node]) return;
+    Object.assign(p, { node: ev.node, alive: true, hp: G.INFECT_HP || 4 });
+    renderFigs();
+    const ring = pulseAt(figPlace(ev.pid));
+    await sleep(INF_PULSE_MS);
+    if (destroyed) return;
+    ring.remove();
+  }
   function removeDrop(node, type) {
     const i = S.drops.findIndex(d => d.node === node && d.type === type);
     if (i >= 0) { S.drops.splice(i, 1); renderDrops(); }
@@ -1321,6 +1426,10 @@ export function createBoard(svg, opts) {
     if (ev.type === 'mineHit') return playMineHit(ev);
     if (ev.type === 'mineSet') return playMineSet(ev);
     if (ev.type === 'epicLand') return playEpicLand(ev);
+    if (ev.type === 'bite') return playBite(ev);
+    if (ev.type === 'infect') return playInfect(ev);
+    if (ev.type === 'infectDown') return playInfectDown(ev);
+    if (ev.type === 'infectRise') return playInfectRise(ev);
     if (ev.type === 'zombieMove') return playZombieMove(ev);
     if (ev.type === 'zombieHit') return playZombieHit(ev);
     if (ev.type === 'zombieMine') return playZombieMine(ev);

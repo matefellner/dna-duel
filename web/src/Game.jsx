@@ -7,7 +7,7 @@ import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
 import { createBoard, bonusList, describeNode, BASES, ITEMS, figColor, boltPath, chevronPath, crossPath, shieldPath, drawItem, drawEpic } from './board.js';
 import { openTutorial } from './tutorial.js';
 import { useLang } from './i18n.js';
-import { coopResult, teamsResult, teamOutcome } from './teams.mjs';
+import { coopResult, teamsResult, teamOutcome, infectionResult, infectionOutcome, infectionRows } from './teams.mjs';
 import './game.css';
 
 const G = globalThis;          // buildMap, baseAt, jumpTargets, canPlaceMine, epicOf, canSwordStrike (rules.js)
@@ -18,6 +18,10 @@ const LOG_MAX = 200;
 const PIPS = 8;                // 2d4: at most 8 actions
 const RECORD_KEY = 'dnaMp.coopBest';   // local co-op record (best rounds survived) of this browser
 const isZid = tid => typeof tid === 'string' && tid[0] === 'z';
+// Infection: pid is infected (alive or down) in state st (rules.js isInfected: team TEAM_I in mode 'infection').
+const isInf = (st, pid) => !!st && !!G.isInfected && G.isInfected(st, pid);
+// Infection: the human sharing the local infected's node that it may bite now, or -1.
+const biteTarget = (st, me) => !st || !G.canBite ? -1 : st.players.findIndex(p => G.canBite(st, me, p.id));
 
 function readRecord() {
   try { const r = JSON.parse(localStorage.getItem(RECORD_KEY) || 'null'); return r && typeof r.rounds === 'number' ? r : null; } catch { return null; }
@@ -58,8 +62,17 @@ function BonusIcon({ b }) {
 }
 
 // Player list order: teams mode groups the list (own team first with "Your team" / "Opponents" headers;
-// spectators "Team 1" / "Team 2"); other modes keep seat order. Header rows are { head, team }.
+// spectators "Team 1" / "Team 2"); infection groups Humans, then Infected (faction from players[i].team);
+// other modes keep seat order. Header rows are { head, team }.
 function playerOrder(s, me, teams) {
+  if (s.mode === 'infection') {
+    const out = [];
+    [0, 1].forEach(tm => {
+      const ps = s.players.filter(p => (isInf(s, p.id) ? 1 : 0) === tm);
+      if (ps.length) out.push({ head: tm ? 'inf_team_infected' : 'inf_team_humans', team: tm }, ...ps);
+    });
+    return out;
+  }
   if (!teams) return s.players;
   const mine = me >= 0 && s.players[me] ? s.players[me].team : null;
   const first = mine === 1 ? 1 : 0;
@@ -98,9 +111,11 @@ function snap(st, pid) {
 // snapshots). They are turned into plain text at render time with the current t (never HTML:
 // player names are user input). ctx = { t, map, me, seats }.
 // Roll text of a turn: the 2d4 pair "3+4=7" when known, then the shield penalty if any.
+// Infected turns roll steps: 2d4 (lone) or 1d4 + INFECT_PACK_PLUS, shown as "3+1=4" (data.plus).
 function rollText(data, tr) {
   const { roll, actions, shield, dice } = data;
-  const r = dice ? tr('dice_pair', { a: dice[0], b: dice[1], sum: roll }) : roll;
+  const r = dice ? tr('dice_pair', { a: dice[0], b: dice.length > 1 ? dice[1] : data.plus, sum: roll }) : roll;
+  if (data.steps) return tr('log_roll_steps', { roll: r, n: actions });
   if (!shield) return dice ? tr('log_roll_dice', { roll: r, n: actions }) : tr('log_roll_plain', { n: actions });
   return actions < roll ? tr('log_roll_shield_reduced', { roll: r, n: actions }) : tr('log_roll_shield_min', { roll: r, n: actions });
 }
@@ -173,6 +188,15 @@ function renderLogEntry(entry, ctx) {
     if (w === me) return tr('log_over_you');
     return tr('log_over_other', { name: nm(w, data.who) });
   }
+  // infection
+  if (tag === 'bite') {
+    const outcome = !data.shielded ? tr('log_sword_dmg', { dmg: data.damage }) : tr(data.epicShield ? 'log_bite_epic_shielded' : 'log_bite_shielded');
+    return tr('log_bite', { name: nm(data.pid, data.who), target: nm(data.target, data.tgt), outcome });
+  }
+  if (tag === 'infect') return data.pid === me ? tr('log_infect_you') : tr('log_infect', { name: nm(data.pid, data.who) });
+  if (tag === 'infDown') return tr(you('log_inf_down', data.pid), { name: nm(data.pid, data.who), by: nm(data.by, data.bw) });
+  if (tag === 'infRise') return data.pid === me ? tr('log_inf_rise_you') : tr('log_inf_rise', { name: nm(data.pid, data.who) });
+  if (tag === 'overInf') return tr(data.key, { n: data.n });
   if (tag === 'overTeam') return data.winTeam === 0 || data.winTeam === 1 ? tr('log_over_team', { n: data.winTeam + 1 }) : tr('end_match_over');
   if (tag === 'newmatch') return tr('log_newmatch_mp', { you: tr('you') });
   // co-op: zombie lines (one per attacking zombie, spawns / vanished drops merged per message)
@@ -281,12 +305,15 @@ export default function Game({ room, code, onLeave }) {
       strikeMode: () => !!L.strikeMode,
       onNode: id => { if (L.strikeMode) { L.strikeMode = false; setStrikeMode(false); } intent({ t: 'move', to: id }); },
       onFig: pid => intent({ t: 'shoot', target: pid }),
+      onBite: pid => intent({ t: 'bite', target: pid }),
       onStrike: pid => { L.strikeMode = false; setStrikeMode(false); intent({ t: 'strike', target: pid }); },
       onJump: id => { L.jumpMode = false; setJumpMode(false); intent({ t: 'jump', to: id }); }
     });
     // Space / "Mine" button: drop a mine on the own node (rules.canPlaceMine decides, the server too).
     L.mine = () => { if (canAct() && G.canPlaceMine && G.canPlaceMine(shown, L.me)) intent({ t: 'mine' }); };
     L.canMine = () => canAct() && !!G.canPlaceMine && G.canPlaceMine(shown, L.me);
+    // B / "Bite" button (infection): bite the human sharing the own node (rules.canBite decides, the server too).
+    L.bite = () => { if (!canAct()) return; const tid = biteTarget(shown, L.me); if (tid >= 0) intent({ t: 'bite', target: tid }); };
     boardRef.current = board;
 
     function pushLog(entries) {
@@ -348,9 +375,13 @@ export default function Game({ room, code, onLeave }) {
       if (ev.type === 'dropPick') { pushLog([{ tag: 'dpick', data: { pid, who, item: ev.item }, cls: 'sys' }]); return; }
       if (ev.type === 'turn') {
         const p = st.players[pid];
-        const shield = !!(p && p.shield) || ev.actions < ev.roll;
-        const dice = Array.isArray(st.lastDice) && st.lastDice.length === 2 && st.lastDice[0] + st.lastDice[1] === ev.roll ? st.lastDice.slice() : null;
-        const data = { pid, who, roll: ev.roll, actions: ev.actions, shield, dice };
+        const inf = isInf(st, pid);
+        const shield = !inf && (!!(p && p.shield) || ev.actions < ev.roll);
+        const ld = Array.isArray(st.lastDice) ? st.lastDice : [];
+        const plus = G.INFECT_PACK_PLUS || 1;
+        const dice = ld.length === 2 && ld[0] + ld[1] === ev.roll ? ld.slice()
+          : inf && ld.length === 1 && ld[0] + plus === ev.roll ? ld.slice() : null;
+        const data = { pid, who, roll: ev.roll, actions: ev.actions, shield, dice, steps: inf, plus: dice && dice.length === 1 ? plus : undefined };
         pushLog([{ tag: 'turn', data, cls: 'sys' }]);
         showDie('turn', data);
       } else if (ev.type === 'move') {
@@ -364,7 +395,7 @@ export default function Game({ room, code, onLeave }) {
         const data = { pid, who, target: ev.target, tgt, roll: ev.roll, hit: ev.hit, shielded: ev.shielded, damage: ev.damage, burst: ev.burst,
           epicBurst: !!ev.epicBurst, epicShield: !!ev.epicShield };
         pushLog([{ tag: 'shot', data, cls: ev.hit && !ev.shielded ? 'hit' : '' }]);
-        if (ev.kills) pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
         showDie('shot', data);
         delete absorbed[ev.target];
       } else if (ev.type === 'jump') {
@@ -389,15 +420,15 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'epicVanish', data: { node: ev.node, cat: ev.cat, tier: ev.tier }, cls: 'sys' }]);
       } else if (ev.type === 'mineSet') {
         // co-op: hidden mines are seen by the whole team, so the log does not say "only you see it"
-        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' }, cls: 'sys' }]);
+        pushLog([{ tag: 'mineSet', data: { pid, who, node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' || st.mode === 'infection' }, cls: 'sys' }]);
       } else if (ev.type === 'mineGone') {
-        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' }, cls: 'sys' }]);
+        pushLog([{ tag: 'mineGone', data: { owner: ev.owner, ow: snap(st, ev.owner), node: ev.node, hidden: !!ev.hidden && st.mode !== 'coop', team: st.mode === 'teams' || st.mode === 'infection' }, cls: 'sys' }]);
       } else if (ev.type === 'swordHit') {
         const tgt = snap(st, ev.target);
         const data = { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] };
         delete absorbed[ev.target];
         pushLog([{ tag: 'swordHit', data, cls: ev.shielded ? '' : 'hit' }]);
-        if (ev.kills) pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid: ev.target, who: tgt }, cls: 'big' }]);
       } else if (ev.type === 'swordStep') {
         pushLog([{ tag: 'swordStep', data: { pid, who, to: ev.to }, cls: 'sys' }]);
       } else if (ev.type === 'mineHit') {
@@ -405,7 +436,7 @@ export default function Game({ room, code, onLeave }) {
           shielded: !!ev.shielded, hidden: !!ev.hidden, epicShield: !!absorbed[pid] };
         delete absorbed[pid];
         pushLog([{ tag: 'mineHit', data, cls: ev.shielded ? '' : 'hit' }]);
-        if (ev.kills) pushLog([{ tag: 'elim', data: { pid, who }, cls: 'big' }]);
+        if (ev.kills && st.mode !== 'infection') pushLog([{ tag: 'elim', data: { pid, who }, cls: 'big' }]);
       } else if (ev.type === 'timeout') {
         pushLog([{ tag: 'timeout', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'botTakeover') {
@@ -414,6 +445,19 @@ export default function Game({ room, code, onLeave }) {
         pushLog([{ tag: 'humanBack', data: { pid, who }, cls: 'sys' }]);
       } else if (ev.type === 'over' && ev.result && ev.result.mode === 'coop') {
         pushLog([{ tag: 'zover', data: { rounds: ev.result.rounds, zombiesKilled: ev.result.zombiesKilled }, cls: 'big' }]);
+      } else if (ev.type === 'bite') {
+        const tgt = snap(st, ev.target);
+        pushLog([{ tag: 'bite', data: { pid, who, target: ev.target, tgt, damage: ev.damage, shielded: !!ev.shielded, epicShield: !!absorbed[ev.target] }, cls: ev.shielded ? '' : 'hit' }]);
+        delete absorbed[ev.target];
+      } else if (ev.type === 'infect') {
+        pushLog([{ tag: 'infect', data: { pid, who }, cls: 'big' }]);
+      } else if (ev.type === 'infectDown') {
+        pushLog([{ tag: 'infDown', data: { pid, who, by: ev.by, bw: snap(st, ev.by) }, cls: ev.by === L.me ? 'big' : 'hit' }]);
+      } else if (ev.type === 'infectRise') {
+        pushLog([{ tag: 'infRise', data: { pid, who }, cls: 'sys' }]);
+      } else if (ev.type === 'over' && ev.result && ev.result.mode === 'infection') {
+        const o = infectionOutcome(ev.result, L.me);
+        if (o) pushLog([{ tag: 'overInf', data: { key: o.key, n: o.n }, cls: 'big' }]);
       } else if (ev.type === 'over' && ev.result && ev.result.mode === 'teams') {
         pushLog([{ tag: 'overTeam', data: { winTeam: ev.result.winTeam }, cls: 'big' }]);
       } else if (ev.type === 'over') {
@@ -545,6 +589,7 @@ export default function Game({ room, code, onLeave }) {
       L.intent = null;
       L.gateChanged = null;
       L.mine = null;
+      L.bite = null;
     };
   }, [map]);   // not lang: a switch must not reset the session (log, pending, auto-end)
 
@@ -555,7 +600,7 @@ export default function Game({ room, code, onLeave }) {
   useEffect(() => { if (live.current.gateChanged) live.current.gateChanged(); }, [tutOpen, room.status, me, busy, pending, jumpMode, strikeMode]);
 
   // Keys: Space = mine (intercepted only while a mine can be placed; otherwise a focused button gets it),
-  // J = jump toggle, K = strike toggle, Esc = leave jump / strike mode.
+  // J = jump toggle, K = strike toggle, B = bite (infection), Esc = leave jump / strike mode.
   useEffect(() => {
     const isSpace = e => e.code === 'Space' || e.key === ' ';
     const skip = e => {
@@ -572,6 +617,7 @@ export default function Game({ room, code, onLeave }) {
         if (canMineNow) { e.preventDefault(); if (!e.repeat && live.current.mine) live.current.mine(); }
       } else if ((e.key === 'j' || e.key === 'J') && !e.repeat) { if (live.current.toggleJump) live.current.toggleJump(); }
       else if ((e.key === 'k' || e.key === 'K') && !e.repeat) { if (live.current.toggleStrike) live.current.toggleStrike(); }
+      else if ((e.key === 'b' || e.key === 'B') && !e.repeat) { if (live.current.bite) live.current.bite(); }
       else if (e.key === 'Escape' && live.current.jumpMode) { live.current.jumpMode = false; setJumpMode(false); }
       else if (e.key === 'Escape' && live.current.strikeMode) { live.current.strikeMode = false; setStrikeMode(false); }
     }
@@ -693,6 +739,14 @@ export default function Game({ room, code, onLeave }) {
   const isHost = me >= 0 && room.hostSeat === me;
   const coop = (s ? s.mode : room.mode) === 'coop';
   const teams = (s ? s.mode : room.mode) === 'teams';
+  const infection = (s ? s.mode : room.mode) === 'infection';
+  // infection: the local seat's faction now (players[me].team, never room seat.team), the bite on offer, the end result
+  const infMe = infection && me >= 0 && isInf(s, me);
+  const biteTid = infMe && myTurnOpen ? biteTarget(s, me) : -1;
+  const biteCap = G.INFECT_BITE_CAP || 2;
+  const humanHere = infMe && myP && myP.alive && s.players.some(p => p.id !== me && p.alive && !isInf(s, p.id) && p.node === myP.node);
+  const infRes = infection && isOver ? infectionResult(room, s) : null;
+  const infOut = infRes ? infectionOutcome(infRes, me) : null;
   const zphase = !!(s && s.zphase && s.over === null);
   const result = coop && isOver ? coopResult(room, s) : null;
   // teams: outcome from the match result's teams (seat.team may already be changed for the rematch)
@@ -700,6 +754,7 @@ export default function Game({ room, code, onLeave }) {
   const endTitle = isOver
     ? (coop ? t('coop_end_title', { n: result ? result.rounds : 0 })
        : teams ? (teamOut ? t(teamOut.key, { n: teamOut.n }) : t('end_match_over'))
+       : infection ? (infOut ? t(infOut.key, { n: infOut.n }) : t('end_match_over'))
        : winner === null || winner === undefined ? t('end_bots_win')
        : winner === me ? t('end_you_win')
        : t('end_other_win', { name: pname(winner) }))
@@ -717,7 +772,7 @@ export default function Game({ room, code, onLeave }) {
   if (s) {
     if (isOver) status = endTitle + '.';
     else if (zphase) status = t('status_zombies');
-    else if (s.turn === me) status = myTurnOpen ? (jumpOn ? t('status_jump_mode') : strikeOn ? t('status_strike_mode') : t('status_your_turn')) : t('status_your_turn_wait');
+    else if (s.turn === me) status = myTurnOpen ? (jumpOn ? t('status_jump_mode') : strikeOn ? t('status_strike_mode') : t(infMe ? 'status_your_turn_inf' : 'status_your_turn')) : t('status_your_turn_wait');
     else status = t('status_their_turn', { name: pname(s.turn) });
   }
   const secs = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
@@ -738,6 +793,8 @@ export default function Game({ room, code, onLeave }) {
     </div>
   ) : null;
   const myKills = coop && s && s.stats && me >= 0 ? (s.stats.kills && s.stats.kills[me]) || 0 : null;
+  function doBite() { if (live.current.bite) live.current.bite(); }
+  const infCount = infection && s ? s.players.filter(p => isInf(s, p.id)).length : 0;
   function endTurn() { if (live.current.intent) live.current.intent({ t: 'end' }); }
 
   return (
@@ -766,7 +823,18 @@ export default function Game({ room, code, onLeave }) {
               {myKills !== null && <span>{t('coop_my_kills')} <b>{myKills}</b></span>}
             </div>
           )}
-          {meDead && !isOver && <div className="meta">{t(mateAlive ? 'teams_you_out' : 'dead_spectating')}</div>}
+          {infection && s && !isOver && (
+            <>
+              {me >= 0 && s.players[me] && (
+                <div className={'inf-role' + (infMe ? ' infected' : '')}>{infMe ? t('inf_role_infected') : t('inf_role_human', { n: G.INFECT_ROUNDS })}</div>
+              )}
+              <div className="coop-stats inf-stats">
+                <span>{t('inf_status', { r: s.round, n: G.INFECT_ROUNDS, h: s.players.length - infCount, i: infCount })}</span>
+                <span className="zcount">{t(infCount <= 1 ? 'inf_lone_chip' : 'inf_pack_chip')}</span>
+              </div>
+            </>
+          )}
+          {meDead && !isOver && <div className="meta">{t(infMe ? 'inf_down_you' : mateAlive ? 'teams_you_out' : 'dead_spectating')}</div>}
           {spectator && !isOver && <div className="meta">{t('spectating')}</div>}
           {/* actbar: the turn controls. Desktop: display: contents (same layout as before, ordered by CSS);
               phones: a fixed bottom bar (portrait) or a sticky panel footer (landscape). */}
@@ -777,7 +845,12 @@ export default function Game({ room, code, onLeave }) {
             </div>
           )}
           <div className="row">
-            {die && die.tag === 'turn' && die.data.dice ? (
+            {die && die.tag === 'turn' && die.data.dice && die.data.dice.length === 1 ? (
+              <div className="dice-pair pop" key={die.n} aria-label={t('dice_pair', { a: die.data.dice[0], b: die.data.plus, sum: die.value })}>
+                <div className="die small">{die.data.dice[0]}</div>
+                <span className="dice-sum">+{die.data.plus} = <b>{die.value}</b></span>
+              </div>
+            ) : die && die.tag === 'turn' && die.data.dice ? (
               <div className="dice-pair pop" key={die.n} aria-label={t('dice_pair', { a: die.data.dice[0], b: die.data.dice[1], sum: die.value })}>
                 <div className="die small">{die.data.dice[0]}</div>
                 <span className="dice-sum">+</span>
@@ -791,7 +864,7 @@ export default function Game({ room, code, onLeave }) {
           </div>
           {s && (
             <div className="row between">
-              <div className="actions">{t('lbl_actions')} <b>{s.actions}</b>
+              <div className="actions">{t(infection && isInf(s, s.turn) ? 'lbl_steps' : 'lbl_actions')} <b>{s.actions}</b>
                 <span className="pips">
                   {Array.from({ length: Math.max(PIPS, s.actions) }, (_, i) => <i key={i} className={i < s.actions ? 'on' : ''} />)}
                   {Array.from({ length: s.freeMoves || 0 }, (_, i) => <i key={'f' + i} className="free" title={t('pip_free_title')} />)}
@@ -802,15 +875,20 @@ export default function Game({ room, code, onLeave }) {
             </div>
           )}
           <div className="buttons">
-            {!spectator && hasJump && (
+            {!spectator && humanHere && (
+              <button type="button" className="bite-btn" disabled={biteTid < 0} onClick={doBite} title={t('btn_bite_title')}>
+                {t('btn_bite', { n: Math.max(0, biteCap - (s.bites || 0)) })}<kbd>B</kbd>
+              </button>
+            )}
+            {!spectator && !infMe && hasJump && (
               <button type="button" className="toggle" aria-pressed={jumpOn} disabled={!myTurnOpen || !jumpable.length}
                 onClick={toggleJump} title={t('btn_jump_title')}>{t('btn_jump')}<kbd>J</kbd></button>
             )}
-            {!spectator && hasSword && (
+            {!spectator && !infMe && hasSword && (
               <button type="button" className="toggle" aria-pressed={strikeOn} disabled={!myTurnOpen || !strikeable}
                 onClick={toggleStrike} title={t('btn_strike_title')}>{t('btn_strike')}<kbd>K</kbd></button>
             )}
-            {!spectator && mineCount > 0 && (
+            {!spectator && !infMe && mineCount > 0 && (
               <button type="button" disabled={!canMine} onClick={placeMine} title={t('btn_mine_title')}>
                 {t('btn_mine', { n: mineCount })}<kbd>{t('key_space')}</kbd>
               </button>
@@ -827,18 +905,20 @@ export default function Game({ room, code, onLeave }) {
                 const b = p.alive ? G.baseAt(s, p.id) : null;
                 const extras = [];
                 if (b) extras.push(t('base_' + b + '_bonus') + ': ' + t('base_' + b + '_eff'));
-                if (!p.alive) extras.push(t('player_dead'));
+                const pInf = infection && isInf(s, p.id);
+                if (!p.alive) extras.push(t(pInf ? 'inf_down' : 'player_dead'));
                 const chips = bonusList(s, p, t, me);
                 const h = Math.max(0, p.hp);
                 return (
                   <li key={p.id} className={!p.alive ? 'dead' : active ? 'active' : ''}>
-                    <span className={'chip' + (teams && (p.team === 0 || p.team === 1) ? ' team-' + p.team : '')} style={{ background: figColor(p.id) }}>{p.id === me ? t('you') : p.id + 1}</span>
+                    <span className={'chip' + (teams && (p.team === 0 || p.team === 1) ? ' team-' + p.team : '') + (pInf ? ' inf' : '')} style={{ background: figColor(p.id) }}>{p.id === me ? t('you') : p.id + 1}</span>
                     <div>
                       <div>
                         {pname(p.id)}
                         {p.id === me && p.name ? <span className="meta"> ({p.name})</span> : null}
                         {p.human && !p.isBot && seat && !seat.connected ? <span className="meta"> {t('reconnecting_tag')}</span> : null}
                         {coop && s.stats ? <span className="kills" title={t('kills_title')}>{t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 })}</span> : null}
+                        {infection && s.stats ? <span className="kills" title={t('kills_inf_title')}>{t('kills_short', { n: (s.stats.kills && s.stats.kills[p.id]) || 0 })}</span> : null}
                       </div>
                       <div className="bonuses">
                         {chips.map(x => (
@@ -848,7 +928,7 @@ export default function Game({ room, code, onLeave }) {
                         {!chips.length && !extras.length ? <span className="meta">{' '}</span> : null}
                       </div>
                     </div>
-                    <span className="hp" title={t('hp_title', { n: h })}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, (G.MAX_HP || 5) - h))}</span></span>
+                    <span className="hp" title={t('hp_title', { n: h })}>{'♥'.repeat(h)}<span className="empty">{'♥'.repeat(Math.max(0, (pInf ? G.INFECT_HP || 4 : G.MAX_HP || 5) - h))}</span></span>
                   </li>
                 );
               })}
@@ -886,6 +966,22 @@ export default function Game({ room, code, onLeave }) {
                   ))}
                 </ul>
                 {record && <p className={'coop-record' + (record.isNew ? ' new' : '')}>{record.isNew ? t('coop_new_record', { n: record.best }) : t('coop_record', { n: record.best })}</p>}
+              </>
+            ) : infection && infRes ? (
+              <>
+                {infOut && infOut.you && <p className={'inf-you' + (infRes.won[me] ? ' won' : '')}>{t(infOut.you)}</p>}
+                <ul className="coop-result inf-result">
+                  {infectionRows(infRes).map(r => (
+                    <li key={r.pid} className={r.won ? 'won' : ''}>
+                      <span>
+                        <span className={'chip' + (r.team === 1 ? ' inf' : '')} style={{ background: figColor(r.pid), display: 'inline-flex', verticalAlign: 'middle', marginRight: 6 }}>{r.pid === me ? t('you') : r.pid + 1}</span>
+                        {r.pid === me ? ((room.seats[r.pid] && room.seats[r.pid].name) || pname(r.pid)) : pname(r.pid)}
+                        <span className="meta"> · {r.first ? t('inf_res_first') : r.infectedAt !== null ? t('inf_res_infected_at', { r: r.infectedAt }) : t('inf_res_human')}</span>
+                      </span>
+                      <b>{t('inf_res_row', { s: r.survived, k: r.kills, b: r.bites })}</b>
+                    </li>
+                  ))}
+                </ul>
               </>
             ) : (
               <p>{meDead ? t('end_you_dead') : t('end_match_over')} {s ? t('end_round', { n: s.round }) : ''}</p>

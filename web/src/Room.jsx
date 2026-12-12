@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { subscribe, getSnapshot, send, getStoredName, setStoredName, getToken, clearError, leaveRoom as netLeave, joinRoom, setRoomMode, setTeam } from './net.js';
-import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch } from './Theme.jsx';
+import Theme, { LangSwitch, Title, ModeBadge, ModeSwitch, modeDesc } from './Theme.jsx';
 import Game from './Game.jsx';
 import { useLang } from './i18n.js';
-import { isCoopResult, isTeamsResult, teamOutcome, teamGroups } from './teams.mjs';
+import { isCoopResult, isTeamsResult, isInfectionResult, teamOutcome, teamGroups, infectionOutcome } from './teams.mjs';
 
 const NAME_RE = /^[\p{L}\p{N} _-]{3,16}$/u;
 const MAX_SEATS = 4;
@@ -240,7 +240,7 @@ export default function Room({ code, navigate }) {
             {isHost
               ? <ModeSwitch mode={room.mode} onPick={m => { clearError(); setRoomMode(m); }} />
               : <ModeBadge mode={room.mode} />}
-            <span className="muted mode-desc">{t('mode_' + (['coop', 'teams'].includes(room.mode) ? room.mode : 'versus') + '_desc')}</span>
+            <span className="muted mode-desc">{modeDesc(t, room.mode)}</span>
           </div>
 
           {ended && (() => {
@@ -248,7 +248,10 @@ export default function Room({ code, navigate }) {
             const res = room.result;
             // the result's own mode decides (the host may already have switched the next match's mode)
             const to = isTeamsResult(res) ? teamOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
-            const winnerLine = to
+            const io = isInfectionResult(res) ? infectionOutcome(res, myIdx < MAX_SEATS ? myIdx : -1) : null;
+            const winnerLine = io
+              ? t(io.key, { n: io.n }) + (io.you ? ' · ' + t(io.you) : '')
+              : to
               ? t(to.key, { n: to.n })
               : isCoopResult(res)
               ? t('coop_end_title', { n: res.rounds })

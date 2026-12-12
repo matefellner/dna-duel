@@ -74,13 +74,15 @@ export function Title({ sub }) {
   );
 }
 
-// Game mode (multiplayer rooms): a small badge, and the host's three-button switch.
-const MODE_LIST = ['versus', 'teams', 'coop'];
+// Game mode (multiplayer rooms): a small badge, and the host's mode switch.
+const MODE_LIST = ['versus', 'teams', 'coop', 'infection'];
 const modeKey = m => (MODE_LIST.includes(m) ? m : 'versus');
+// Mode description; infection's names the survival rounds (rules.js INFECT_ROUNDS, never hard-coded).
+export function modeDesc(t, mode) { return t('mode_' + modeKey(mode) + '_desc', { n: globalThis.INFECT_ROUNDS }); }
 export function ModeBadge({ mode }) {
   const [, , t] = useLang();
   const m = modeKey(mode);
-  return <span className={'mode-badge ' + m} title={t('mode_' + m + '_desc')}>{t('mode_' + m)}</span>;
+  return <span className={'mode-badge ' + m} title={modeDesc(t, m)}>{t('mode_' + m)}</span>;
 }
 // inMenu: rendered inside a role="menu" (lobby create menu): the buttons are menuitemradio items of a group.
 export function ModeSwitch({ mode, onPick, disabled, inMenu }) {
@@ -90,7 +92,7 @@ export function ModeSwitch({ mode, onPick, disabled, inMenu }) {
       {MODE_LIST.map(m => (
         <button key={m} type="button" disabled={disabled}
           {...(inMenu ? { role: 'menuitemradio', 'aria-checked': mode === m } : { 'aria-pressed': mode === m })}
-          title={t('mode_' + m + '_desc')}
+          title={modeDesc(t, m)}
           onClick={() => { if (mode !== m) onPick(m); }}>{t('mode_' + m)}</button>
       ))}
     </div>

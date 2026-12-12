@@ -3874,6 +3874,53 @@ test('web: room team groups', async () => {
   assert.deepStrictEqual(h.map(x => x.team), [0, 1]);
 });
 
+// --- infection: web client result helpers (web/src/teams.mjs) ---
+test('web: infection result read in its own mode; outcome from won[seat]', async () => {
+  const { infectionResult, infectionOutcome, isInfectionResult, coopResult, teamsResult } = await loadTeamsUi();
+  const res = { mode: 'infection', winTeam: 1, rounds: 9, firstInfected: 2, lastVictim: 0, won: [false, true, true, true],
+    teams: [1, 1, 1, 1], infectedAt: [10, 6, 1, 4], kills: [0, 3, 1, 2], bites: [0, 4, 6, 2] };
+  assert.ok(isInfectionResult(res));
+  assert.deepStrictEqual(infectionResult({ result: res }, null), res);
+  // a stored infection result is never read as co-op / teams (host switched the next match's mode)
+  assert.strictEqual(coopResult({ result: res }, null), null);
+  assert.strictEqual(teamsResult({ result: res }, null), null);
+  // and a co-op / teams result is not an infection result
+  assert.strictEqual(infectionResult({ result: { mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] } }, null), null);
+  // infected win: title in the round of the final bite (the last victim's infectedAt); per seat won[]
+  assert.deepStrictEqual(infectionOutcome(res, 1), { key: 'inf_end_infected', n: 10, you: 'inf_end_you_won' });
+  assert.deepStrictEqual(infectionOutcome(res, 0), { key: 'inf_end_infected', n: 10, you: 'inf_end_you_lost' });
+  // spectators: no personal line
+  assert.deepStrictEqual(infectionOutcome(res, -1), { key: 'inf_end_infected', n: 10, you: null });
+  assert.deepStrictEqual(infectionOutcome(res, 4), { key: 'inf_end_infected', n: 10, you: null });
+  // humans win: n = rounds survived; a converted seat lost
+  const hum = { mode: 'infection', winTeam: 0, rounds: 17, firstInfected: 3, lastVictim: 1, won: [true, false, true, false],
+    teams: [0, 1, 0, 1], infectedAt: [null, 8, null, 1], kills: [2, 0, 3, 0], bites: [0, 1, 0, 5] };
+  assert.deepStrictEqual(infectionOutcome(hum, 2), { key: 'inf_end_humans', n: 17, you: 'inf_end_you_won' });
+  assert.deepStrictEqual(infectionOutcome(hum, 1), { key: 'inf_end_humans', n: 17, you: 'inf_end_you_lost' });
+  assert.strictEqual(infectionOutcome(null, 0), null);
+  assert.strictEqual(infectionOutcome({ mode: 'teams', winTeam: 0, teams: [0, 1, 0, 1] }, 0), null);
+  // no server result yet: built from an over infection state (won as rules.infectWon)
+  const st = { mode: 'infection', over: 'end', winTeam: 1, round: 10,
+    players: [{ id: 0, team: 1 }, { id: 1, team: 1 }, { id: 2, team: 1 }, { id: 3, team: 1 }],
+    stats: { firstInfected: 2, lastVictim: 0, roundsSurvived: 9, infectedAt: { 0: 10, 1: 6, 2: 1, 3: 4 },
+      kills: { 0: 0, 1: 3, 2: 1, 3: 2 }, bites: { 0: 0, 1: 4, 2: 6, 3: 2 } } };
+  assert.deepStrictEqual(infectionResult({ result: null }, st), res);
+  assert.strictEqual(infectionResult({ result: null }, Object.assign({}, st, { over: null })), null);
+  assert.strictEqual(infectionResult({ result: null }, Object.assign({}, st, { mode: 'coop' })), null);
+});
+
+test('web: infection end rows ranked by rounds survived as human', async () => {
+  const { infectionRows } = await loadTeamsUi();
+  const hum = { mode: 'infection', winTeam: 0, rounds: 17, firstInfected: 3, lastVictim: 1, won: [true, false, true, false],
+    teams: [0, 1, 0, 1], infectedAt: [null, 8, null, 1], kills: [2, 0, 3, 0], bites: [0, 1, 0, 5] };
+  const rows = infectionRows(hum);
+  assert.deepStrictEqual(rows.map(r => r.pid), [0, 2, 1, 3]);
+  assert.deepStrictEqual(rows.map(r => r.survived), [17, 17, 7, 0]);
+  assert.deepStrictEqual(rows[2], { pid: 1, team: 1, infectedAt: 8, survived: 7, kills: 0, bites: 1, won: false, first: false });
+  assert.strictEqual(rows[3].first, true);
+  assert.deepStrictEqual(infectionRows(null), []);
+});
+
 // --- infection (asymmetric: one infected seat, converts humans) ---
 // infectionState: 4 human seats, mode infection, no items / epics / mines; seats in `inf` are infected
 // (team 1, INFECT_HP), the rest human (team 0, MAX_HP); P0 L0.P, P1 R0.P, P2 L2.P, P3 R2.P, round 5, P0 to act.
