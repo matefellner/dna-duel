@@ -1656,7 +1656,7 @@ function relayAdvance(state) {
 // All infection randomness after newGame comes from state.infectSeed (seedDraw); the step dice from the passed rng.
 // fx: bite { pid, target, damage, shielded, converted } · infect { pid, by, node } · infectDown { pid, by, node }
 //     · infectRise { pid, node } · mineGone { owner, node, hidden, conv: true } (a convert's mines).
-var INFECT_ROUNDS = 17;   // tools/infection-sim.js: humans win 60-63 % on both seeds (plan Execution log)
+var INFECT_ROUNDS = 11;   // Máté 2026-12-12 (was 17: humans won 60-63 % on both seeds, plan Execution log)
 var INFECT_HP = 4;
 var INFECT_BITE_CAP = 2;
 var INFECT_DICE = 2;           // d4 count of every infected turn, whatever the team size ...

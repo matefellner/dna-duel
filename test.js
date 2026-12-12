@@ -4141,7 +4141,7 @@ test('infection: constants and MODES', () => {
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay', 'boss']);
   // INFECT_DICE / INFECT_PLUS replaced the lone 2d4 / pack 1d4+1 split (Máté 2026-12-12: every infected turn 2d4+1)
   assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_DICE,
-    G2.INFECT_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 3, 0, 1]);
+    G2.INFECT_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [11, 4, 2, 2, 1, 3, 0, 1]);   // INFECT_ROUNDS 11 (was 17), Máté 2026-12-12
   assert.strictEqual(G2.INFECT_LONE_DICE, undefined);
   assert.strictEqual(G2.INFECT_PACK_DICE, undefined);
   assert.strictEqual(G2.INFECT_PACK_PLUS, undefined);
@@ -5323,8 +5323,9 @@ test('relay bots: other modes\' bot games hash to the pre-relay-bot recording', 
   const seeds = Array.from({ length: 20 }, (_, i) => 4000 + i);
   assert.strictEqual(botGamesHash(G2, 'coop', seeds), '96121d5c90329de5e176f73b0b77503dda44e3861a09360b22a2ce95903de03d');
   assert.strictEqual(botGamesHash(G2, 'teams', seeds), 'ddc241e91b7e8ed675a3a799782cac7a59fb0b591cec4bf695f3326e2fb24b79');
-  // infection re-recorded 2026-12-12 for the 2d4+1 infected dice (was fed86168… with lone 2d4 / pack 1d4+1)
-  assert.strictEqual(botGamesHash(G2, 'infection', seeds), 'f514feb860c68e8d4fe2e51ab2b0ad0ff2a61ede5495ad27aad15c4e86817da4');
+  // infection re-recorded 2026-12-12 for the 2d4+1 infected dice (was fed86168… with lone 2d4 / pack 1d4+1),
+  // then again for INFECT_ROUNDS 11 (was f514feb8… at 17; Máté 2026-12-12: games now stop at round 11)
+  assert.strictEqual(botGamesHash(G2, 'infection', seeds), '31ff7fa1fcbddc4453968854bfc031120fe2c780b6b481da617620f0fdf2d785');
 });
 
 test('relay bots: constants and profile weights', () => {
