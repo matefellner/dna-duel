@@ -595,6 +595,8 @@ main.game-main {
 .boss-bar[data-flash] { animation: bossflash .6s ease-out 1; }
 @keyframes bossflash { 0% { box-shadow: 0 0 0 0 var(--boss); } 40% { box-shadow: 0 0 0 6px var(--boss-soft); background: var(--boss-soft); } 100% { box-shadow: var(--shadow); } }
 @media (prefers-reduced-motion: reduce) { .boss-bar[data-flash] { animation: none; } .boss-cell i { transition: none; } }
+/* desktop too: the bar would cover the goal ring / "3' end" label on R-strand routes */
+.board-wrap.has-boss { padding-top: 56px; }
 /* phones: the board moves down under the bar so the route's top nodes stay visible */
 @media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
   .boss-bar { top: 4px; padding: 3px 8px 4px; font-size: 12px; }

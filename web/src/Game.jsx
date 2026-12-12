@@ -535,7 +535,7 @@ export default function Game({ room, code, onLeave }) {
       const fresh = shown && shown.over !== null && st.over === null;   // host started a new match
       if (!shown || fresh) {
         setEndHidden(false);
-        if (fresh) { setLog([]); setDie(null); }
+        if (fresh) { setLog([]); setDie(null); setBossFlash(0); }
         if (st.round === 1 && st.over === null && live.current.me >= 0) pushLog([{ tag: 'newmatch', data: {}, cls: 'sys' }]);
       }
       return fresh;
