@@ -4605,7 +4605,7 @@ const toHome = ['L1.B', 'L1.C1', 'L1.O4', 'L1.C4', 'L1.C5', 'L1.O5', 'L1.P'];
 test('relay: constants and MODES', () => {
   const G2 = load();
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
-  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_SLOW], [2, 24, 5, 0]);
+  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_SLOW], [2, 24, 5, 1]);
 });
 
 test('relay: newGame fields', () => {
@@ -5095,14 +5095,213 @@ test('relay: carrier slow', () => {
   const roll = (carrier, slow, rv, shield) => {
     const s = relayState(G2);
     s.relay.carrier = carrier; s.players[0].shield = !!shield;
-    G2.RELAY_CARRIER_SLOW = slow;
+    const keep = G2.RELAY_CARRIER_SLOW;
+    if (slow !== undefined) G2.RELAY_CARRIER_SLOW = slow;
     const a = G2.rollActions(s, () => rv);
-    G2.RELAY_CARRIER_SLOW = 0;
+    G2.RELAY_CARRIER_SLOW = keep;
     return a;
   };
-  assert.strictEqual(roll(0, 0, 0.99), 8, 'default 0: no penalty');
+  assert.strictEqual(roll(0, undefined, 0.99), 7, 'default 1 (tools/relay-sim.js KO-drop bar)');
+  assert.strictEqual(roll(0, 0, 0.99), 8, '0: no penalty');
   assert.strictEqual(roll(0, 1, 0.99), 7);
   assert.strictEqual(roll(0, 1, 0), 1, 'never below 1');
   assert.strictEqual(roll(1, 1, 0.99), 8, 'a non-carrier is not slowed');
   assert.strictEqual(roll(0, 1, 0.99, true), 6, 'shield then carrier');
+});
+
+// --- relay bots ---
+test('relay bots: other modes\' bot games hash to the pre-relay-bot recording', () => {
+  const G2 = load();
+  // recorded at 5e475ac (before the relay bot code) with botGamesHash; any change to their bot play changes them
+  const seeds = Array.from({ length: 20 }, (_, i) => 4000 + i);
+  assert.strictEqual(botGamesHash(G2, 'coop', seeds), '965faa2418b0424a7ceca1ca37ce16c2923a142053ff4da51fb944080d4bae43');
+  assert.strictEqual(botGamesHash(G2, 'teams', seeds), 'ddc241e91b7e8ed675a3a799782cac7a59fb0b591cec4bf695f3326e2fb24b79');
+  assert.strictEqual(botGamesHash(G2, 'infection', seeds), 'fed86168d1415248a42e642bd49021e6e32a8de00a2292e4ed6bd35f932d0d53');
+});
+
+test('relay bots: constants and profile weights', () => {
+  const G2 = load();
+  assert.strictEqual(G2.RELAY_DELIVER_V, 12);
+  assert.strictEqual(G2.RELAY_WIN_V, 50);
+  assert.strictEqual(G2.RELAY_SHOT_MUL, 1.6);
+  const want = { sniper: [0.3, 0.05, 0.25], rusher: [0.45, 0.3, 0.05], cautious: [0.3, 0.05, 0.3], hunter: [0.4, 0.3, 0.1] };
+  for (const p of G2.PROFILES) {
+    const r = G2.BOT_WEIGHTS[p].relay;
+    assert.deepStrictEqual([r.goal, r.chase, r.guard], want[p], p);
+  }
+});
+
+test('relay bots: objective terms (botRelayCtx / botRelayValue)', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.players[0].profile = 'hunter';
+  const geo = G2.botGeo(s.map), D = (a, b) => geo.D[geo.idx[a] * geo.n + geo.idx[b]], I = id => geo.idx[id];
+  const mk = () => ({ geo, w: G2.BOT_WEIGHTS.hunter, pid: 0, relay: G2.botRelayCtx(s, 0, geo) });
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' vs ' + b);
+  // free token on L1.B: rem = D(y, L1.B) + D(L1.B, L1.P)
+  let c = mk();
+  assert.deepStrictEqual([c.relay.pickup, c.relay.carrier, c.relay.spot, c.relay.next], [I('L1.B'), null, I('L1.B'), I('R1.B')]);
+  assert.deepStrictEqual(Array.from(c.relay.homeOf), ['L1.P', 'L3.P', 'R1.P', 'R3.P'].map(I));
+  near(G2.botRelayValue(c, I('L1.C1'), { carry: false }), -0.4 * (1 + 6));
+  // standing on the pickup without visiting it: step off and back (+2)
+  near(G2.botRelayValue(c, I('L1.B'), { carry: false }), -0.4 * (2 + 6));
+  // carrying (picked up on the walk): rem = D(y, home); doubled on the last held turn
+  near(G2.botRelayValue(c, I('L1.C4'), { carry: true }), -0.4 * D('L1.C4', 'L1.P'));
+  s.relay.carrier = 0; s.relay.held = G2.RELAY_HOLD - 1;
+  c = mk();
+  near(G2.botRelayValue(c, I('L1.C4'), { carry: true }), -0.8 * D('L1.C4', 'L1.P'));
+  s.relay.held = 0;
+  // enemy carrier P1 (home L3.P) on L1.C1: chase it and guard its home
+  s.relay.carrier = 1; s.players[1].node = 'L1.C1';
+  c = mk();
+  near(G2.botRelayValue(c, I('L2.C1'), { carry: false }), -0.3 * D('L2.C1', 'L1.C1') - 0.1 * D('L2.C1', 'L3.P'));
+  // token not live (delivered earlier this turn): pre-position on the current spot; delivered on the walk: the next spot
+  s.relay.carrier = null; s.relay.live = false;
+  c = mk();
+  near(G2.botRelayValue(c, I('L1.C1'), { carry: false }), -0.1 * D('L1.C1', 'L1.B'));
+  s.relay.live = true;
+  c = mk();
+  near(G2.botRelayValue(c, I('L1.C1'), { carry: false, relayDone: true }), -0.1 * D('L1.C1', 'R1.B'));
+  // not relay: null ctx
+  assert.strictEqual(G2.botRelayCtx(G2.newGame('ACTG', G2.makeRng(1)), 0, geo), null);
+});
+
+test('relay bots: a carrier target is worth RELAY_SHOT_MUL more (botShots) and gets shot first', () => {
+  const G2 = load();
+  const geo = G2.botGeo(G2.buildMap('ACTG'));
+  const w = G2.BOT_WEIGHTS.hunter, me = { hp: 5, weapon: false, burst: 0, shield: false, epic: null };
+  const xi = geo.idx['L1.C1'], ti = geo.idx['L1.C4'];
+  const en = carrier => [{ pid: 1, i: ti, hp: 3, shield: 0, def: 0, carrier }];
+  const plainV = G2.botShots({ geo, w, enemies: en(false), firstShot: true }, xi, 2, me).val;
+  const carV = G2.botShots({ geo, w, enemies: en(true), firstShot: true }, xi, 2, me).val;
+  assert.ok(plainV > 0);
+  assert.ok(Math.abs(carV - 1.6 * plainV) < 1e-9);
+  // two equal targets, one carries: the bot shoots the carrier
+  const s = relayState(G2);
+  s.players[0].node = 'L1.C4'; s.actions = 2;
+  s.players[1].node = 'L1.C1'; s.players[2].node = 'L1.C5';
+  s.players[3].node = 'R3.P';
+  for (const carrier of [1, 2]) {
+    s.relay.carrier = carrier;
+    const a = G2.botAction(s, 0);
+    assert.deepStrictEqual(plain(a), { type: 'shoot', target: carrier }, 'carrier ' + carrier);
+  }
+});
+
+// play P0's turns alone (others idle, never act): botAction until 'end', then the hold tick; returns the turns used
+function relaySolo(G2, s, maxTurns, actions) {
+  const score0 = s.relay.score[0];
+  for (let t = 1; t <= maxTurns; t++) {
+    s.turn = 0; s.actions = actions; s.freeMoves = 0; s.shots = 0; s.jumped = false; s.struck = false; s.relay.live = true;
+    for (let k = 0; k < 40; k++) {
+      const a = G2.botAction(s, 0);
+      if (a.type === 'end') break;
+      const ok = a.type === 'move' ? G2.move(s, 0, a.to) : a.type === 'jump' ? G2.jump(s, 0, a.to) :
+        a.type === 'mine' ? G2.placeMine(s, 0) : a.type === 'strike' ? G2.swordStrike(s, 0, a.target) : G2.shoot(s, 0, a.target, () => 0.5);
+      assert.ok(ok, 'action accepted: ' + JSON.stringify(a));
+      if (s.over !== null) return t;
+    }
+    G2.relayHoldTick(s);
+    if (s.relay.score[0] > score0) return t;
+  }
+  return null;
+}
+
+test('relay bots: pick up and deliver with nobody in range (others knocked out: no early end)', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = relayState(G2);
+    s.players[0].profile = prof;
+    for (let i = 1; i < 4; i++) s.players[i].alive = false;
+    const t = relaySolo(G2, s, 6, 4);
+    assert.ok(t !== null && t <= 4, prof + ': delivered within 4 turns (' + t + ')');
+    assert.deepStrictEqual(plain(s.relay.score), [1, 0, 0, 0]);
+  }
+});
+
+test('relay bots: pick up and deliver with the others far away', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = relayState(G2);
+    s.players[0].profile = prof;
+    s.players[1].node = 'R0.P'; s.players[2].node = 'R2.P'; s.players[3].node = 'R3.P';
+    const t = relaySolo(G2, s, 6, 4);
+    assert.ok(t !== null && t <= 5, prof + ': delivered within 5 turns (' + t + ')');
+    assert.strictEqual(s.relay.score[0], 1);
+  }
+});
+
+test('relay bots: the winning delivery is taken (walkPath carry incl. the cut), also through an occupied home', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    // pick up on the walk and win in one move: the token dropped on L1.C4, on the way from L1.B home
+    for (const occupiedHome of [false, true]) {
+      const s = relayState(G2);
+      s.players[0].profile = prof;
+      s.players[0].node = 'L1.B'; s.relay.at = 'L1.C4'; s.relay.score = [1, 0, 0, 0];
+      s.actions = occupiedHome ? 7 : 6;   // occupied: the move must end beyond home (L0.O3, 7 away)
+      s.players[1].node = 'R0.P'; s.players[2].node = 'R2.P'; s.players[3].node = occupiedHome ? 'L1.P' : 'R3.P';
+      const a = G2.botAction(s, 0);
+      assert.strictEqual(a.type, 'move', prof);
+      assert.deepStrictEqual(plain(G2.walkedPath(s, 0, a.to)), toHome, prof + ': the walk is cut at home');
+      assert.ok(G2.move(s, 0, a.to));
+      assert.deepStrictEqual([s.over, s.winner, s.players[0].node], ['end', 0, 'L1.P'], prof + (occupiedHome ? ' (home occupied)' : ''));
+    }
+    // two legs in one turn: back onto the token, then home
+    const s = relayState(G2);
+    s.players[0].profile = prof;
+    s.players[0].node = 'L1.C1'; s.relay.score = [1, 0, 0, 0];
+    s.players[1].node = 'R0.P'; s.players[2].node = 'R2.P'; s.players[3].node = 'R3.P';
+    assert.strictEqual(relaySolo(G2, s, 1, 7), 1, prof + ': won this turn');
+    assert.deepStrictEqual([s.over, s.winner, s.players[0].node], ['end', 0, 'L1.P']);
+  }
+});
+
+test('relay bots: a carrier never plans a jump; a non-carrier may jump onto the token', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    for (let acts = 1; acts <= 8; acts++) {
+      const s = relayState(G2);
+      s.players[0].profile = prof;
+      s.players[0].node = 'L1.B'; s.relay.carrier = 0; s.actions = acts;
+      G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+      assert.ok(G2.jumpTargets(s, 0).length > 0);
+      assert.notStrictEqual(G2.botAction(s, 0).type, 'jump', prof + ' ' + acts);
+    }
+  }
+  // the token lies within the jump radius but far by bonds: 1 action, the jump picks it up
+  const s = relayState(G2);
+  s.players[0].node = 'L1.C1'; s.actions = 1; s.relay.at = 'L3.O4';
+  G2.giveEpic(s, 0, { cat: 'jump', tier: 'gold' });
+  assert.ok(G2.jumpTargets(s, 0).includes('L3.O4'));
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'jump', to: 'L3.O4' });
+});
+
+test('relay bots: 4 bots finish games (20 seeds, no step cap, no rejected action, deliveries in most)', () => {
+  const G2 = load();
+  let withDelivery = 0;
+  for (let seed = 7000; seed < 7020; seed++) {
+    const rng = G2.makeRng(seed);
+    const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
+    s.players.forEach((p, i) => { p.profile = G2.PROFILES[(i + seed) % 4]; });
+    while (s.over === null) {
+      const pid = s.turn;
+      G2.rollActions(s, rng);
+      let steps = 0;
+      for (; steps < 40; steps++) {
+        const a = G2.botAction(s, pid);
+        if (a.type === 'end') break;
+        const ok = a.type === 'move' ? G2.move(s, pid, a.to) : a.type === 'jump' ? G2.jump(s, pid, a.to) :
+          a.type === 'mine' ? G2.placeMine(s, pid) : a.type === 'strike' ? G2.swordStrike(s, pid, a.target) :
+          G2.shoot(s, pid, a.target, rng);
+        assert.ok(ok, 'seed ' + seed + ': accepted ' + JSON.stringify(a));
+        if (s.over !== null) break;
+      }
+      assert.ok(steps < 40, 'seed ' + seed + ': step cap');
+      G2.endTurn(s);
+    }
+    assert.ok(s.round <= G2.RELAY_ROUNDS);
+    if (s.relay.score.some(x => x > 0)) withDelivery++;
+  }
+  assert.ok(withDelivery >= 15, 'games with a delivery: ' + withDelivery + ' / 20');
 });

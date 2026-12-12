@@ -1450,7 +1450,7 @@ function aliveTeams(state) {
 var RELAY_WIN = 2;            // deliveries to win
 var RELAY_ROUNDS = 24;        // round cap
 var RELAY_HOLD = 5;           // a carrier ending this many own turns still holding loses the token (reset to its spot)
-var RELAY_CARRIER_SLOW = 0;   // carrier's step penalty (tuning lever)
+var RELAY_CARRIER_SLOW = 1;   // carrier's step penalty (tuning lever; 1: tools/relay-sim.js KO drops/delivery was 0.295 < 0.3 at 0, seed 1000)
 
 // relayK(map) -> k = floor((n-1)/2), n = nucleotides per strand.
 function relayK(map) {
@@ -2066,19 +2066,25 @@ function zombieAct(state, z) {
 // pref: preferred end distance ('range' = edge of own range to the nearest enemy, 'range+1' = one
 // step beyond it, 'weak' = own range to the weakest enemy, number = fixed distance to the nearest);
 // close/far: penalty per step closer/farther than pref (far grows with the round, BOT_PRESSURE);
+// relay (Primer Relay only, botRelayValue): goal = weight of the steps left to deliver, chase / guard = weight of the
+// distance to an enemy carrier / to its home (rusher, hunter race and chase; sniper, cautious guard the home);
 // items/near: value of an item picked up now / reachable later; base: value of ending on that base.
 // Risk order (spec: rusher takes risks, cautious avoids them): danger and hurt are
 // rusher < sniper = hunter < cautious. Tuned with tools/sim.js (results in tools/sim-results.md).
 // sniper far 0.1 -> 0.15 (= hunter) after 2d4 + mines: it won too often by waiting out of reach.
 var BOT_WEIGHTS = {
   sniper:   { dmg: 1.0, kill: 2.5, weak: 0.3, danger: 0.9, hurt: 0.7, opp: 0.5, pref: 'range', close: 0.6, far: 0.15, near: 0.5,
-              items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 } },
+              items: { heal: 0.7, weapon: 2.0, burst: 0.6, speed: 0.4, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.6, C: 0.2, G: 0.1 },
+              relay: { goal: 0.3, chase: 0.05, guard: 0.25 } },
   rusher:   { dmg: 1.3, kill: 2.5, weak: 0.2, danger: 0.75, hurt: 0.5, opp: 0.9, pref: 2, close: 0.0, far: 0.05, near: 0.5,
-              items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3, mine: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 } },
+              items: { heal: 0.6, weapon: 0.8, burst: 1.5, speed: 1.0, shield: 0.3, mine: 0.3 }, base: { A: 0.1, T: 0.1, C: 0.2, G: 0.6 },
+              relay: { goal: 0.45, chase: 0.3, guard: 0.05 } },
   cautious: { dmg: 0.9, kill: 2.5, weak: 0.2, danger: 1.05, hurt: 1.0, opp: 0.3, pref: 'range+1', close: 0.3, far: 0.35, near: 0.6,
-              items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2, mine: 0.3 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 } },
+              items: { heal: 1.2, weapon: 0.8, burst: 0.5, speed: 0.5, shield: 1.2, mine: 0.3 }, base: { A: 0.6, T: 0.2, C: 0.1, G: 0.1 },
+              relay: { goal: 0.3, chase: 0.05, guard: 0.3 } },
   hunter:   { dmg: 1.0, kill: 3.5, weak: 0.8, danger: 0.9, hurt: 0.7, opp: 0.7, pref: 'weak', close: 0.0, far: 0.15, near: 0.5,
-              items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 } }
+              items: { heal: 0.7, weapon: 1.0, burst: 1.0, speed: 0.5, shield: 0.5, mine: 0.3 }, base: { A: 0.2, T: 0.2, C: 0.6, G: 0.3 },
+              relay: { goal: 0.4, chase: 0.3, guard: 0.1 } }
 };
 
 // share of an enemy's threat attributed to us: T_me^ATTR / sum over its targets of T^ATTR
@@ -2246,6 +2252,7 @@ function botShots(ctx, xi, n, me) {
     for (var e2 = 0; e2 < ctx.enemies.length; e2++) {
       if (e2 === e1 || ps[e2] === 0) continue;
       var v2 = w.dmg * ps[e2] * baseDmg * (1 + w.weak * (MAX_HP - ctx.enemies[e2].hp) / (MAX_HP - 1));
+      if (ctx.enemies[e2].carrier) v2 *= RELAY_SHOT_MUL;   // relay: the primer carrier
       if (v2 > spare) spare = v2;
     }
     var dist = [{ hp: tg.hp, sh: tg.shield, bu: me.burst, pr: 1 }];
@@ -2271,10 +2278,57 @@ function botShots(ctx, xi, n, me) {
     }
     var kill = 0;
     for (var q2 = 0; q2 < dist.length; q2++) if (dist[q2].hp <= 0) kill += dist[q2].pr;
-    var val = w.dmg * weakMul * exp + w.kill * kill + left * spare;
+    var hv = w.dmg * weakMul * exp + w.kill * kill;
+    if (tg.carrier) hv *= RELAY_SHOT_MUL;   // relay: the primer carrier
+    var val = hv + left * spare;
     if (val > res.val) { res.val = val; res.target = tg.pid; res.kill = kill; }
   }
   return res;
+}
+
+// Primer Relay bot values: a delivery on the walk (> 0.45 x the largest steps-left term, about 26), the winning
+// one on top; a shot at / a strike on the carrier counts RELAY_SHOT_MUL times (dmg and kill value).
+var RELAY_DELIVER_V = 12;
+var RELAY_WIN_V = 50;
+var RELAY_SHOT_MUL = 1.6;
+var RELAY_PREPOS = 0.1;   // token not live: per step to the spot it goes live on
+
+// botRelayCtx(state, pid, geo) -> null (not relay) | { pickup: i|null, carrier: pid|null, carrierAt: i|null,
+// homeOf: [i x seats], spot: i, next: i, held, live, score } — node indices for the relay terms (pure).
+// pickup = relayPickups (a free / dropped token); spot = the current spot, next = the other one; score = pid's.
+function botRelayCtx(state, pid, geo) {
+  var r = state.relay;
+  if (state.mode !== 'relay' || !r) return null;
+  var picks = relayPickups(state), spots = relaySpots(state.map), homeOf = [];
+  for (var i = 0; i < state.players.length; i++) homeOf.push(geo.idx[state.players[i].home]);
+  return { pickup: picks.length ? geo.idx[picks[0]] : null, carrier: r.carrier, homeOf: homeOf,
+           carrierAt: r.carrier !== null ? geo.idx[state.players[r.carrier].node] : null,
+           spot: geo.idx[spots[r.spot]], next: geo.idx[spots[1 - r.spot]], held: r.held, live: r.live,
+           score: r.score[pid] };
+}
+
+// botRelayValue(ctx, yi, me) -> the relay term of ending on yi (replaces the versus 'far' term). me.carry: we carry
+// the token after the walk; me.relayDone: we delivered it on the walk (the token goes live on the next spot).
+//   carrying: -goal * D(y, my home) (doubled on the last turn before the hold limit resets it);
+//   token free / dropped: -goal * (D(y, pickup) + D(pickup, my home)) (standing on it without visiting: +2, step off and back);
+//   an enemy carries it: -chase * D(y, carrier) - guard * D(y, carrier's home);
+//   not live (delivered this turn): -RELAY_PREPOS * D(y, the spot it goes live on).
+function botRelayValue(ctx, yi, me) {
+  var rc = ctx.relay, g = ctx.geo, n = g.n, wr = ctx.w.relay, home = rc.homeOf[ctx.pid];
+  if (me.carry) {
+    var mul = rc.carrier === ctx.pid && rc.held >= RELAY_HOLD - 1 ? 2 : 1;
+    return -wr.goal * mul * g.D[yi * n + home];
+  }
+  if (me.relayDone) return -RELAY_PREPOS * g.D[yi * n + rc.next];
+  if (rc.pickup !== null) {
+    var dp = yi === rc.pickup ? 2 : g.D[yi * n + rc.pickup];
+    return -wr.goal * (dp + g.D[rc.pickup * n + home]);
+  }
+  if (rc.carrier !== null && rc.carrier !== ctx.pid) {
+    return -wr.chase * g.D[yi * n + rc.carrierAt] - wr.guard * g.D[yi * n + rc.homeOf[rc.carrier]];
+  }
+  if (!rc.live) return -RELAY_PREPOS * g.D[yi * n + rc.spot];
+  return 0;
 }
 
 // botEndValue(ctx, yi, me, killed, killP, taken) — value of ending the turn on node yi:
@@ -2325,8 +2379,9 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     if (refD < pref) score -= w.close * (pref - refD);
     // engagement pressure grows with the round so bots never sit out of reach forever
     var far = w.far * (ctx.pve ? 1 : 1 + (st.round || 1) / BOT_PRESSURE);   // co-op / infection: the chasers come to us
-    if (refD > pref) score -= far * (refD - pref);
+    if (refD > pref && !ctx.relay) score -= far * (refD - pref);   // relay: botRelayValue replaces it
   }
+  if (ctx.relay) score += botRelayValue(ctx, yi, me);
   if (yb) score += w.base[yb] || 0;
   // co-op / infection: stay near wounded allies (a chaser goes for the nearest player, so we may draw it off them)
   if (ctx.pve) {
@@ -2418,6 +2473,7 @@ function botAction(state, pid) {
   // teams: the other team, the living teammate is an ally)
   // infection (a human bot): the alive infected, zombie-style entries with their seat as pid; allies: the other humans
   var coop = state.mode === 'coop', infection = state.mode === 'infection', pve = coop || infection;
+  var rc = botRelayCtx(state, pid, geo);   // relay only, else null
   var enemies = [], allies = [];
   if (infection) {
     var ix = [];
@@ -2467,11 +2523,12 @@ function botAction(state, pid) {
     others.push(rec);
     if (sameTeam(state, pid, i)) { allies.push({ pid: i, i: qi, hp: q.hp }); continue; }
     // shield = hits it can absorb (normal + epic); def and its own shooting include its epic
-    enemies.push({ pid: i, i: qi, hp: q.hp, shield: rec.shield, def: rec.def,
+    enemies.push({ pid: i, i: qi, hp: q.hp, shield: rec.shield, def: rec.def, carrier: !!rc && rc.carrier === i,
                    sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
                          rng: qf.rng, dbl: qf.dbl, sword: qf.sword }, others: 0 });
   }
-  if (enemies.length === 0 && !pve) return { type: 'end' };   // infection: all infected down, still collect / heal
+  // infection: all infected down, still collect / heal; relay: the others all knocked out, still race the token home
+  if (enemies.length === 0 && !pve && !rc) return { type: 'end' };
   // each enemy's threat on every other living player not on its team (fixed this call) for threat
   // attribution: in FFA the other enemies, in teams my teammate (so a bot next to it shares the danger)
   for (var a = 0; a < enemies.length && !pve; a++) {
@@ -2501,7 +2558,7 @@ function botAction(state, pid) {
     if (geo.idx[dropList[dr].node] !== undefined) itemNodes.push({ i: geo.idx[dropList[dr].node], type: dropList[dr].type });
   }
   var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
-              firstShot: !(state.shots > 0), coop: coop, pve: pve, pid: pid, allies: allies,
+              firstShot: !(state.shots > 0), coop: coop, pve: pve, pid: pid, allies: allies, relay: rc,
               // the chasers' next go (botZombieDmg): co-op zombies 1d4 uncapped; the infected their dice, bite cap
               zDice: 1, zCap: Infinity, zPlus: 0 };
   if (infection) {
@@ -2524,7 +2581,8 @@ function botAction(state, pid) {
   var budget = state.actions + free;
   var myEp = epicOf(state, pid);
   var me0 = { hp: player.hp, weapon: player.weapon, burst: player.burst, shield: player.shield, mines: player.mines || 0,
-              epic: myEp ? { cat: myEp.cat, tier: myEp.tier, left: myEp.left } : null };
+              epic: myEp ? { cat: myEp.cat, tier: myEp.tier, left: myEp.left } : null,
+              carry: !!rc && rc.carrier === pid, relayDone: false };
   // mines the bot can know about: the enemies' normal (public) ones. Hidden epic mines of others are
   // never looked at (no hidden info); own and teammates' mines never go off for us.
   var trap = {};
@@ -2534,7 +2592,8 @@ function botAction(state, pid) {
     if (!sameTeam(state, mm.owner, pid) && !mm.hidden && state.round < mm.until) trap[mm.node] = true;   // teammates' (co-op: all) mines spare us
   }
 
-  // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set) }
+  // walk the path to `to`, simulating pickups; returns { me, items (value), taken (node index set), win }
+  // (relay: carry / delivery as in the engine; win = the winning delivery, which ends the walk at home)
   // (null if the path crosses a known enemy mine: such plans are skipped)
   function walk(to) {
     var path = [];
@@ -2543,9 +2602,20 @@ function botAction(state, pid) {
   }
   // simulate pickups on the nodes of `path` (a jump passes just its landing node)
   function walkPath(path) {
-    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, mines: me0.mines, epic: me0.epic };
-    var val = 0, taken = {};
+    var me = { hp: me0.hp, weapon: me0.weapon, burst: me0.burst, shield: me0.shield, mines: me0.mines, epic: me0.epic,
+               carry: me0.carry, relayDone: false };
+    var val = 0, taken = {}, win = false;
     for (var p = 0; p < path.length; p++) {
+      if (rc && !me.relayDone) {
+        var pi = geo.idx[path[p]];
+        if (!me.carry && pi === rc.pickup) me.carry = true;
+        if (me.carry && pi === rc.homeOf[pid]) {
+          me.carry = false;
+          me.relayDone = true;   // the token goes live on the next spot next turn: no second pickup on this walk
+          val += RELAY_DELIVER_V;
+          if (rc.score + 1 >= RELAY_WIN) { val += RELAY_WIN_V; win = true; break; }
+        }
+      }
       if (coop) {
         var dts = dropsAt(state, path[p]);
         for (var dq = 0; dq < dts.length; dq++) {
@@ -2580,7 +2650,7 @@ function botAction(state, pid) {
       taken[geo.idx[path[p]]] = true;
       val += v;
     }
-    return { me: me, items: val, taken: taken };
+    return { me: me, items: val, taken: taken, win: win };
   }
 
   // spare = actions the plan leaves unused (a mine can take one of them for free)
@@ -2603,7 +2673,7 @@ function botAction(state, pid) {
       var cy = geo.D[ci * n + yi];
       if (cy === 0 || cy > left || occ[yid]) continue;
       var wy = walk(yid);
-      if (!wy) continue;
+      if (!wy || wy.win) continue;   // a winning delivery: plan (a) moves first
       consider(shot.val + wy.items + botEndValue(ctx, yi, wy.me, shot.target, shot.kill, wy.taken) - 0.01 * cy, firstAct,
                state.actions - 2 * kk - Math.max(0, cy - free));
     }
@@ -2615,13 +2685,14 @@ function botAction(state, pid) {
     if (cx === 0 || cx > budget || occ[xid]) continue;
     var wx = walk(xid);
     if (!wx) continue;
+    if (wx.win) { consider(wx.items - 0.01 * cx, { type: 'move', to: xid }); continue; }   // the game ends at home
     var actLeft = state.actions - Math.max(0, cx - free);
     var sx = botShots(ctx, xi, Math.floor(actLeft / 2), wx.me);
     consider(sx.val + wx.items + botEndValue(ctx, xi, wx.me, sx.target, sx.kill, wx.taken) - 0.01 * cx, { type: 'move', to: xid },
              actLeft - (sx.target >= 0 ? 2 * Math.floor(actLeft / 2) : 0));
   }
   // (c) jump epic: jump to J (1 action), then shoot from J with what is left (free moves not planned)
-  var jts = jumpTargets(state, pid);
+  var jts = me0.carry ? [] : jumpTargets(state, pid);   // relay: a jump would drop the token, a carrier never jumps
   for (var jt = 0; jt < jts.length; jt++) {
     var ji = geo.idx[jts[jt]];
     if (ji === undefined || trap[jts[jt]]) continue;
@@ -2662,6 +2733,7 @@ function botAction(state, pid) {
         for (var sx2 = sprev[vnode]; sx2 !== player.node; sx2 = sprev[sx2]) { if (trap[sx2] || epicAt(state, sx2)) crossed = true; spath.unshift(sx2); }
         if (crossed) continue;
         wv = walkPath(spath);
+        if (wv.win) continue;   // the move would end at home (winning delivery) before the strike: plan (a)
         aLeft = state.actions - Math.max(0, cost - free);
         sAct = { type: 'move', to: vnode };
       }
@@ -2669,12 +2741,14 @@ function botAction(state, pid) {
       var sDmg = absorbs ? 0 : Math.min(SWORD_DMG, vic.hp);
       var sKill = !absorbs && vic.hp <= SWORD_DMG ? 1 : 0;
       var sVal = w.dmg * (1 + w.weak * (MAX_HP - vic.hp) / (MAX_HP - 1)) * sDmg + w.kill * sKill + (absorbs ? 0.3 * w.dmg : 0);
+      if (vic.carrier) sVal *= RELAY_SHOT_MUL;   // relay: the primer carrier
       // point-blank follow-up shots with the victim as the strike left it
       var en2 = [];
       for (var e3 = 0; e3 < enemies.length; e3++) {
         var t3 = enemies[e3];
         if (t3 !== vic) en2.push(t3);
-        else if (!sKill) en2.push({ pid: t3.pid, i: t3.i, hp: t3.hp - sDmg, shield: absorbs ? t3.shield - 1 : 0, def: t3.def, sh: t3.sh, others: t3.others });
+        else if (!sKill) en2.push({ pid: t3.pid, i: t3.i, hp: t3.hp - sDmg, shield: absorbs ? t3.shield - 1 : 0, def: t3.def, sh: t3.sh, others: t3.others,
+                                    carrier: t3.carrier });
       }
       var vi = geo.idx[vnode];
       var fs = botShots({ geo: geo, w: w, enemies: en2, firstShot: ctx.firstShot }, vi, Math.floor(aLeft / 2), wv.me);
