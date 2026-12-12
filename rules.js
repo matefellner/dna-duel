@@ -1429,7 +1429,7 @@ function aliveTeams(state) {
 // All infection randomness after newGame comes from state.infectSeed (seedDraw); the step dice from the passed rng.
 // fx: bite { pid, target, damage, shielded, converted } · infect { pid, by, node } · infectDown { pid, by, node }
 //     · infectRise { pid, node } · mineGone { owner, node, hidden, conv: true } (a convert's mines).
-var INFECT_ROUNDS = 15;
+var INFECT_ROUNDS = 17;   // tools/infection-sim.js: humans win 60-63 % on both seeds (plan Execution log)
 var INFECT_HP = 4;
 var INFECT_BITE_CAP = 2;
 var INFECT_LONE_DICE = 2;      // d4 count while the infected team has 1 member
@@ -2068,7 +2068,7 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
     if (t.hp < weakHp || (t.hp === weakHp && D < weakD)) { weakHp = t.hp; weakD = D; }
     if (t.zombie) {
       // a zombie goes for its nearest player: us only if we are nearer than every ally (ties: lower seat)
-      if (D < t.allyD || (D === t.allyD && ctx.pid < t.allySeat)) danger += alive * botZombieDmg(D, shc);
+      if (D < t.allyD || (D === t.allyD && ctx.pid < t.allySeat)) danger += alive * botZombieDmg(D, shc, ctx.zDice, ctx.zCap, ctx.zPlus);
     } else {
       var key = e * 65536 + D * 256 + def * 16 + shc;
       var T = ctx.memo[key];
@@ -2096,12 +2096,12 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
   if (refD < 999) {
     if (refD < pref) score -= w.close * (pref - refD);
     // engagement pressure grows with the round so bots never sit out of reach forever
-    var far = w.far * (ctx.coop ? 1 : 1 + (st.round || 1) / BOT_PRESSURE);   // co-op: zombies come to us
+    var far = w.far * (ctx.pve ? 1 : 1 + (st.round || 1) / BOT_PRESSURE);   // co-op / infection: the chasers come to us
     if (refD > pref) score -= far * (refD - pref);
   }
   if (yb) score += w.base[yb] || 0;
-  // co-op: stay near wounded allies (a zombie goes for the nearest player, so we may draw it off them)
-  if (ctx.coop) {
+  // co-op / infection: stay near wounded allies (a chaser goes for the nearest player, so we may draw it off them)
+  if (ctx.pve) {
     for (var al = 0; al < ctx.allies.length; al++) {
       var ally = ctx.allies[al];
       if (ally.hp < MAX_HP && g.D[yi * g.n + ally.i] <= BOT_COOP_ALLY_D) score += BOT_COOP_ALLY * (MAX_HP - ally.hp) / MAX_HP;
@@ -2126,22 +2126,40 @@ function botEndValue(ctx, yi, me, killed, killP, taken) {
 var BOT_COOP_ALLY = 0.3;
 var BOT_COOP_ALLY_D = 3;
 
-// botZombieDmg(D, shc) — expected damage a zombie D steps away does to us in its next phase if we are
-// its target: 1d4 steps, each one left after reaching us is a 1-damage attack; shc hits are absorbed.
-function botZombieDmg(D, shc) {
-  var e = 0;
-  for (var st = 1; st <= ZOMBIE_STEPS; st++) e += Math.max(0, st - D - shc);
-  return e / ZOMBIE_STEPS;
+// botZombieDmg(D, shc, dice, cap, plus) — expected damage a chaser D steps away does to us on its next go if
+// we are its target: `dice` d4 (+ plus) steps, each one left after reaching us is a 1-damage attack, at most
+// `cap` of them; shc hits are absorbed. Co-op zombies: (1, Infinity, 0) (the defaults); infection: the
+// infected's dice (lone 2d4, pack 1d4+1) and INFECT_BITE_CAP.
+function botZombieDmg(D, shc, dice, cap, plus) {
+  dice = dice || 1;
+  if (cap === undefined) cap = Infinity;
+  plus = plus || 0;
+  var cnt = [1];   // cnt[s] = ways to roll sum s with the dice so far
+  for (var k = 0; k < dice; k++) {
+    var nx = [];
+    for (var s0 = 0; s0 < cnt.length; s0++) {
+      if (!cnt[s0]) continue;
+      for (var f = 1; f <= ZOMBIE_STEPS; f++) nx[s0 + f] = (nx[s0 + f] || 0) + cnt[s0];
+    }
+    cnt = nx;
+  }
+  var e = 0, tot = 0;
+  for (var st = 0; st < cnt.length; st++) {
+    if (!cnt[st]) continue;
+    e += cnt[st] * Math.max(0, Math.min(cap, st + plus - D) - shc);
+    tot += cnt[st];
+  }
+  return e / tot;
 }
 
 // botMineSpot(state, geo, ci, enemies) -> boolean — is node ci worth a mine: within BOT_MINE_ITEM_D steps of
 // an item slot (others walk there) or within BOT_MINE_FOE_D steps of an enemy (it may come this way).
 var BOT_MINE_ITEM_D = 2;
 var BOT_MINE_FOE_D = 4;
-// Co-op: within BOT_MINE_FOE_D steps of a zombie only (zombies never walk to items).
+// Co-op / infection: within BOT_MINE_FOE_D steps of a zombie / an infected only (they never walk to items).
 function botMineSpot(state, geo, ci, enemies) {
   var n = geo.n;
-  var slots = state.mode === 'coop' ? [] : state.map.itemIds || [];
+  var slots = state.mode === 'coop' || state.mode === 'infection' ? [] : state.map.itemIds || [];
   for (var i = 0; i < slots.length; i++) {
     var si = geo.idx[slots[i]];
     if (si !== undefined && geo.D[ci * n + si] <= BOT_MINE_ITEM_D) return true;
@@ -2157,6 +2175,7 @@ function botMineSpot(state, geo, ci, enemies) {
 // Paths over the others' public mines are skipped; hidden (epic) mines of others are never read.
 // Pure: decides only, does not modify state. Profile = state.players[pid].profile || 'hunter'.
 function botAction(state, pid) {
+  if (isInfected(state, pid)) return infectedBotAction(state, pid);
   var player = state.players[pid];
   var free = state.freeMoves || 0;
   if (state.over !== null || !player.alive) return { type: 'end' };
@@ -2169,8 +2188,27 @@ function botAction(state, pid) {
 
   // enemies with their public stats (co-op: the zombies; players are allies, never targets;
   // teams: the other team, the living teammate is an ally)
-  var coop = state.mode === 'coop';
+  // infection (a human bot): the alive infected, zombie-style entries with their seat as pid; allies: the other humans
+  var coop = state.mode === 'coop', infection = state.mode === 'infection', pve = coop || infection;
   var enemies = [], allies = [];
+  if (infection) {
+    var ix = [];
+    for (var hi = 0; hi < state.players.length; hi++) {
+      var hp0 = state.players[hi];
+      if (hi === pid || !hp0.alive) continue;
+      if (isInfected(state, hi)) ix.push(hi);
+      else allies.push({ pid: hi, i: geo.idx[hp0.node], hp: hp0.hp });
+    }
+    for (var ii = 0; ii < ix.length; ii++) {
+      var ip = state.players[ix[ii]], xi0 = geo.idx[ip.node], iAllyD = 999, iAllySeat = 99;
+      for (var a1 = 0; a1 < allies.length; a1++) {
+        var dI = geo.D[xi0 * n + allies[a1].i];
+        if (dI < iAllyD) { iAllyD = dI; iAllySeat = allies[a1].pid; }
+      }
+      enemies.push({ pid: ix[ii], i: xi0, node: ip.node, hp: ip.hp, shield: 0, def: 0, zombie: true,
+                     allyD: iAllyD, allySeat: iAllySeat, others: 0 });
+    }
+  }
   if (coop) {
     for (var ai = 0; ai < state.players.length; ai++) {
       var ap = state.players[ai];
@@ -2190,7 +2228,7 @@ function botAction(state, pid) {
   // others: every living player but me, in seat order (node index, def, shield) — the targets an enemy
   // can hit instead of me
   var others = [];
-  for (var i = 0; i < state.players.length && !coop; i++) {
+  for (var i = 0; i < state.players.length && !pve; i++) {
     var q = state.players[i];
     if (i === pid || !q.alive) continue;
     var f = 0;
@@ -2205,10 +2243,10 @@ function botAction(state, pid) {
                    sh: { weapon: q.weapon, burst: q.burst, shield: q.shield, free: f + qf.free, base: geo.base[qi],
                          rng: qf.rng, dbl: qf.dbl, sword: qf.sword }, others: 0 });
   }
-  if (enemies.length === 0 && !coop) return { type: 'end' };
+  if (enemies.length === 0 && !pve) return { type: 'end' };   // infection: all infected down, still collect / heal
   // each enemy's threat on every other living player not on its team (fixed this call) for threat
   // attribution: in FFA the other enemies, in teams my teammate (so a bot next to it shares the danger)
-  for (var a = 0; a < enemies.length && !coop; a++) {
+  for (var a = 0; a < enemies.length && !pve; a++) {
     var sum = 0;
     for (var b = 0; b < others.length; b++) {
       if (sameTeam(state, enemies[a].pid, others[b].pid)) continue;
@@ -2235,7 +2273,15 @@ function botAction(state, pid) {
     if (geo.idx[dropList[dr].node] !== undefined) itemNodes.push({ i: geo.idx[dropList[dr].node], type: dropList[dr].type });
   }
   var ctx = { state: state, geo: geo, w: w, enemies: enemies, memo: {}, nextFree: myFree, itemNodes: itemNodes,
-              firstShot: !(state.shots > 0), coop: coop, pid: pid, allies: allies };
+              firstShot: !(state.shots > 0), coop: coop, pve: pve, pid: pid, allies: allies,
+              // the chasers' next go (botZombieDmg): co-op zombies 1d4 uncapped; the infected their dice, bite cap
+              zDice: 1, zCap: Infinity, zPlus: 0 };
+  if (infection) {
+    var pack = infectedCount(state) > 1;
+    ctx.zDice = pack ? INFECT_PACK_DICE : INFECT_LONE_DICE;
+    ctx.zPlus = pack ? INFECT_PACK_PLUS : 0;
+    ctx.zCap = INFECT_BITE_CAP;
+  }
 
   // occupied nodes and BFS tree from our node (same neighbour order as shortestPath → same paths)
   var occ = {};
@@ -2414,6 +2460,26 @@ function botAction(state, pid) {
   if (act.type === 'strike' && !canSwordStrike(state, pid, act.target)) return { type: 'end' };
   // the plan leaves an action unused: drop a mine here first if this node lies on likely paths
   // I2: in coop, a mine placed at the bot's own node won't trigger while the bot stays; only place it if the bot plans to move off
-  if (best.spare >= 1 && canPlaceMine(state, pid) && botMineSpot(state, geo, ci, enemies) && (!coop || best.act.type === 'move')) return { type: 'mine' };
+  // (infection: same, a chaser walking onto a mined node where we stand does not set it off)
+  if (best.spare >= 1 && canPlaceMine(state, pid) && botMineSpot(state, geo, ci, enemies) && (!pve || best.act.type === 'move')) return { type: 'mine' };
   return act;
+}
+
+// infectedBotAction(state, pid) -> { type: 'bite', target } | { type: 'move', to } | { type: 'end' } — the infected
+// bot (every profile; pure, deterministic; never reads mines): bite a human on its node while bites are left;
+// else chase infectTarget (its own node skipped once the bites are used up): onto the target's node if it is
+// in reach and a legal end, else the farthest node on the path within reach that is a legal end.
+// Apply 'bite' with bite(state, pid, target).
+function infectedBotAction(state, pid) {
+  var p = state.players[pid];
+  if (state.over !== null || !p.alive || state.actions < 1) return { type: 'end' };
+  for (var t = 0; t < state.players.length; t++) if (canBite(state, pid, t)) return { type: 'bite', target: t };
+  var tg = infectTarget(state, p.node, (state.bites || 0) >= INFECT_BITE_CAP ? p.node : null);
+  if (!tg || !tg.path) return { type: 'end' };
+  var r = reachable(state, pid), tnode = state.players[tg.pid].node;
+  if (tg.dist <= state.actions && r[tnode] !== undefined) return { type: 'move', to: tnode };
+  for (var k = Math.min(state.actions, tg.path.length - 1); k >= 1; k--) {
+    if (r[tg.path[k]] !== undefined) return { type: 'move', to: tg.path[k] };
+  }
+  return { type: 'end' };
 }

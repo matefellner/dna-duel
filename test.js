@@ -3897,7 +3897,7 @@ test('infection: constants and MODES', () => {
   const G2 = load();
   assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection']);
   assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_LONE_DICE, G2.INFECT_PACK_DICE,
-    G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [15, 4, 2, 2, 1, 1, 3, 0, 1]);
+    G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 1, 3, 0, 1]);
 });
 
 test('infection: newGame: one infected seat from infectSeed, teams set; all 4 seats occur over 40 seeds; same seed → same seat; versus/coop rng draws unchanged', () => {
@@ -4175,7 +4175,7 @@ test('infection: final bite on the last human: over, winTeam I, lastVictim set, 
   assert.strictEqual(G2.infectWon(infectionState(G2)), null, 'no result while running');
 });
 
-test('infection: survival: round 15 fully played with a human left → winTeam H, round 15; a down infected in seat 0 does not respawn at that wrap', () => {
+test('infection: survival: round INFECT_ROUNDS fully played with a human left → winTeam H, round INFECT_ROUNDS; a down infected in seat 0 does not respawn at that wrap', () => {
   const G2 = load();
   const mk = round => {
     const s = infectionState(G2);
@@ -4186,7 +4186,7 @@ test('infection: survival: round 15 fully played with a human left → winTeam H
   };
   const s = mk(G2.INFECT_ROUNDS);
   G2.endTurn(s);
-  assert.deepStrictEqual(plain([s.over, s.winTeam, s.winner, s.round, s.stats.roundsSurvived]), ['end', G2.TEAM_H, null, 15, 15]);
+  assert.deepStrictEqual(plain([s.over, s.winTeam, s.winner, s.round, s.stats.roundsSurvived]), ['end', G2.TEAM_H, null, G2.INFECT_ROUNDS, G2.INFECT_ROUNDS]);
   assert.strictEqual(s.players[0].alive, false, 'no respawn');
   assert.strictEqual(s.epics[0].landed, false, 'no landing');
   assert.ok(!fxTypes(s).includes('infectRise'));
@@ -4194,12 +4194,12 @@ test('infection: survival: round 15 fully played with a human left → winTeam H
   // one round earlier: the wrap respawns seat 0, which plays
   const e = mk(G2.INFECT_ROUNDS - 1);
   G2.endTurn(e);
-  assert.deepStrictEqual(plain([e.over, e.round, e.turn, e.players[0].alive]), [null, 15, 0, true]);
+  assert.deepStrictEqual(plain([e.over, e.round, e.turn, e.players[0].alive]), [null, G2.INFECT_ROUNDS, 0, true]);
   assert.ok(fxTypes(e).includes('infectRise'));
   // humans (team H) of a versus game never end it this way
   const v = G2.newGame('ACTG', G2.makeRng(2));
-  v.round = 15; v.turn = 3; G2.endTurn(v);
-  assert.deepStrictEqual([v.over, v.round], [null, 16]);
+  v.round = G2.INFECT_ROUNDS; v.turn = 3; G2.endTurn(v);
+  assert.deepStrictEqual([v.over, v.round], [null, G2.INFECT_ROUNDS + 1]);
 });
 
 test('infection: converted seat acts later in the same round as infected with 1d4+1', () => {
@@ -4338,4 +4338,182 @@ test('infection: hitChance vs an infected on an A base: no defence bonus', () =>
   // a human on an A base keeps the bonus (versus)
   const v = duel(G2, 'L0.C1', 'L0.B');
   assert.strictEqual(G2.hitChance(v, 0, 1), 4 / 6);
+});
+
+// --- infection bots ---
+// applyBot(G2, s, pid, a, rng) -> boolean — apply a botAction result the way botStep / the sims do
+function applyBot(G2, s, pid, a, rng) {
+  return !!(a.type === 'move' ? G2.move(s, pid, a.to) : a.type === 'jump' ? G2.jump(s, pid, a.to) :
+    a.type === 'mine' ? G2.placeMine(s, pid) : a.type === 'strike' ? G2.swordStrike(s, pid, a.target) :
+    a.type === 'bite' ? G2.bite(s, pid, a.target) : G2.shoot(s, pid, a.target, rng));
+}
+
+test('infection: infectTarget: nearest human whose node takes the mover; skipNode skips its humans in the fallback too', () => {
+  const G2 = load();
+  // P1 + P2 (humans) share L0.C5: the nearest node is full, P3 (R2.P) is the target
+  const s = infectionState(G2);
+  s.players[1].node = 'L0.C5'; s.players[2].node = 'L0.C5';
+  assert.strictEqual(G2.infectTarget(s, 'L0.P', null).pid, 3);
+  // every human on a full node: the nearest one at all (fallback), with its path
+  const f = infectionState(G2, [0, 3]);
+  f.players[1].node = 'L0.C5'; f.players[2].node = 'L0.C5'; f.players[3].node = 'L0.C4';
+  assert.deepStrictEqual(plain(G2.infectTarget(f, 'L0.P', null)), { pid: 1, dist: 2, path: ['L0.P', 'L0.O5', 'L0.C5'] });
+  // a human on the mover's own node counts (dist 0) unless skipped
+  const k = infectionState(G2, [0, 3]);
+  k.players[1].node = 'L0.P'; k.players[2].node = 'L0.C5'; k.players[3].node = 'L0.C5';
+  assert.deepStrictEqual(plain(G2.infectTarget(k, 'L0.P', null)), { pid: 1, dist: 0, path: ['L0.P'] });
+  // skipped (bites used up): the fallback heads for the next human (P2, full node), not the skipped one
+  assert.deepStrictEqual(plain(G2.infectTarget(k, 'L0.P', 'L0.P')), { pid: 2, dist: 2, path: ['L0.P', 'L0.O5', 'L0.C5'] });
+  // only skipped humans left: null
+  const o = infectionState(G2, [0, 2, 3]);
+  o.players[1].node = 'L0.P';
+  assert.strictEqual(G2.infectTarget(o, 'L0.P', 'L0.P'), null);
+});
+
+test('infection: respawn middle fallback: no empty node in [lo, lo+1] but farther ones exist → drawn from those >= lo', () => {
+  const G2 = load();
+  const make = seed => {
+    const t = infectionState(G2, [0]);
+    t.players[0].alive = false; t.players[0].deathD = 4; t.infectSeed = seed;
+    // block every node at nearest-human distance 4 or 5 with a live public mine
+    const near = id => Math.min(...[1, 2, 3].map(i => G2.distances(t.map, t.players[i].node)[id]));
+    t.mines = Object.keys(t.map.nodes).filter(id => near(id) === 4 || near(id) === 5).map(id => ({ owner: 1, node: id, until: 99, hidden: false }));
+    return { t, near };
+  };
+  const nodes = {};
+  for (let seed = 1; seed <= 20; seed++) {
+    const { t, near } = make(seed);
+    const node = G2.respawnInfected(t, 0);
+    assert.ok(near(node) >= 6, 'beyond the window: ' + node + ' at ' + near(node));
+    assert.ok(!t.map.itemIds.includes(node) && !t.mines.some(m => m.node === node));
+    nodes[node] = true;
+  }
+  assert.ok(Object.keys(nodes).length > 1, 'drawn, not the single farthest node');
+});
+
+test('infection: infected bot: walks to the nearest human, bites twice, then heads for the next human; prefers a reachable second human over a blocked nearest one; waits next to a full node; same decisions with hidden mines added/removed; never returns a move to its own node', () => {
+  const G2 = load();
+  // chase, bite x2, then on toward P2 with the step left
+  const s = infectionState(G2);
+  s.players[1].node = 'L0.C4'; s.players[2].node = 'L0.C1';
+  s.actions = 6;
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'move', to: 'L0.C4' });
+  assert.ok(G2.move(s, 0, 'L0.C4'));
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'bite', target: 1 });
+  assert.ok(G2.bite(s, 0, 1));
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'bite', target: 1 });
+  assert.ok(G2.bite(s, 0, 1));
+  assert.strictEqual(s.actions, 1);
+  const a = G2.botAction(s, 0);
+  assert.strictEqual(a.type, 'move');
+  const path = G2.shortestPath(s.map, 'L0.C4', 'L0.C1');
+  assert.strictEqual(a.to, path[1], 'one step toward P2');
+  assert.ok(G2.move(s, 0, a.to));
+  assert.deepStrictEqual(plain(G2.botAction(s, 0)), { type: 'end' });
+  // the nearest human shares its node with another human: go for the reachable one
+  const r = infectionState(G2);
+  r.players[1].node = 'L0.C5'; r.players[3].node = 'L0.C5'; r.players[2].node = 'L0.C4';
+  assert.deepStrictEqual(plain(G2.botAction(r, 0)), { type: 'move', to: 'L0.C4' });
+  // every human on a full node: walk next to the nearest and wait
+  const w = infectionState(G2, [0, 3]);
+  w.players[1].node = 'L0.C5'; w.players[2].node = 'L0.C5'; w.players[3].node = 'L0.C4';
+  assert.deepStrictEqual(plain(G2.botAction(w, 0)), { type: 'move', to: 'L0.O5' });
+  assert.ok(G2.move(w, 0, 'L0.O5'));
+  assert.deepStrictEqual(plain(G2.botAction(w, 0)), { type: 'end' });
+  // too far to reach this turn: the farthest legal node on the path
+  const f = infectionState(G2);
+  f.actions = 3;
+  const fa = G2.botAction(f, 0), fp = G2.shortestPath(f.map, 'L0.P', G2.infectTarget(f, 'L0.P', null).path.slice(-1)[0]);
+  assert.deepStrictEqual(plain(fa), { type: 'move', to: fp[3] });
+  // mines (hidden or public) change nothing
+  for (const st of [infectionState(G2), r, f]) {
+    const before = plain(G2.botAction(st, 0));
+    st.mines = ['L0.O5', 'L0.C5', 'L0.C4', fp[2]].map((node, i) => ({ owner: 1, node, until: 99, hidden: i % 2 === 0 }));
+    assert.deepStrictEqual(plain(G2.botAction(st, 0)), before);
+  }
+  // bites used up, the only human on its node: end (never a move to its own node)
+  const o = infectionState(G2, [0, 2, 3]);
+  o.players[1].node = 'L0.P'; o.bites = G2.INFECT_BITE_CAP;
+  assert.deepStrictEqual(plain(G2.botAction(o, 0)), { type: 'end' });
+  // every profile plays the same infected
+  for (const prof of G2.PROFILES) {
+    const t = infectionState(G2);
+    t.players[0].profile = prof; t.players[1].node = 'L0.C4';
+    assert.deepStrictEqual(plain(G2.botAction(t, 0)), { type: 'move', to: 'L0.C4' });
+  }
+});
+
+test('infection: human bots: 2 alive infected do not throw (no sh); all infected down → bot still moves/collects', () => {
+  const G2 = load();
+  for (const prof of G2.PROFILES) {
+    const s = infectionState(G2, [0, 2]);
+    s.turn = 1; s.players[1].profile = prof; s.players[1].node = 'L0.C3';
+    s.players[0].node = 'L0.C5'; s.players[2].node = 'L0.O3';
+    const a = G2.botAction(s, 1);
+    assert.ok(['shoot', 'move', 'end', 'mine'].includes(a.type), prof + ' ' + a.type);
+    if (a.type === 'shoot') assert.ok(G2.isInfected(s, a.target), 'shoots an infected');
+    assert.ok(applyBot(G2, s, 1, a, ROLL6) || a.type === 'end');
+    // all infected down: no enemies, still takes the item in reach
+    const d = infectionState(G2, [0]);
+    d.turn = 1; d.players[1].profile = prof; d.players[1].hp = 2;
+    d.players[0].alive = false; d.players[0].deathD = 3;
+    d.items['R0.OP1'] = { type: 'heal', readyAt: 1 };
+    assert.deepStrictEqual(plain(G2.botAction(d, 1)), { type: 'move', to: 'R0.OP1' }, prof);
+  }
+});
+
+test('infection: bots legal: 50 seeded 4-bot infection games, every botAction accepted, each game ends', () => {
+  const G2 = load();
+  let bites = 0, conversions = 0, downs = 0, infectedWins = 0;
+  for (let seed = 500; seed < 550; seed++) {
+    const rng = G2.makeRng(seed);
+    const s = G2.newGame('ACTG', rng, [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'infection' });
+    s.players.forEach((p, i) => { p.profile = G2.PROFILES[(i + seed) % 4]; });
+    let turns = 0;
+    while (s.over === null) {
+      assert.ok(++turns < 200, 'game ends');
+      const pid = s.turn;
+      G2.rollActions(s, rng);
+      let steps = 0;
+      for (; steps < 40; steps++) {
+        const node = s.players[pid].node, inf = G2.isInfected(s, pid);
+        const a = G2.botAction(s, pid);
+        if (a.type === 'end') break;
+        if (inf) {
+          assert.ok(a.type === 'move' || a.type === 'bite', 'infected: ' + a.type);
+          if (a.type === 'move') assert.notStrictEqual(a.to, node, 'no move to its own node');
+        } else if (a.target !== undefined) assert.ok(G2.isInfected(s, a.target), 'humans only target infected');
+        assert.ok(applyBot(G2, s, pid, a, rng), 'seed ' + seed + ' P' + pid + ' ' + JSON.stringify(a));
+        if (s.over !== null) break;
+      }
+      assert.ok(steps < 40, 'step cap');
+      for (const f of G2.drainFx(s)) {
+        if (f.type === 'bite') bites++;
+        if (f.type === 'infect') conversions++;
+        if (f.type === 'infectDown') downs++;
+      }
+      G2.endTurn(s);
+    }
+    assert.strictEqual(s.over, 'end');
+    if (s.winTeam === G2.TEAM_I) infectedWins++;
+  }
+  assert.ok(bites > 0 && conversions > 0 && downs > 0, [bites, conversions, downs].join(' '));
+  assert.ok(infectedWins > 0 && infectedWins < 50, 'both sides win: ' + infectedWins);
+});
+
+test('infection: botZombieDmg(D, shc, dice, cap[, plus]): co-op (1, Infinity) equals the old formula; infection dice and bite cap', () => {
+  const G2 = load();
+  for (let D = 0; D <= 6; D++) for (let shc = 0; shc <= 2; shc++) {
+    let e = 0;
+    for (let st = 1; st <= 4; st++) e += Math.max(0, st - D - shc);
+    assert.strictEqual(G2.botZombieDmg(D, shc, 1, Infinity), e / 4, D + '/' + shc);
+    assert.strictEqual(G2.botZombieDmg(D, shc), e / 4, 'defaults');
+  }
+  // lone 2d4 on our node, cap 2: always 2 bites; 1 absorbed → 1
+  assert.strictEqual(G2.botZombieDmg(0, 0, 2, 2), 2);
+  assert.strictEqual(G2.botZombieDmg(0, 1, 2, 2), 1);
+  // 2d4 from 7 away: sum 8 → 1 bite (1/16); sum 9+ impossible
+  assert.strictEqual(G2.botZombieDmg(7, 0, 2, 2), 1 / 16);
+  // pack 1d4+1 = 2..5 from 3 away: 4 → 1, 5 → 2 → 3/4
+  assert.strictEqual(G2.botZombieDmg(3, 0, 1, 2, 1), 0.75);
 });
