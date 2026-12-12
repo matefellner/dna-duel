@@ -2801,3 +2801,175 @@ test('relay: seat-0 online winner (2 deliveries)', (t) => {
 
   g.hub.dispose();
 });
+
+// ======================= boss (Polymerase) =======================
+function bossRoom(t, nHumans, seed = 7, rulesObj = rules) {
+  const g = gameRoom(t, nHumans, seed, rulesObj);
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'boss' });
+  return g;
+}
+
+test('boss: create/mode boss accepted; lobby shows mode; mode switch works; unknown mode rejected', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const hub = mkHub();
+  const obs = stranger(hub, 'Zed');
+
+  // create with mode: 'boss' directly
+  const a = stranger(hub, 'Alice');
+  hub.message(a.cid, { t: 'create', public: true, mode: 'boss' });
+  assert.equal(lastOf(a.msgs, 'room').mode, 'boss', 'room.mode = boss on create');
+  assert.ok(lastOf(obs.msgs, 'lobby').rooms.some(r => r.mode === 'boss'), 'lobby lists boss room');
+
+  // mode switch to boss on a waiting room
+  const b = stranger(hub, 'Bob');
+  hub.message(b.cid, { t: 'create', public: true });
+  hub.message(b.cid, { t: 'mode', mode: 'boss' });
+  assert.equal(lastOf(b.msgs, 'room').mode, 'boss', 'mode switch to boss');
+
+  // unknown mode still rejected
+  hub.message(b.cid, { t: 'mode', mode: 'raid' });
+  assert.equal(last(b.msgs).code, 'invalid', 'unknown mode rejected');
+
+  hub.dispose();
+});
+
+test('boss: rematch after mode change keeps new mode; second game has state.boss', (t) => {
+  // bossRoom calls gameRoom which enables mock timers
+  const g = bossRoom(t, 1);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const over = playOut(t, g.ps[0].msgs);
+  assert.ok(over, 'game ended');
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'versus' });
+  assert.equal(lastOf(g.ps[0].msgs, 'room').mode, 'versus', 'mode change after game ends');
+  g.hub.message(g.ps[0].cid, { t: 'mode', mode: 'boss' });
+  assert.equal(lastOf(g.ps[0].msgs, 'room').mode, 'boss', 'switched back to boss');
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const st2 = lastOf(g.ps[0].msgs, 'state');
+  assert.ok(st2.state.boss, 'second game also has state.boss');
+  g.hub.dispose();
+});
+
+test('boss: game starts with state.boss; snapshots carry boss.route, co-op mines, no seeds/fx/landSeat', (t) => {
+  const g = bossRoom(t, 2);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice, bob] = g.ps;
+
+  // add a spectator
+  const dave = stranger(g.hub, 'Dave');
+  g.hub.message(dave.cid, { t: 'join', code: g.code });
+
+  for (const [who, label] of [[alice, 'owner'], [bob, 'opponent'], [dave, 'spectator']]) {
+    const st = lastOf(who.msgs, 'state').state;
+    assert.ok(st.boss, label + ' has boss');
+    assert.ok(Array.isArray(st.boss.route) && st.boss.route.length > 0, label + ' boss.route is non-empty array');
+    // strips seeds and fx
+    for (const k of ['zombieSeed', 'itemSeed', 'epicSeed', 'fx']) {
+      assert.ok(!(k in st), label + ': ' + k + ' stripped');
+    }
+    // landSeat stripped from epics
+    if (st.epics) st.epics.forEach(e => assert.ok(!('landSeat' in e), label + ': no landSeat on epic'));
+    // co-op: every player starts with 1 mine charge (boss mode)
+    assert.ok(st.players.every(p => p.mines >= 1), label + ': players have starting mines');
+    // mode is coop engine-wise
+    assert.equal(st.mode, 'coop', label + ': engine mode is coop');
+  }
+
+  g.hub.dispose();
+});
+
+test('boss: route is re-picked after zombieSeed redraw', (t) => {
+  // We instrument bossPickRoute to verify it was called after the zombieSeed redraw.
+  let pickCount = 0;
+  let lastU = null;
+  const rBoss = Object.assign({}, rules, {
+    bossPickRoute(state, u) {
+      pickCount++;
+      lastU = u;
+      return rules.bossPickRoute(state, u);
+    }
+  });
+  const g = bossRoom(t, 1, 7, rBoss);
+  // pickCount may be 0 or 1 from newGame itself (via seedDraw) — but that uses the internal engine call
+  // Reset count before start
+  pickCount = 0;
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  // The server should have called bossPickRoute(state, rng()) once for the route redraw
+  assert.equal(pickCount, 1, 'bossPickRoute called once during start');
+  assert.equal(typeof lastU, 'number', 'bossPickRoute called with a number');
+  // The route in the snapshot should match L or R strand
+  const st = lastOf(g.ps[0].msgs, 'state').state;
+  const side = lastU < 0.5 ? 'L' : 'R';
+  assert.ok(st.boss.route[0].startsWith(side + '0'), 'route strand matches pick');
+  g.hub.dispose();
+});
+
+test('boss: played-out match result has round + boss fields; boss fields absent from survival co-op', (t) => {
+  // Play a full boss game to get a result (bossRoom enables mock timers)
+  const g = bossRoom(t, 1);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+  const over = playOut(t, alice.msgs);
+  assert.ok(over, 'boss game ended');
+  const r = over.result;
+  assert.equal(r.mode, 'coop', 'mode is coop');
+  assert.equal(typeof r.round, 'number', 'result.round is a number');
+  assert.ok(r.round >= 1, 'round >= 1');
+  assert.ok(r.boss, 'result.boss present');
+  assert.ok(['killed', 'arrived', 'wiped'].includes(r.boss.outcome), 'boss.outcome is valid');
+  assert.equal(typeof r.boss.hp, 'number', 'boss.hp is number');
+  assert.equal(typeof r.boss.maxHp, 'number', 'boss.maxHp is number');
+  assert.equal(typeof r.boss.pos, 'number', 'boss.pos is number');
+  assert.equal(typeof r.boss.len, 'number', 'boss.len is number');
+  assert.ok(Array.isArray(r.boss.dmg) && r.boss.dmg.length === 4, 'boss.dmg is array[4]');
+  assert.ok(r.boss.dmg.every(Number.isInteger), 'boss.dmg entries are integers');
+  assert.deepEqual(lastOf(alice.msgs, 'room').result, r, 'room.result matches');
+  g.hub.dispose();
+});
+
+test('boss: survival co-op result shape unchanged (no boss/round fields)', (t) => {
+  // separate test: coopRoom would collide with mock timers in a bossRoom test
+  const gc = coopRoom(t, 1, 7);
+  gc.hub.message(gc.ps[0].cid, { t: 'start' });
+  const overC = playOut(t, gc.ps[0].msgs);
+  assert.ok(overC, 'coop game ended');
+  assert.equal(overC.result.mode, 'coop', 'coop result mode');
+  assert.ok(!('boss' in overC.result), 'no boss field in coop result');
+  assert.ok(!('round' in overC.result), 'no round field in coop result');
+  assert.ok(Array.isArray(overC.result.kills), 'coop kills array');
+  gc.hub.dispose();
+});
+
+test('boss: leave before round 3 → wiped; result carries round + boss with hp = maxHp = 9 × living', (t) => {
+  // We need a spectator to keep the room alive after the human leaves
+  // (hub.js leaveGameSeat deletes empty room before takeover can run)
+  const g = bossRoom(t, 1);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const alice = g.ps[0];
+
+  // Add a spectator before Alice leaves
+  const zed = stranger(g.hub, 'Zed');
+  g.hub.message(zed.cid, { t: 'join', code: g.code });
+  assert.ok(lastOf(zed.msgs, 'room'), 'Zed joined as spectator');
+
+  // Confirm we are in round 1 (boss not yet entered)
+  const st0 = lastOf(alice.msgs, 'state').state;
+  assert.equal(st0.round, 1, 'round 1');
+  assert.ok(!st0.boss.id, 'boss not yet spawned');
+
+  // Alice leaves → wiped (all humans left); leaveGameSeat immediately calls takeover(left=true)
+  // which sets player.left=true, checkOver→wiped, finish; the over event goes to Zed (spectator)
+  // since Alice's cid is cleared by leaveGameSeat before broadcast
+  g.hub.message(alice.cid, { t: 'leave' });
+
+  // Over fires synchronously (checkOver in takeover, not after grace); check Zed's msgs
+  const over = eventsOf(zed.msgs).find(e => e.type === 'over');
+  assert.ok(over, 'game ended after leave (Zed received over event)');
+  const r = over.result;
+  assert.equal(r.mode, 'coop', 'mode coop');
+  assert.equal(r.boss.outcome, 'wiped', 'outcome wiped');
+  assert.ok(typeof r.round === 'number', 'round is number');
+  assert.ok(r.boss.maxHp > 0, 'maxHp > 0 (9 × living)');
+  assert.equal(r.boss.hp, r.boss.maxHp, 'hp = maxHp before entry');
+
+  g.hub.dispose();
+});

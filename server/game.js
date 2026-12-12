@@ -11,7 +11,8 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // broadcast(msgFor): send msgFor(viewer) to every connected seat, viewer = its pid (0..3) or -1 for
 // spectators — state messages are per recipient (hidden epic mines). onOver(winner): game ended.
 // onError(err): a timer callback threw (default: rethrow).
-// mode: 'versus' (default) | 'coop' | 'teams' | 'infection' (rules.MODES). In co-op the zombie phase after each round is paced: one
+// mode: 'versus' (default) | 'coop' | 'teams' | 'infection' | 'relay' | 'boss' (rules.MODES). 'boss' creates a co-op game with state.boss.
+// In co-op (and boss) the zombie phase after each round is paced: one
 // rules.zombieStep per zombieStepMs beat, flushed each time; no turn starts and no intent is accepted meanwhile.
 // zombieHitMs / zombieBeatMaxMs: a beat lasts zombieStepMs plus zombieHitMs per hit, mine step-on and death it
 // showed (capped at zombieBeatMaxMs), so clients have time to animate a busy beat.
@@ -161,6 +162,7 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     for (const e of evts) {
       if (e.type === 'zombieHit') n += e.killed ? 2 : 1;
       else if (e.type === 'zombieMine' || e.type === 'zombieDie') n++;
+      else if (e.type === 'bossStall') n++;
     }
     return Math.max(zombieStepMs, Math.min(zombieBeatMaxMs, zombieStepMs + n * zombieHitMs));
   }
@@ -218,13 +220,32 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     }
     if (state.mode !== 'coop') return null;
     const st = state.stats;
-    return {
+    const result = {
       mode: 'coop',
       rounds: st.roundsSurvived,
       zombiesKilled: st.zombiesKilled,
       kills: state.players.map(p => st.kills[p.id] || 0),
       deaths: state.players.map(p => hasOwn(st.deaths, p.id) ? st.deaths[p.id] : null)
     };
+    if (state.boss) {
+      const b = state.boss;
+      // hp is on the zombie object (not state.boss); look it up by id
+      const bz = b.id !== null ? state.zombies.find(z => z.id === b.id) : null;
+      // before entry: maxHp is 0; report planned HP = 9 × currently living players
+      const living = state.players.filter(p => p.alive).length;
+      const maxHp = b.maxHp > 0 ? b.maxHp : rules.BOSS_HP_PER * living;
+      const hp = b.maxHp > 0 ? (bz ? bz.hp : 0) : maxHp;
+      result.round = state.round;
+      result.boss = {
+        outcome: b.outcome,
+        hp,
+        maxHp,
+        pos: b.pos,
+        len: b.route ? b.route.length : 25,
+        dmg: state.players.map(p => st.bossDmg[p.id] || 0)
+      };
+    }
+    return result;
   }
 
   // Shot / strike target: a player index, or a zombie id 'z<n>' (co-op; the engine rejects allies).
@@ -341,6 +362,8 @@ function createGame({ rules, rng, seq, seats, turnMs, botStepMs, zombieStepMs, z
     state.epicSeed = Math.floor(rng() * 4294967296);
     // zombieSeed is derived from itemSeed too: redraw it the same way (co-op only, versus rng unchanged)
     if (state.mode === 'coop') state.zombieSeed = Math.floor(rng() * 4294967296);
+    // boss: re-pick the route with an independent server draw so it is not derived from zombieSeed
+    if (state.boss) rules.bossPickRoute(state, rng());
     // infectSeed too (infection only). The first infected seat is already drawn from the derived value; the
     // redraw keeps respawn nodes unpredictable to an observer who knows itemSeed.
     if (state.mode === 'infection') state.infectSeed = Math.floor(rng() * 4294967296);
