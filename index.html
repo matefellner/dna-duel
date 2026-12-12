@@ -41,6 +41,7 @@
   --zombie: #8fae5a; --zombie-edge: #2f3d1a; --zombie-ink: #3f6212; --zombie-soft: rgba(132, 204, 22, .14); --zombie-eye: #b91c1c;
   --team-0: #2563eb; --team-1: #b45309;
   --primer: #eab308; --primer-edge: #854d0e; --primer-ink: #a16207; --primer-soft: rgba(234, 179, 8, .14);
+  --boss: #8b5cf6; --boss-edge: #3b1a78; --boss-ink: #6d28d9; --boss-soft: rgba(139, 92, 246, .14);
 }
 :root[data-theme="dark"] {
   --bg: #0e1120; --bg2: #1b2038;
@@ -69,6 +70,7 @@
   --zombie: #7d9a4a; --zombie-edge: #0b1006; --zombie-ink: #bef264; --zombie-soft: rgba(132, 204, 22, .16); --zombie-eye: #ff4d4d;
   --team-0: #6ea8ff; --team-1: #fbbf24;
   --primer: #facc15; --primer-edge: #422006; --primer-ink: #fde047; --primer-soft: rgba(250, 204, 21, .14);
+  --boss: #a78bfa; --boss-edge: #1e0b45; --boss-ink: #c4b5fd; --boss-soft: rgba(167, 139, 250, .16);
 }
 
 * { box-sizing: border-box; }
@@ -551,19 +553,59 @@ aside > .log-title, aside > .log { order: 3; }
 .overlay p.inf-you.won { color: var(--zombie-ink); }
 .coop-result.inf-result li.won b { color: var(--zombie-ink); }
 .coop-result .meta { font-weight: 400; }
-/* six buttons (desktop panel and phone bar alike; 6 never fit one 375 px line): End turn + New game on the
-   first line, the four mode starts on the second (2 + 2 where the bar is narrow, see below) */
-.game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay { flex: 1 1 19%; padding-left: 4px; padding-right: 4px; min-width: 0; font-size: 14px; }
+/* seven buttons (desktop panel and phone bar alike; 7 never fit one 375 px line): End turn + New game on the
+   first line, the five mode starts on the next (3 + 2 where the bar is narrow, see below) */
+.game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay, .game-btns > #btn-boss { flex: 1 1 15%; padding-left: 4px; padding-right: 4px; min-width: 0; font-size: 14px; }
 @media (max-width: 700px) and (min-height: 501px), (max-height: 500px) and (orientation: landscape) {
   .actbar .game-btns > #btn-end, .actbar .game-btns > #btn-new { flex: 1 1 40%; }
-  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay { flex: 1 1 19%; }
+  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay, .actbar .game-btns > #btn-boss { flex: 1 1 15%; }
 }
-/* a bar / panel narrower than ~360 px (phones up to 375 px, the 330 px desktop panel) cannot fit the four mode
-   starts on one line ("Kooperatív" clips), so they wrap 2 + 2 there (a container query on the button bar) */
+/* a bar / panel narrower than ~480 px (phones, the 330 px desktop panel) cannot fit the five mode starts on one
+   line ("Kooperatív" clips), so they wrap 3 + 2 there (a container query on the button bar) */
 .buttons.game-btns { container-type: inline-size; }
-@container (max-width: 360px) {
-  .game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay,
-  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay { flex: 1 1 40%; }
+@container (max-width: 480px) {
+  .game-btns > #btn-coop, .game-btns > #btn-teams, .game-btns > #btn-infection, .game-btns > #btn-relay, .game-btns > #btn-boss,
+  .actbar .game-btns > #btn-coop, .actbar .game-btns > #btn-teams, .actbar .game-btns > #btn-infection, .actbar .game-btns > #btn-relay, .actbar .game-btns > #btn-boss { flex: 1 1 28%; }
+}
+/* --- Polymerase (boss variant): route, token, HUD bar (same look as web/src/game.css) --- */
+.boss-route { fill: none; stroke: var(--boss); stroke-width: 5; stroke-dasharray: 10 8; stroke-linecap: round; stroke-linejoin: round; opacity: .28; pointer-events: none; }
+.boss-route.ahead { opacity: .75; }
+.boss-goal { fill: var(--boss-soft); stroke: var(--boss-ink); stroke-width: 3.5; pointer-events: none; }
+.boss-goal-lbl, .boss-entry-lbl { fill: var(--boss-ink); font-size: 17px; font-weight: 800; pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+.boss-entry { fill: none; stroke: var(--boss-ink); stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
+.zombie.boss .b-body { fill: var(--boss); stroke: var(--boss-edge); stroke-width: 3; }
+.zombie.boss .b-clamp { fill: none; stroke: var(--boss-edge); stroke-width: 3.2; stroke-linecap: round; }
+.zombie.boss .b-strand { stroke: var(--boss-edge); stroke-width: 2.4; stroke-dasharray: 3 3; }
+.zombie.boss .b-eye { fill: #fff; stroke: var(--boss-edge); stroke-width: 1.2; }
+.zombie.boss.flash .b-body { animation: flash .5s ease-out 2; }
+.shot-text.boss-stall { font-size: 20px; }
+.boss-bar {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none;
+  width: min(440px, calc(100% - 16px)); padding: 5px 10px 6px; border-radius: 10px;
+  background: var(--panel); border: 1.5px solid var(--boss-ink); box-shadow: var(--shadow); font-size: 13px;
+}
+.boss-bar[hidden] { display: none; }
+.boss-bar-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.boss-bar-head b { color: var(--boss-ink); }
+.boss-hp-num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.boss-wait { color: var(--muted); font-size: 12px; }
+.boss-stall-chip { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--btn-text); background: var(--boss-ink); border-radius: 999px; padding: 1px 7px; }
+.boss-cells { display: flex; gap: 3px; margin-top: 4px; }
+.boss-cell { flex: 1 1 0; height: 10px; border-radius: 3px; background: var(--bg2); overflow: hidden; }
+.boss-cell i { display: block; height: 100%; background: var(--boss); transition: width .3s ease-out; }
+.boss-bar.waiting .boss-cell i { opacity: .45; }
+.boss-route-bar { position: relative; margin-top: 4px; height: 4px; border-radius: 2px; background: var(--bg2); margin-right: 34px; }
+.boss-route-bar i { display: block; height: 100%; border-radius: 2px; background: var(--hit); }
+.boss-goal-mark { position: absolute; right: -34px; top: -6px; font-size: 10px; font-weight: 800; color: var(--boss-ink); }
+.boss-bar.flash { animation: bossflash .6s ease-out 1; }
+@keyframes bossflash { 0% { box-shadow: 0 0 0 0 var(--boss); } 40% { box-shadow: 0 0 0 6px var(--boss-soft); background: var(--boss-soft); } 100% { box-shadow: var(--shadow); } }
+@media (prefers-reduced-motion: reduce) { .boss-bar.flash { animation: none; } .boss-cell i { transition: none; } }
+.coop-result.boss-result li:first-child b { color: var(--boss-ink); }
+/* phones: the board moves down under the bar so the route's top nodes stay visible */
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  .boss-bar { top: 4px; padding: 3px 8px 4px; font-size: 12px; }
+  .boss-cell { height: 7px; }
+  .board-wrap.has-boss { padding-top: 50px; }
 }
 /* --- relay: primer token, spots, homes, carrier badge, HUD strip (same look as web/src/game.css) --- */
 .primer { pointer-events: none; }
@@ -650,6 +692,7 @@ aside > .log-title, aside > .log { order: 3; }
       <g id="layer-sugar"></g>
       <g id="layer-bonds"></g>
       <g id="layer-nodes"></g>
+      <g id="layer-route"></g>
       <g id="layer-relay"></g>
       <g id="layer-items"></g>
       <g id="layer-drops"></g>
@@ -659,6 +702,7 @@ aside > .log-title, aside > .log { order: 3; }
       <g id="layer-figs"></g>
       <g id="layer-fx"></g>
     </svg>
+    <div class="boss-bar" id="boss-bar" hidden></div>
   </div>
   <aside>
     <div class="status" id="status" role="status"></div>
@@ -691,6 +735,7 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="btn-teams" class="secondary" title="Új csapatjáték (2v2): te és egy bot társ két bot ellen">2v2</button>
       <button type="button" id="btn-infection" class="secondary" title="Új fertőzéses játék: te és 3 bot, egyikőtök fertőzötten kezd">Fertőzés</button>
       <button type="button" id="btn-relay" class="secondary" title="Új váltójáték: te és 3 bot, vidd haza a primert">Váltó</button>
+      <button type="button" id="btn-boss" class="secondary" title="Új polimeráz-raid: te és 3 bot társ">Polimeráz</button>
     </div>
     </div>
     <div class="log-title" id="lbl-log">Eseménynapló</div>
@@ -711,6 +756,7 @@ aside > .log-title, aside > .log { order: 3; }
       <button type="button" id="ov-teams" class="secondary">Csapat 2v2 (bot társsal)</button>
       <button type="button" id="ov-infection" class="secondary">Fertőzés (3 bot)</button>
       <button type="button" id="ov-relay" class="secondary">Váltó (3 bot)</button>
+      <button type="button" id="ov-boss" class="secondary">Polimeráz (3 bot társ)</button>
     </div>
   </div>
 </div>
@@ -757,7 +803,8 @@ aside > .log-title, aside > .log { order: 3; }
     return Math.min(Z_BEAT_MAX_MS, Z_BEAT_MS + n * Z_BEAT_HIT_MS);
   }
   var ZOMBIE_R = 15;     // zombie body radius (players are 24)
-  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams / infection / relay)
+  var MODE_KEY = 'dnaGame.mode';         // last started mode (versus / coop / teams / infection / relay / boss)
+  var BOSS_R = 22;       // Polymerase boss body radius
   var RECORD_KEY = 'dnaGame.coopBest';   // local co-op record (best rounds survived)
   var PIP_N = 8;         // 2d4: at most 8 actions
   var ME = 0;            // the only human seat
@@ -1179,7 +1226,49 @@ aside > .log-title, aside > .log { order: 3; }
       log_relay_spot: 'Új primer: {node} (a következő körtől)',
       log_relay_reset: 'A primer visszakerült a helyére — {node}',
       log_relay_respawn: '{name} újraéledt — {node}',
-      log_relay_respawn_you: 'Újraéledtél — {node}'
+      log_relay_respawn_you: 'Újraéledtél — {node}',
+      // Polymerase (boss raid); texts mirrored from web/src/i18n.json
+      btn_new_boss: "Polimeráz (3 bot társ)",
+      btn_new_boss_short: "Polimeráz",
+      btn_new_boss_title: "Új polimeráz-raid: te és 3 bot társ, állítsátok meg a polimerázt, mielőtt a szála 3' végére ér",
+      boss_name: "Polimeráz",
+      boss_bar_aria: "Polimeráz: {hp}/{max} élet, útvonal {pos}/{len}",
+      boss_enters: "belép a {n}. körben",
+      boss_enter_mark: "belép: {n}. kör",
+      boss_route: "Útvonal: {pos}/{len} kötés",
+      boss_goal: "3' vég",
+      boss_stalled: "Megakadt!",
+      boss_stalled_next: "Megakadt: kihagyja a következő lépését.",
+      boss_round: "Kör:",
+      boss_adds: "Kísérők:",
+      boss_my_dmg: "Saját sebzés:",
+      tip_boss_segs: "{n} szakasz maradt (szakaszonként {seg} élet; minden átlépett vonal megakasztja)",
+      tip_boss_moves: "1d4 mezőt lép az útvonalán; megsebez mindenkit, akin áthalad vagy aki mellett megáll. Az akna megállítja.",
+      tip_boss_route: "A polimeráz útvonala ({k}/{n})",
+      tip_boss_goal: "A polimeráz célja, a 3' vég: ha ideér, vesztettetek.",
+      tip_boss_entry: "Itt lép be a polimeráz a {n}. körben.",
+      log_boss_enter: "Megjelent a polimeráz ({hp} élet)!",
+      log_boss_shed: "A polimeráz kísérőket engedett le: {n}.",
+      log_boss_move: "A polimeráz előrelépett: {pos}/{len} (+{n}).",
+      log_boss_skip: "A polimeráz megakadt, kihagyja a lépését.",
+      log_boss_stall: "A polimeráz megakadt ({hp} élete maradt) — kihagyja a következő lépését.",
+      log_boss_mine: "A polimeráz {owner} aknájára futott és megállt ({node}).",
+      log_boss_mine_you: "A polimeráz a te aknádra futott és megállt ({node}).",
+      log_boss_attack: "A polimeráz megsebezte: {name} — {outcome}",
+      log_boss_attack_you: "A polimeráz megsebzett — {outcome}",
+      log_boss_die: "{name} elpusztította a polimerázt!",
+      log_boss_die_you: "Elpusztítottad a polimerázt!",
+      log_boss_die_mine: "A polimeráz elpusztult {name} aknáján!",
+      log_boss_die_mine_you: "A polimeráz elpusztult az aknádon!",
+      boss_end_killed: "Győzelem — a polimeráz elpusztult ({n}. kör)",
+      boss_end_arrived: "Vereség — elérte a 3' véget",
+      boss_end_wiped: "Vereség — a csapat elesett",
+      boss_res_hp: "A polimeráz élete: {hp}/{max}.",
+      boss_res_row: "sebzés {d} · ölés {k}",
+      tut_boss_title: "Polimeráz (raid)",
+      tut_boss_body: "<b>Cél</b>: 4 fős csapat (a botok kitöltik a helyeket) a kooperatív szabályokkal. A <b>polimeráz</b> a 3. körben lép be az egyik szál 5' végén, és a gerincen halad a 3' vég felé: az útvonala végig látszik a táblán.|<b>Óra</b>: a zombik körében 1d4 mezőt lép; akin áthalad vagy aki mellett megáll, 1 sebzést kap. Ha eléri a 3' véget, vesztettetek; ha elfogy az élete, nyertetek.|<b>Aknák</b>: mindenki 1 aknával kezd. Az akna, amire rálép, 1-et sebez rajta és <b>megállítja</b> arra a körre.|<b>Szakaszok</b>: az élete 9-es szakaszokra oszlik; minden átlépett vonal <b>megakasztja</b>: kihagyja a következő lépését. 3 körönként 2 kísérő zombit enged le.",
+      tut_boss_lbl: "polimeráz|útvonal|3' vég: vereség|akna: megáll",
+      dead_spectating: "Kiestél — nézőként követed a meccset."
     },
     en: {
       page_title: 'DNA Duel',
@@ -1582,7 +1671,49 @@ aside > .log-title, aside > .log { order: 3; }
       log_relay_spot: 'New primer: {node} (from next turn)',
       log_relay_reset: 'The primer went back to its spot — {node}',
       log_relay_respawn: '{name} respawned — {node}',
-      log_relay_respawn_you: 'You respawned — {node}'
+      log_relay_respawn_you: 'You respawned — {node}',
+      // Polymerase (boss raid); texts mirrored from web/src/i18n.json
+      btn_new_boss: "Polymerase (3 bot teammates)",
+      btn_new_boss_short: "Polymerase",
+      btn_new_boss_title: "New Polymerase raid: you and 3 bot teammates, stop the polymerase before it reaches the 3' end of its strand",
+      boss_name: "Polymerase",
+      boss_bar_aria: "Polymerase: {hp}/{max} HP, route {pos}/{len}",
+      boss_enters: "enters in round {n}",
+      boss_enter_mark: "enters: round {n}",
+      boss_route: "Route: {pos}/{len} bonds",
+      boss_goal: "3' end",
+      boss_stalled: "Stalled!",
+      boss_stalled_next: "Stalled: it skips its next move.",
+      boss_round: "Round:",
+      boss_adds: "Adds:",
+      boss_my_dmg: "My boss damage:",
+      tip_boss_segs: "{n} segments left ({seg} HP each; every line crossed stalls it)",
+      tip_boss_moves: "Moves 1d4 nodes along its route; hurts anyone it passes or stops next to. A mine stops it.",
+      tip_boss_route: "The polymerase's route ({k}/{n})",
+      tip_boss_goal: "The polymerase's goal, the 3' end: if it gets here, you lose.",
+      tip_boss_entry: "The polymerase enters here in round {n}.",
+      log_boss_enter: "The polymerase has arrived ({hp} HP)!",
+      log_boss_shed: "The polymerase shed adds: {n}.",
+      log_boss_move: "The polymerase advanced to {pos}/{len} (+{n}).",
+      log_boss_skip: "The polymerase is stalled and skips its move.",
+      log_boss_stall: "The polymerase stalled ({hp} HP left) — it skips its next move.",
+      log_boss_mine: "The polymerase hit {owner}'s mine and stopped ({node}).",
+      log_boss_mine_you: "The polymerase hit your mine and stopped ({node}).",
+      log_boss_attack: "The polymerase hit {name} — {outcome}",
+      log_boss_attack_you: "The polymerase hit you — {outcome}",
+      log_boss_die: "{name} destroyed the polymerase!",
+      log_boss_die_you: "You destroyed the polymerase!",
+      log_boss_die_mine: "The polymerase was destroyed on {name}'s mine!",
+      log_boss_die_mine_you: "The polymerase was destroyed on your mine!",
+      boss_end_killed: "Victory — polymerase destroyed in round {n}",
+      boss_end_arrived: "Defeat — it reached the 3' end",
+      boss_end_wiped: "Defeat — the team fell",
+      boss_res_hp: "Polymerase HP left: {hp}/{max}.",
+      boss_res_row: "damage {d} · kills {k}",
+      tut_boss_title: "Polymerase (raid)",
+      tut_boss_body: "<b>Goal</b>: a team of 4 (bots fill the seats) under the co-op rules. The <b>polymerase</b> enters in round 3 at one strand's 5' end and walks the backbone toward the 3' end: its route is shown on the board all game.|<b>The clock</b>: in the zombie phase it moves 1d4 nodes; anyone it passes or stops next to takes 1 damage. If it reaches the 3' end you lose; if its HP runs out you win.|<b>Mines</b>: everyone starts with 1 mine. A mine it steps on deals 1 damage and <b>stops it</b> for that round.|<b>Segments</b>: its HP is split into segments of 9; every line crossed <b>stalls</b> it: it skips its next move. Every 3 rounds it sheds 2 add zombies.",
+      tut_boss_lbl: "polymerase|route|3' end: defeat|mine: stops it",
+      dead_spectating: "You were eliminated — watching as a spectator."
     }
   };
   /*I18N-END*/
@@ -1618,7 +1749,7 @@ aside > .log-title, aside > .log { order: 3; }
   var $ = function (id) { return document.getElementById(id); };
   var L = {
     sugar: $('layer-sugar'), bonds: $('layer-bonds'), nodes: $('layer-nodes'),
-    relay: $('layer-relay'), items: $('layer-items'), drops: $('layer-drops'), mines: $('layer-mines'), path: $('layer-path'), zombies: $('layer-zombies'),
+    route: $('layer-route'), relay: $('layer-relay'), items: $('layer-items'), drops: $('layer-drops'), mines: $('layer-mines'), path: $('layer-path'), zombies: $('layer-zombies'),
     figs: $('layer-figs'), fx: $('layer-fx')
   };
   var tip = $('tip');
@@ -1790,6 +1921,17 @@ aside > .log-title, aside > .log { order: 3; }
     }
     return token;
   }
+  // Polymerase boss token centred on 0,0 (as web/src/board.js): a violet clamp gripping a strand, two eyes.
+  // No HP bar: the boss bar above the board is the bar.
+  function drawBossToken(g) {
+    var token = el('g', { filter: 'url(#fig-shadow)' }, g);
+    el('circle', { r: BOSS_R, 'class': 'b-body' }, token);
+    el('path', { d: 'M-13 9 A14 14 0 1 1 13 9', 'class': 'b-clamp' }, token);
+    el('path', { d: 'M-19 12 H19', 'class': 'b-strand' }, token);
+    el('circle', { cx: -6, cy: -4, r: 3.2, 'class': 'b-eye' }, token);
+    el('circle', { cx: 6, cy: -4, r: 3.2, 'class': 'b-eye' }, token);
+    return token;
+  }
   function drawItem(g, type, x, y) {
     if (type === 'heal') {
       el('circle', { cx: x, cy: y, r: 12, 'class': 'item-heal' }, g);
@@ -1867,7 +2009,11 @@ aside > .log-title, aside > .log { order: 3; }
   // ---------------------------------------------------------------- names / text
   function isZ(tid) { return typeof tid === 'string' && tid[0] === 'z'; }
   function zById(tid) { var id = +String(tid).replace(/^z/, ''); return (ui.state.zombies || []).filter(function (z) { return z.id === id; })[0] || null; }
+  // Polymerase (boss variant): the boss zombie id (alive or already killed); bossOf: its live zombie or null
+  function bossInfo() { var s = ui.state; return s && s.mode === 'coop' && s.boss ? s.boss : null; }
+  function isBossZ(tid) { var b = bossInfo(); return !!b && b.id !== null && b.id !== undefined && isZ(tid) && +tid.slice(1) === b.id; }
   function pname(pid) {
+    if (isBossZ(pid)) return t('boss_name');
     if (isZ(pid)) return t('zombie_name', { n: pid.slice(1) });
     if (pid === 0) return t('you');
     var p = ui.state.players[pid];
@@ -1990,15 +2136,27 @@ aside > .log-title, aside > .log { order: 3; }
       }
       // co-op: zombie lines (one per attacking zombie, spawns / vanished drops merged per batch), as web/src/Game.jsx
       case 'zphase': return t('log_z_phase', { n: ev.n });
+      // Polymerase lines (as web/src/Game.jsx)
+      case 'bossEnter': return t('log_boss_enter', { hp: ev.hp });
+      case 'bossShed': return t('log_boss_shed', { n: ev.n });
+      case 'bossMove': return t('log_boss_move', { n: ev.n, pos: ev.pos, len: ev.len });
+      case 'bossSkip': return t('log_boss_skip');
+      case 'bossStall': return t('log_boss_stall', { hp: ev.hp });
+      case 'overBoss': return t(ev.key, { n: ev.n });
       case 'zattack': {
         var parts = [];
         if (ev.dmg) parts.push(t('z_out_dmg', { dmg: ev.dmg }));
         if (ev.shielded) parts.push(t('z_out_shield', { n: ev.shielded }));
         var zo = parts.join(', ') || t('z_out_none');
+        if (ev.boss) return ev.pid === ME ? t('log_boss_attack_you', { outcome: zo }) : t('log_boss_attack', { name: pname(ev.pid), outcome: zo });
         return ev.pid === ME ? t('log_z_attack_you', { n: ev.id, outcome: zo }) : t('log_z_attack', { n: ev.id, name: pname(ev.pid), outcome: zo });
       }
-      case 'zmine': return t(ev.owner === ME ? 'log_z_mine_you' : 'log_z_mine', { n: ev.id, owner: pname(ev.owner), node: describeNode(ev.node) });
+      case 'zmine':
+        if (ev.boss) return t(ev.owner === ME ? 'log_boss_mine_you' : 'log_boss_mine', { owner: pname(ev.owner), node: describeNode(ev.node) });
+        return t(ev.owner === ME ? 'log_z_mine_you' : 'log_z_mine', { n: ev.id, owner: pname(ev.owner), node: describeNode(ev.node) });
       case 'zdie': {
+        if (ev.boss) return ev.mine ? t(ev.by === ME ? 'log_boss_die_mine_you' : 'log_boss_die_mine', { name: pname(ev.by) })
+          : t(ev.by === ME ? 'log_boss_die_you' : 'log_boss_die', { name: pname(ev.by) });
         var zd = ev.drop ? t('log_z_drop', { item: t('item_' + ev.drop + '_name') }) : '';
         if (ev.mine) return t(ev.by === ME ? 'log_z_die_mine_you' : 'log_z_die_mine', { n: ev.id, name: pname(ev.by), drop: zd });
         return t(ev.by === ME ? 'log_z_die_you' : 'log_z_die', { n: ev.id, name: pname(ev.by), drop: zd });
@@ -2118,9 +2276,10 @@ aside > .log-title, aside > .log { order: 3; }
     var k = strikeSet();
     (s.zombies || []).forEach(function (z) {
       var tid = 'z' + z.id;
-      var g = el('g', { 'class': 'zombie', 'data-zid': z.id }, L.zombies);
-      el('circle', { r: ZOMBIE_R + 6, 'class': 'ring' }, g);
-      drawZombieToken(g, Math.max(0, z.hp), ZOMBIE_HP);
+      var g = el('g', { 'class': 'zombie' + (z.boss ? ' boss' : ''), 'data-zid': z.id }, L.zombies);
+      el('circle', { r: (z.boss ? BOSS_R : ZOMBIE_R) + 6, 'class': 'ring' }, g);
+      if (z.boss) drawBossToken(g);
+      else drawZombieToken(g, Math.max(0, z.hp), ZOMBIE_HP);
       g.classList.toggle('target', act && !strikeMode() && canShoot(s, ME, tid));
       g.classList.toggle('strike', act && (k[z.node] !== undefined || canStrikeHere(tid)));
       if (ui.spawned[z.id]) { g.classList.add('spawn'); delete ui.spawned[z.id]; }
@@ -2302,9 +2461,85 @@ aside > .log-title, aside > .log { order: 3; }
     renderDrops();
     renderMines();
     renderRelay();
+    renderRoute();
     renderZombies();
     renderReach();
     $('board').parentNode.classList.toggle('zphase', ui.zphase);
+  }
+
+  // Polymerase (boss variant): its fixed route as a dashed line along the backbone, the part ahead of the boss
+  // brighter, the last node ringed as the goal (3' end); before entry the first node carries an "enters: round N"
+  // marker (as web/src/board.js renderRoute). Redrawn with the board, so it follows the boss after its walk.
+  function renderRoute() {
+    clear(L.route);
+    var b = bossInfo(), nodes = ui.state.map.nodes;
+    if (!b || !b.route || b.route.length < 2) return;
+    var pts = function (ids) { return ids.filter(function (id) { return nodes[id]; }).map(function (id) { var q = nodePos(id); return q.x + ',' + q.y; }).join(' '); };
+    var entered = b.id !== null && b.id !== undefined;
+    el('polyline', { points: pts(b.route), 'class': 'boss-route' }, L.route);
+    el('polyline', { points: pts(b.route.slice(entered ? b.pos : 0)), 'class': 'boss-route ahead' }, L.route);
+    // labels go on the board's inner side of the node (the strand ends sit at the left / right edges); a node at
+    // the board's top edge gets its label beside it, not above (it would be clipped by the viewBox)
+    function lbl(n, dy, cls, txt) {
+      var inner = n.x < 500;
+      if (n.y + dy < 45) dy = 6;
+      el('text', { x: n.x + (inner ? 30 : -30), y: n.y + dy, 'class': cls, 'text-anchor': inner ? 'start' : 'end' }, L.route, txt);
+    }
+    var goal = nodes[b.route[b.route.length - 1]];
+    if (goal) {
+      el('circle', { cx: goal.x, cy: goal.y, r: 30, 'class': 'boss-goal' }, L.route);
+      lbl(goal, -28, 'boss-goal-lbl', t('boss_goal'));
+    }
+    var first = nodes[b.route[0]];
+    if (!entered && first) {
+      el('circle', { cx: first.x, cy: first.y, r: 28, 'class': 'boss-entry' }, L.route);
+      lbl(first, -28, 'boss-entry-lbl', t('boss_enter_mark', { n: BOSS_ENTRY_ROUND }));
+    }
+  }
+  // Boss HUD numbers (as web/src/boss.mjs bossHud): before entry hp = maxHp = BOSS_HP_PER x living players;
+  // one cell per BOSS_SEG HP; adds = living normal zombies. null outside the boss variant.
+  function bossHud() {
+    var s = ui.state, b = bossInfo();
+    if (!b) return null;
+    var z = (s.zombies || []).filter(function (q) { return q.boss; })[0] || null;
+    var living = s.players.filter(function (p) { return p.alive; }).length;
+    var entered = b.id !== null && b.id !== undefined && b.maxHp > 0;
+    var maxHp = entered ? b.maxHp : BOSS_HP_PER * living, hp = entered ? (z ? Math.max(0, z.hp) : 0) : maxHp;
+    var last = b.route.length - 1, cells = [];
+    for (var lo = 0; lo < maxHp; lo += BOSS_SEG) {
+      var size = Math.min(BOSS_SEG, maxHp - lo);
+      cells.push({ size: size, fill: Math.max(0, Math.min(1, (hp - lo) / size)) });
+    }
+    return { entered: entered, hp: hp, maxHp: maxHp, pos: entered ? b.pos : 0, last: last, progress: entered && last > 0 ? b.pos / last : 0,
+      stall: !!b.stall, cells: cells, adds: (s.zombies || []).filter(function (q) { return !q.boss; }).length };
+  }
+  // Boss bar at the top of the board (pointer-events none, visible on phones too): name, HP number, a
+  // "Stalled!" chip / "enters in round N", the segmented HP cells, the route progress pos / last with the 3' goal.
+  function renderBossBar() {
+    var bar = $('boss-bar'), h = bossHud(), show = !!h && ui.state.over === null;
+    bar.hidden = !show;
+    $('board').parentNode.classList.toggle('has-boss', show);
+    if (!show) { clear(bar); bar.classList.remove('flash'); return; }
+    bar.classList.toggle('stalled', h.stall);
+    bar.classList.toggle('waiting', !h.entered);
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', t('boss_bar_aria', { hp: h.hp, max: h.maxHp, pos: h.pos, len: h.last }));
+    bar.innerHTML = '<div class="boss-bar-head"><b>' + t('boss_name') + '</b><span class="boss-hp-num">' + t('z_hp', { n: h.hp, max: h.maxHp }) + '</span>' +
+      (h.stall ? '<span class="boss-stall-chip">' + t('boss_stalled') + '</span>' : '') +
+      (!h.entered ? '<span class="boss-wait">' + t('boss_enters', { n: BOSS_ENTRY_ROUND }) + '</span>' : '') + '</div>' +
+      '<div class="boss-cells">' + h.cells.map(function (c) {
+        return '<span class="boss-cell" style="flex-grow:' + c.size + '"><i style="width:' + Math.round(c.fill * 100) + '%"></i></span>';
+      }).join('') + '</div>' +
+      '<div class="boss-route-bar" title="' + escAttr(t('boss_route', { pos: h.pos, len: h.last })) + '"><i style="width:' + Math.round(h.progress * 100) + '%"></i>' +
+      '<span class="boss-goal-mark">' + t('boss_goal') + '</span></div>';
+  }
+  // Polymerase end (single player): { key, n, won } from state.boss.outcome (as web/src/boss.mjs bossOutcome).
+  function bossOutcome() {
+    var s = ui.state, b = bossInfo();
+    if (!b || s.over === null) return null;
+    if (b.outcome === 'killed') return { key: 'boss_end_killed', n: s.round, won: true };
+    if (b.outcome === 'arrived') return { key: 'boss_end_arrived', n: s.round, won: false };
+    return { key: 'boss_end_wiped', n: s.round, won: false };
   }
 
   // Infection: an infected player wears the zombie skin at player size (HP bar of INFECT_HP, seat label).
@@ -2572,7 +2807,9 @@ aside > .log-title, aside > .log { order: 3; }
     var st, coop = s.mode === 'coop', zph = s.over === null && (ui.zphase || !!s.zphase);
     var infection = s.mode === 'infection', infOut = infection ? infectionOutcome() : null;
     var relayMode = s.mode === 'relay', relOut = relayMode ? relayOutcome() : null;
-    if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
+    var bossMode = !!bossInfo(), bossOut = bossMode ? bossOutcome() : null;
+    if (bossOut) st = t(bossOut.key, { n: bossOut.n });
+    else if (coop && s.over !== null) st = t('coop_end_title', { n: s.stats.roundsSurvived || 0 });
     else if (infOut) st = t(infOut.key, { n: infOut.n });
     else if (infection && !s.players[ME].alive) st = t('inf_down_waiting', { name: pname(s.turn) });
     else if (relOut) st = relOut.winner === null ? t('relay_end_draw', { n: relOut.n })
@@ -2581,14 +2818,22 @@ aside > .log-title, aside > .log { order: 3; }
     else if (s.over === 'win') st = t(s.mode === 'teams' ? 'ov_team_win_title' : 'ov_win_title');
     else if (s.over === 'lose') st = t(s.mode === 'teams' ? 'ov_team_lose_title' : 'ov_lose_title');
     else if (zph) st = t('status_zombies');
+    else if (bossMode && !s.players[ME].alive) st = t('dead_spectating');   // the raid plays on while a bot lives
     else if (s.mode === 'teams' && !s.players[ME].alive) st = t('teams_you_out') + ' ' + pname(s.turn) + '…';
     else if (s.turn === 0) st = ui.busy ? t('you') + '…' : ui.jumpMode ? t('status_jump_mode') : strikeMode() ? t('status_strike_mode') : t(meInfected() ? 'status_your_turn_inf' : 'status_your_turn');
     else st = pname(s.turn) + '…';
     $('status').textContent = st;
     $('status').classList.toggle('zphase', zph);
+    renderBossBar();
     var cs = $('coop-stats');
     cs.hidden = !coop;
-    if (coop) {
+    if (bossMode) {
+      // Polymerase: round, adds alive, team kills, my boss damage (as web/src/Game.jsx)
+      cs.innerHTML = '<span>' + t('boss_round') + ' <b>' + s.round + '</b></span>' +
+        '<span class="zcount">' + t('boss_adds') + ' <b>' + (s.zombies || []).filter(function (q) { return !q.boss; }).length + '</b></span>' +
+        '<span>' + t('coop_team_kills') + ' <b>' + (s.stats.zombiesKilled || 0) + '</b></span>' +
+        '<span>' + t('boss_my_dmg') + ' <b>' + ((s.stats.bossDmg && s.stats.bossDmg[ME]) || 0) + '</b></span>';
+    } else if (coop) {
       cs.innerHTML = '<span>' + t('coop_survived') + ' <b>' + (s.stats.roundsSurvived || 0) + '</b></span>' +
         '<span class="zcount">' + t('coop_zombies') + ' <b>' + (s.zombies || []).length + '</b></span>' +
         '<span>' + t('coop_team_kills') + ' <b>' + (s.stats.zombiesKilled || 0) + '</b></span>' +
@@ -2772,6 +3017,14 @@ aside > .log-title, aside > .log { order: 3; }
         lines.push(t('tip_epic_vanish', { n: Math.max(0, e.landRound + EPIC_BOARD_ROUNDS - s.round) }));
       }
     });
+    var bs = bossInfo(), bk = bs && bs.route ? bs.route.indexOf(id) : -1;
+    if (bk >= 0) {
+      // Polymerase route node: goal / entry / k of n
+      var blast = bs.route.length - 1;
+      if (bk === blast) lines.push('<span class="warn">' + t('tip_boss_goal') + '</span>');
+      else if (bk === 0 && (bs.id === null || bs.id === undefined)) lines.push('<b>' + t('tip_boss_entry', { n: BOSS_ENTRY_ROUND }) + '</b>');
+      else lines.push(t('tip_boss_route', { k: bk, n: blast }));
+    }
     var zs = (s.zombies || []).filter(function (z) { return z.node === id; });
     if (zs.length) lines.push('<span class="warn">' + t('tip_node_zombies', { n: zs.length }) + '</span>');
     (s.drops || []).forEach(function (d) {
@@ -2940,6 +3193,13 @@ aside > .log-title, aside > .log { order: 3; }
     var tid = 'z' + z.id;
     clear(L.path);
     var lines = ['<b>' + t('zombie_name', { n: z.id }) + '</b> — ' + t('z_hp', { n: Math.max(0, z.hp), max: ZOMBIE_HP })];
+    if (z.boss) {
+      // Polymerase: HP of maxHp, segments left, how it moves, the pending stall (as web/src/board.js)
+      var bmax = (s.boss && s.boss.maxHp) || z.hp;
+      lines = ['<b>' + t('boss_name') + '</b> — ' + t('z_hp', { n: Math.max(0, z.hp), max: bmax }),
+        t('tip_boss_segs', { n: Math.ceil(Math.max(0, z.hp) / BOSS_SEG), seg: BOSS_SEG }), t('tip_boss_moves')];
+      if (s.boss && s.boss.stall) lines.push('<span class="warn">' + t('boss_stalled_next') + '</span>');
+    }
     var zs = s.zombies.filter(function (q) { return q.node === z.node; });
     if (zs.length > 1) lines.push(t('tip_node_zombies', { n: zs.length }));
     if (humanCanAct()) {
@@ -3018,7 +3278,7 @@ aside > .log-title, aside > .log { order: 3; }
       if (actionable && !(zg.classList.contains('target') || zg.classList.contains('strike'))) return;
       var q = ui.zPos[z.id] || zPlace(z);
       // ring radius: a tap on a zombie standing alone on a walkable node shoots it rather than walking there
-      out.push({ x: q.x, y: q.y, r: (ZOMBIE_R + 6) * q.k, tgt: true, act: function (e) { onZombieClick(z.id, e); }, hover: function (e) { onZombieHover(z.id, e); } });
+      out.push({ x: q.x, y: q.y, r: ((z.boss ? BOSS_R : ZOMBIE_R) + 6) * q.k, tgt: true, act: function (e) { onZombieClick(z.id, e); }, hover: function (e) { onZombieHover(z.id, e); } });
     });
     return out;
   }
@@ -3223,12 +3483,12 @@ aside > .log-title, aside > .log { order: 3; }
   function koEvent(pid) { return { type: ui.state.mode === 'relay' ? 'relayKo' : 'elim', pid: pid, cls: 'big' }; }
   function handleFx(fx) {
     var s = ui.state, anims = [];
-    var zacc = null, zspawn = 0, dgone = 0, zmineAt = {};
+    var zacc = null, zspawn = 0, bshed = 0, dgone = 0, zmineAt = {};
     function flushAttack() {
       if (!zacc) return;
       var a = zacc;
       zacc = null;
-      pushEvent({ type: 'zattack', id: a.id, pid: a.pid, dmg: a.dmg, shielded: a.shielded, cls: a.dmg ? 'hit' : '' });
+      pushEvent({ type: 'zattack', id: a.id, pid: a.pid, dmg: a.dmg, shielded: a.shielded, boss: a.boss, cls: a.dmg ? 'hit' : '' });
       if (a.killed) pushEvent({ type: 'elim', pid: a.pid, cls: 'big' });
     }
     fx.forEach(function (ev) {
@@ -3241,9 +3501,17 @@ aside > .log-title, aside > .log { order: 3; }
         case 'zombiePhase':
           if (ev.queue && ev.queue.length) pushEvent({ type: 'zphase', n: ev.queue.length, cls: 'sys' });
           break;
-        case 'zombieMove': anims.push(ev); break;
+        case 'zombieMove':
+          if (ev.boss) {
+            // the boss walks its route (path = the walked nodes; steps is the raw roll, it may stop early)
+            var bpath = ev.path || [], broute = (s.boss && s.boss.route) || [];
+            if (ev.stalled) pushEvent({ type: 'bossSkip', cls: 'sys' });
+            else pushEvent({ type: 'bossMove', n: Math.max(0, bpath.length - 1), pos: broute.indexOf(bpath[bpath.length - 1]), len: broute.length - 1, cls: 'sys' });
+          }
+          anims.push(ev); break;
+        case 'bossStall': pushEvent({ type: 'bossStall', hp: ev.hp, cls: 'big' }); anims.push(ev); break;
         case 'zombieHit':
-          if (!zacc || zacc.id !== ev.id || zacc.pid !== ev.pid) { flushAttack(); zacc = { id: ev.id, pid: ev.pid, dmg: 0, shielded: 0, killed: false }; }
+          if (!zacc || zacc.id !== ev.id || zacc.pid !== ev.pid) { flushAttack(); zacc = { id: ev.id, pid: ev.pid, dmg: 0, shielded: 0, killed: false, boss: !!ev.boss }; }
           zacc.dmg += ev.damage || 0;
           if (ev.shielded) zacc.shielded++;
           delete ui.absorbed[ev.pid];
@@ -3252,15 +3520,19 @@ aside > .log-title, aside > .log { order: 3; }
           break;
         case 'zombieMine':
           zmineAt[ev.id] = true;
-          pushEvent({ type: 'zmine', id: ev.id, owner: ev.owner, node: ev.node, cls: 'hit' });
+          pushEvent({ type: 'zmine', id: ev.id, owner: ev.owner, node: ev.node, boss: !!ev.boss, cls: 'hit' });
           anims.push(ev);
           break;
         case 'zombieDie':
-          pushEvent({ type: 'zdie', id: ev.id, by: ev.by, drop: ev.drop || null, mine: !!zmineAt[ev.id], cls: ev.by === ME ? 'big' : 'hit' });
+          pushEvent({ type: 'zdie', id: ev.id, by: ev.by, drop: ev.drop || null, mine: !!zmineAt[ev.id], boss: !!ev.boss, cls: ev.boss || ev.by === ME ? 'big' : 'hit' });
           delete zmineAt[ev.id];
           anims.push(ev);
           break;
-        case 'zombieSpawn': zspawn++; anims.push(ev); break;
+        case 'zombieSpawn':
+          if (ev.boss) pushEvent({ type: 'bossEnter', hp: ev.hp, cls: 'big' });   // Polymerase entry
+          else if (ev.from !== undefined && ev.from !== null) bshed++;            // adds shed by the boss
+          else zspawn++;
+          anims.push(ev); break;
         case 'dropGone': dgone++; break;
         case 'dropPick': pushEvent({ type: 'dpick', pid: ev.pid, item: ev.item, cls: 'sys' }); break;
         case 'epicWarn':
@@ -3316,6 +3588,7 @@ aside > .log-title, aside > .log { order: 3; }
     });
     flushAttack();
     if (zspawn) pushEvent({ type: 'zspawn', n: zspawn, cls: 'sys' });
+    if (bshed) pushEvent({ type: 'bossShed', n: bshed, cls: 'sys' });
     if (dgone) pushEvent({ type: 'dgone', n: dgone, cls: 'sys' });
     return anims;
   }
@@ -3332,6 +3605,7 @@ aside > .log-title, aside > .log { order: 3; }
       else if (anims[i].type === 'zombieMine') await playZombieMine(anims[i], gen);
       else if (anims[i].type === 'zombieDie') await playZombieDie(anims[i], gen);
       else if (anims[i].type === 'zombieSpawn') await playZombieSpawn(anims[i], gen);
+      else if (anims[i].type === 'bossStall') await playBossStall(anims[i], gen);
       else if (anims[i].type === 'bite') await playBite(anims[i], gen);
       else if (anims[i].type === 'relayDrop' || anims[i].type === 'relayDeliver') await playRelayPulse(anims[i], gen);
       else if (anims[i].type === 'relayRespawn') await playRelayRespawn(anims[i], gen);
@@ -3409,6 +3683,15 @@ aside > .log-title, aside > .log { order: 3; }
     rm(g);
     delete ui.zEls[ev.id];
     if (ev.drop) renderDrops();   // the drop lies where the zombie fell (a standing player's dropPick already took it)
+  }
+  // Boss stall: a "Stalled!" text over the boss token and a flash of the boss bar.
+  async function playBossStall(ev, gen) {
+    var bar = $('boss-bar');
+    bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');
+    var p = ui.zPos[ev.id];
+    var txt = p ? el('text', { x: p.x, y: p.y - BOSS_R - 14, 'class': 'shot-text shield boss-stall' }, L.fx, t('boss_stalled')) : null;
+    await sleep(520);
+    rm(txt);
   }
   async function playZombieSpawn(ev, gen) {
     if (!ui.state.map.nodes[ev.node] || ui.zEls[ev.id]) return;
@@ -3800,13 +4083,31 @@ aside > .log-title, aside > .log { order: 3; }
   function overlayText() {
     var s = ui.state, coop = s.mode === 'coop', io = s.mode === 'infection' ? infectionOutcome() : null;
     var res = $('ov-result'), rec = $('ov-record'), yo = $('ov-you');
-    var ro = relayOutcome();
+    var ro = relayOutcome(), bo = bossOutcome();
     res.hidden = !coop && !io && !ro;
     res.classList.toggle('inf-result', !!io);
     res.classList.toggle('relay-result', !!ro);
-    rec.hidden = !coop || !ui.record;
+    res.classList.toggle('boss-result', !!bo);
+    rec.hidden = !coop || !!bo || !ui.record;
     yo.hidden = !io;
     $('ov-text').hidden = !!io;
+    if (bo) {
+      // Polymerase: outcome title (round of the kill), the boss HP left on a defeat, rows by boss damage (no record)
+      var bh = bossHud(), bst = s.stats;
+      $('ov-title').textContent = t(bo.key, { n: bo.n });
+      $('ov-text').hidden = bo.won;
+      $('ov-text').textContent = bo.won ? '' : t('boss_res_hp', { hp: bh.hp, max: bh.maxHp });
+      clear(res);
+      s.players.map(function (p) { return { pid: p.id, dmg: (bst.bossDmg && bst.bossDmg[p.id]) || 0, kills: (bst.kills && bst.kills[p.id]) || 0 }; })
+        .sort(function (a, b) { return b.dmg - a.dmg || b.kills - a.kills || a.pid - b.pid; })
+        .forEach(function (r) {
+          var li = document.createElement('li');
+          li.innerHTML = '<span><span class="chip" style="background:' + figColor(r.pid) + '">' + (r.pid === ME ? t('you') : r.pid) + '</span>' +
+            (r.pid === ME ? '' : pname(r.pid)) + '</span><b>' + t('boss_res_row', { d: r.dmg, k: r.kills }) + '</b>';
+          res.appendChild(li);
+        });
+      return;
+    }
     if (ro) {
       // relay: winner / draw title, how it was won, one row per seat by deliveries
       $('ov-title').textContent = ro.winner === null ? t('relay_end_draw', { n: ro.n })
@@ -3875,7 +4176,10 @@ aside > .log-title, aside > .log { order: 3; }
   }
   function showOverlay() {
     var s = ui.state;
-    if (s.mode === 'coop') {
+    if (bossInfo()) {
+      var bo = bossOutcome();
+      pushEvent({ type: 'overBoss', key: bo.key, n: bo.n, cls: 'big' });
+    } else if (s.mode === 'coop') {
       if (!ui.record) ui.record = coopRecord();
       pushEvent({ type: 'zover', rounds: s.stats.roundsSurvived || 0, zombiesKilled: s.stats.zombiesKilled || 0, cls: 'big' });
     } else if (s.mode === 'infection') {
@@ -3894,9 +4198,10 @@ aside > .log-title, aside > .log { order: 3; }
   // ---------------------------------------------------------------- new game
   // mode: 'versus' (default), 'coop' (P0 human + 3 bot teammates against zombies), 'teams'
   // (P0 + bot teammate in seat 2 against bots 1 and 3) or 'infection' (P0 + 3 bots, the first infected
-  // drawn by newGame: random, possibly P0) or 'relay' (P0 + 3 bots, FFA primer relay); remembered for the next load
+  // drawn by newGame: random, possibly P0) or 'relay' (P0 + 3 bots, FFA primer relay) or 'boss' (Polymerase raid:
+  // P0 + 3 bot teammates, engine mode 'coop' plus state.boss); remembered for the next load
   function newGameUI(mode) {
-    mode = mode === 'coop' || mode === 'teams' || mode === 'infection' || mode === 'relay' ? mode : 'versus';
+    mode = mode === 'coop' || mode === 'teams' || mode === 'infection' || mode === 'relay' || mode === 'boss' ? mode : 'versus';
     try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
     ui.gen++;
     $('overlay').classList.remove('show');
@@ -3908,6 +4213,7 @@ aside > .log-title, aside > .log { order: 3; }
     ui.spawned = {};
     ui.zphase = false;
     ui.record = null;
+    $('boss-bar').classList.remove('flash');   // no stall flash carried over from the last game
     ui.logSeen = 0;
     ui.log = [];
     ui.busy = true;
@@ -4291,6 +4597,27 @@ aside > .log-title, aside > .log { order: 3; }
           tText(s, xs[2], y - 40, lbls[2], 'mid big hit');
           return s;
         }
+      },
+      {
+        title: t('tut_boss_title'),
+        text: t('tut_boss_body').split('|'),
+        pic: function () {
+          var lbls = t('tut_boss_lbl').split('|');
+          var s = tSvg(600, 150);
+          // Polymerase: the boss on its dashed route, a mine ahead that stops it, the 3' end ringed as the goal
+          var y = 70, xs = [70, 190, 310, 430, 540];
+          el('polyline', { points: xs.map(function (x) { return x + ',' + y; }).join(' '), 'class': 'boss-route' }, s);
+          el('polyline', { points: xs.slice(1).map(function (x) { return x + ',' + y; }).join(' '), 'class': 'boss-route ahead' }, s);
+          xs.forEach(function (x) { drawAtom(s, x, y, ''); });
+          el('circle', { cx: xs[4], cy: y, r: 30, 'class': 'boss-goal' }, s);
+          drawMine(s, xs[2], y, 0.9);
+          drawBossToken(el('g', { 'class': 'zombie boss', transform: 'translate(' + xs[1] + ' ' + y + ')' }, s));
+          tText(s, xs[1], y + 46, lbls[0], 'mid muted');
+          tText(s, (xs[2] + xs[3]) / 2, y - 30, lbls[1], 'mid muted');
+          tText(s, xs[4], y + 48, lbls[2], 'mid big hit');
+          tText(s, xs[2], y + 46, lbls[3], 'mid muted');
+          return s;
+        }
       }
     ];
   }
@@ -4402,6 +4729,8 @@ aside > .log-title, aside > .log { order: 3; }
     var ovi = $('ov-infection'); if (ovi) { ovi.textContent = t('btn_new_infection'); ovi.title = t('btn_new_infection_title'); }
     var btr = $('btn-relay'); if (btr) { btr.textContent = t('btn_new_relay_short'); btr.title = t('btn_new_relay_title'); }
     var ovr = $('ov-relay'); if (ovr) { ovr.textContent = t('btn_new_relay'); ovr.title = t('btn_new_relay_title'); }
+    var btb = $('btn-boss'); if (btb) { btb.textContent = t('btn_new_boss_short'); btb.title = t('btn_new_boss_title'); }
+    var ovb = $('ov-boss'); if (ovb) { ovb.textContent = t('btn_new_boss'); ovb.title = t('btn_new_boss_title'); }
     // theme switch group + buttons
     var tsw = $('theme-sw'); if (tsw) tsw.setAttribute('aria-label', t('theme_label'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-choice]'), function (b) {
@@ -4489,6 +4818,8 @@ aside > .log-title, aside > .log { order: 3; }
   $('ov-infection').addEventListener('click', function () { newGameUI('infection'); });
   $('btn-relay').addEventListener('click', function () { newGameUI('relay'); });
   $('ov-relay').addEventListener('click', function () { newGameUI('relay'); });
+  $('btn-boss').addEventListener('click', function () { newGameUI('boss'); });
+  $('ov-boss').addEventListener('click', function () { newGameUI('boss'); });
 
   var lastMode = 'versus';
   try { lastMode = localStorage.getItem(MODE_KEY) || 'versus'; } catch (e) {}

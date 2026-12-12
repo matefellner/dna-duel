@@ -1503,6 +1503,41 @@ test('single: relay texts and controls in index.html', () => {
   assert.ok(/'draw'/.test(src), 'relay draw handled');
 });
 
+test('single: Polymerase boss texts and controls in index.html', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const block = src.slice(src.indexOf('/*I18N-START*/') + '/*I18N-START*/'.length, src.indexOf('/*I18N-END*/')).trim();
+  const I18N = new Function(block + '\nreturn I18N;')();
+  const web = require('./web/src/i18n.json');
+  ['btn_new_boss', 'btn_new_boss_short', 'btn_new_boss_title'].forEach(k => {
+    assert.ok(I18N.hu[k] && I18N.en[k], 'index.html I18N has ' + k);
+  });
+  assert.equal(I18N.hu.btn_new_boss_short, 'Polimeráz');
+  assert.equal(I18N.en.btn_new_boss_short, 'Polymerase');
+  // both UIs say the same: these texts are mirrored verbatim from web/src/i18n.json
+  ['boss_name', 'boss_bar_aria', 'boss_enters', 'boss_enter_mark', 'boss_route', 'boss_goal', 'boss_stalled', 'boss_stalled_next',
+    'boss_round', 'boss_adds', 'boss_my_dmg', 'tip_boss_segs', 'tip_boss_moves', 'tip_boss_route', 'tip_boss_goal', 'tip_boss_entry',
+    'log_boss_enter', 'log_boss_shed', 'log_boss_move', 'log_boss_skip', 'log_boss_stall', 'log_boss_mine', 'log_boss_mine_you',
+    'log_boss_attack', 'log_boss_attack_you', 'log_boss_die', 'log_boss_die_you', 'log_boss_die_mine', 'log_boss_die_mine_you',
+    'boss_end_killed', 'boss_end_arrived', 'boss_end_wiped', 'boss_res_hp', 'boss_res_row', 'tut_boss_title', 'tut_boss_body',
+    'tut_boss_lbl', 'dead_spectating'].forEach(k => {
+    ['hu', 'en'].forEach(l => assert.equal(I18N[l][k], web[l][k], 'index.html ' + l + '.' + k + ' matches web/src/i18n.json'));
+  });
+  assert.ok(/id="btn-boss"/.test(src) && /id="ov-boss"/.test(src) && /id="boss-bar"/.test(src) && /id="layer-route"/.test(src),
+    'boss controls present');
+  assert.ok(/newGameUI\('boss'\)/.test(src), 'boss start wired');
+  // newGameUI keeps 'boss' (MODE_KEY restores it) and hands it to the engine, which gives a co-op state with state.boss
+  const m = /function newGameUI\(mode\) \{\n\s*mode = ([^;]+);/.exec(src);
+  assert.ok(m && /'boss'/.test(m[1]), 'newGameUI coerces boss through');
+  const coerce = new Function('mode', 'return ' + m[1] + ';');
+  assert.equal(coerce('boss'), 'boss');
+  assert.equal(coerce('nonsense'), 'versus');
+  const s = G.newGame('ACTG', G.makeRng(7), null, { mode: coerce('boss') });
+  assert.equal(s.mode, 'coop');
+  assert.ok(s.boss && Array.isArray(s.boss.route) && s.boss.route.length === 25, 'first state has state.boss');
+  assert.ok(/BOSS_SEG/.test(src) && /BOSS_ENTRY_ROUND/.test(src), 'boss numbers read from rules.js');
+});
+
 test('i18n keys match (web)', () => {
   const dict = require('./web/src/i18n.json');
   const { hu, en } = dict;
