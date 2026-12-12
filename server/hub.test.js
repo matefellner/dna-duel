@@ -2877,6 +2877,33 @@ test('boss: game starts with state.boss; snapshots carry boss.route, co-op mines
   g.hub.dispose();
 });
 
+test('boss: reconnect within grace gets snapshot with boss.route, co-op mines, no seeds/fx/landSeat', (t) => {
+  const g = bossRoom(t, 2);
+  g.hub.message(g.ps[0].cid, { t: 'start' });
+  const [alice] = g.ps;
+
+  // Alice disconnects and reconnects within grace
+  g.hub.close(alice.cid);
+  t.mock.timers.tick(GRACE_MS - 1);
+
+  const alice2 = mkSend();
+  const c2 = g.hub.open(alice2.fn);
+  g.hub.message(c2, { t: 'hello', token: 'tok0', name: 'Alice' });
+
+  const st = lastOf(alice2.msgs, 'state');
+  assert.ok(st, 'reconnected Alice gets a state');
+  const snap = st.state;
+  assert.ok(snap.boss, 'boss present in reconnect snapshot');
+  assert.ok(Array.isArray(snap.boss.route) && snap.boss.route.length > 0, 'boss.route non-empty');
+  for (const k of ['zombieSeed', 'itemSeed', 'epicSeed', 'fx']) {
+    assert.ok(!(k in snap), k + ' stripped from reconnect snapshot');
+  }
+  if (snap.epics) snap.epics.forEach(e => assert.ok(!('landSeat' in e), 'no landSeat on epic'));
+  assert.ok(snap.players.every(p => p.mines >= 1), 'starting mines present in reconnect snapshot');
+
+  g.hub.dispose();
+});
+
 test('boss: route is re-picked after zombieSeed redraw', (t) => {
   // We instrument bossPickRoute to verify it was called after the zombieSeed redraw.
   let pickCount = 0;
@@ -2968,7 +2995,10 @@ test('boss: leave before round 3 → wiped; result carries round + boss with hp 
   assert.equal(r.mode, 'coop', 'mode coop');
   assert.equal(r.boss.outcome, 'wiped', 'outcome wiped');
   assert.ok(typeof r.round === 'number', 'round is number');
-  assert.ok(r.boss.maxHp > 0, 'maxHp > 0 (9 × living)');
+  // before entry: maxHp = 9 × living; all 4 seats are alive (nothing hurts before round 3)
+  const finSt = statesOf(zed.msgs).find(m => m.events.some(e => e.type === 'over')).state;
+  const living = finSt.players.filter(p => p.alive).length;
+  assert.equal(r.boss.maxHp, 9 * living, 'maxHp = 9 × living');
   assert.equal(r.boss.hp, r.boss.maxHp, 'hp = maxHp before entry');
 
   g.hub.dispose();
