@@ -258,6 +258,8 @@ function shuffleArr(arr, rng) {
 // state has winTeam (null while running, the winning team at the end, see checkOver).
 // An infection state ('infection', see the infection section) has winTeam, infectSeed, bites, stats;
 // one seat (drawn from infectSeed) starts infected (team TEAM_I, INFECT_HP), the others are human (TEAM_H).
+// A relay state ('relay', see the relay section) starts on relayStarts (same shuffle) and has relay;
+// every player has home (its start node); the weapons go to the phosphates nobody starts on.
 // The mode never changes the rng draws, so a seed gives the same starts / items in every mode (teams
 // only reorders the shuffled starts, teamStarts).
 function newGame(seq, rng, seats, opts) {
@@ -265,8 +267,9 @@ function newGame(seq, rng, seats, opts) {
   var map = buildMap(seq);
   var multi = !!(seats && seats.length);
 
-  // Shuffle starts and assign to players
-  var startOrder = shuffleArr(map.starts.slice(), rng);
+  // Shuffle starts and assign to players (relay: its own 4 starts, the same 4-element shuffle → same rng draws)
+  var startList = mode === 'relay' ? relayStarts(map) : map.starts;
+  var startOrder = shuffleArr(startList.slice(), rng);
   if (mode === 'teams') startOrder = teamStarts(startOrder);   // reorder only: no rng draw
   var players = [];
   for (var i = 0; i < 4; i++) {
@@ -295,7 +298,7 @@ function newGame(seq, rng, seats, opts) {
   // the other 12 get 3 heal + 3 burst + 3 speed + 3 shield. Weapons never respawn.
   var items = {};
   var startSet = {};
-  for (var si = 0; si < map.starts.length; si++) startSet[map.starts[si]] = true;
+  for (var si = 0; si < startList.length; si++) startSet[startList[si]] = true;
   for (var wi = 0; wi < map.pIds.length; wi++) {
     var pid0 = map.pIds[wi];
     if (startSet[pid0]) continue;
@@ -342,6 +345,10 @@ function newGame(seq, rng, seats, opts) {
     fx: []
   };
   if (mode === 'teams') state.winTeam = null;
+  if (mode === 'relay') {
+    for (var hi = 0; hi < players.length; hi++) players[hi].home = players[hi].node;
+    state.relay = { spot: 0, live: true, carrier: null, at: null, held: 0, score: [0, 0, 0, 0] };
+  }
   if (mode === 'infection') {
     state.winTeam = null;
     // infection stream (first infected, respawn nodes), derived like zombieSeed: no extra rng draw
@@ -1028,14 +1035,15 @@ function movePath(state, pid, toId) {
 // walkedPath(state, pid, toId) -> [nodeId] | null — the nodes move() actually walks to toId: movePath cut at
 // the first node whose mine goes off for pid (mineTrap) and, for a strike move, at the first node on the way
 // with an epic lying there (taking it replaces the sword: no strike, the move ends on that node).
+// Relay: every return then goes through relayWalkCut (a winning delivery ends the move on the carrier's home).
 function walkedPath(state, pid, toId) {
   var path = movePath(state, pid, toId);
   if (!path) return path;
   var strike = strikeVictim(state, pid, toId) !== null;
   for (var t = 1; t < path.length; t++) {
-    if (mineTrap(state, pid, path[t]) || (strike && t < path.length - 1 && epicAt(state, path[t]))) return path.slice(0, t + 1);
+    if (mineTrap(state, pid, path[t]) || (strike && t < path.length - 1 && epicAt(state, path[t]))) return relayWalkCut(state, pid, path.slice(0, t + 1));
   }
-  return path;
+  return relayWalkCut(state, pid, path);
 }
 
 // strikeVictim(state, pid, toId) -> the target a move of pid ending on toId strikes, or null (no strike):
@@ -1176,6 +1184,7 @@ function endTurn(state, opts) {
   if (state.over !== null) return;
   var stepwise = !!(opts && opts.zombieSteps);
   if (state.zphase) return;   // I1: no-op while zombie phase is pending; caller drives with zombieStep()
+  if (state.mode === 'relay') relayHoldTick(state);
   if (state.mode === 'coop' && wrapsRound(state)) {
     startZombiePhase(state);
     if (!stepwise) zombiePhase(state);
@@ -1234,6 +1243,7 @@ function advanceTurn(state) {
         state.bites = 0;
         if (!state.players[next].alive) respawnInfected(state, next);
       }
+      if (state.mode === 'relay') state.relay.live = true;   // a spot set by a delivery goes live with the next turn
       landEpics(state);
       return;
     }
@@ -1269,6 +1279,7 @@ function pickupAt(state, pid, nodeId) {
     state.freeMoves = (state.freeMoves || 0) + epicBonus(ep, 'speed');
     pushFx(state, { type: 'epicPick', pid: pid, node: nodeId, cat: ep.cat, tier: ep.tier });
   }
+  if (state.mode === 'relay') relayVisit(state, pid, nodeId);
 }
 
 // applyItem(state, pid, type) — the effect of taking a normal item (slot or drop).
@@ -1381,7 +1392,7 @@ function move(state, pid, toId) {
 // MODES: the game modes newGame knows. Every player has a team (newGame): versus team = id (FFA),
 // co-op 0 (all one team), teams id % 2, infection TEAM_H / TEAM_I (changes on conversion). Friendly fire (shots, strikes, mines) and the bots' mine
 // knowledge go through sameTeam; zombies are on no team.
-var MODES = ['versus', 'coop', 'teams', 'infection'];
+var MODES = ['versus', 'coop', 'teams', 'infection', 'relay'];
 
 // teamOf(state, pid) -> number — players[pid].team; without the field (hand-built or pre-team saved
 // states) 0 in co-op and pid otherwise, so an old co-op state never turns allies hostile.
@@ -1417,6 +1428,126 @@ function aliveTeams(state) {
     if (out.indexOf(t) < 0) out.push(t);
   }
   return out.sort(function(x, y) { return x - y; });
+}
+
+// --- relay (Primer Relay, FFA: carry the primer token home) ---
+// state.mode 'relay': one primer token lies on one of the two middle bases (relaySpots); whoever visits it
+// (every node pickupAt visits) carries it, and visiting their own start phosphate (player.home, passing
+// through counts) delivers it: +1 score, the token appears on the other spot, live from the next turn on.
+// state.relay = { spot: 0|1 (index into relaySpots), live, carrier: null|pid, at: null|nodeId (dropped),
+// held: own turn ends of the carrier, score: [per seat] }. All relay data is public; no relay seed, no rng draw.
+var RELAY_WIN = 2;            // deliveries to win
+var RELAY_ROUNDS = 24;        // round cap
+var RELAY_HOLD = 5;           // a carrier ending this many own turns still holding loses the token (reset to its spot)
+var RELAY_CARRIER_SLOW = 0;   // carrier's step penalty (tuning lever)
+
+// relayK(map) -> k = floor((n-1)/2), n = nucleotides per strand.
+function relayK(map) {
+  return Math.floor((map.pIds.length / 2 - 1) / 2);
+}
+
+// relayStarts(map) -> [Lk.P, L(n-1).P, Rk.P, R(n-1).P] — the relay start phosphates (ACTG: L1.P, L3.P, R1.P, R3.P).
+function relayStarts(map) {
+  var k = relayK(map), last = map.pIds.length / 2 - 1;
+  return ['L' + k + '.P', 'L' + last + '.P', 'R' + k + '.P', 'R' + last + '.P'];
+}
+
+// relaySpots(map) -> [Lk.B, Rk.B] — the two middle bases the token alternates between (ACTG: L1.B, R1.B).
+function relaySpots(map) {
+  var k = relayK(map);
+  return ['L' + k + '.B', 'R' + k + '.B'];
+}
+
+// relayPickups(state) -> [nodeId] — where the token can be picked up now: [] unless relay, live and not
+// carried; [relay.at] when dropped; else [the current spot].
+function relayPickups(state) {
+  var r = state.relay;
+  if (state.mode !== 'relay' || !r || !r.live || r.carrier !== null) return [];
+  if (r.at !== null) return [r.at];
+  return [relaySpots(state.map)[r.spot]];
+}
+
+// relayTarget(state) -> nodeId | null — the carrier's home (where the token is delivered), null if not carried.
+function relayTarget(state) {
+  var r = state.relay;
+  if (state.mode !== 'relay' || !r || r.carrier === null) return null;
+  return state.players[r.carrier].home;
+}
+
+// relayWalkCut(state, pid, path) -> path — relay only (else path unchanged): with the carry simulated along
+// the path (pid carries already, or picks it up on a node of relayPickups), the path ends at pid's home
+// when the delivery there makes pid's score reach RELAY_WIN (nothing later on the path happens).
+function relayWalkCut(state, pid, path) {
+  var r = state.relay;
+  if (state.mode !== 'relay' || !r || !path || r.score[pid] + 1 < RELAY_WIN) return path;
+  var home = state.players[pid].home, carry = r.carrier === pid, picks = relayPickups(state);
+  for (var t = 1; t < path.length; t++) {
+    if (!carry && picks.indexOf(path[t]) >= 0) carry = true;
+    if (carry && path[t] === home) return path.slice(0, t + 1);
+  }
+  return path;
+}
+
+// relayVisit(state, pid, nodeId) — pid visits nodeId (from pickupAt): picks the token up if it lies there
+// (fx 'relayPick' { pid, node }), then delivers if pid carries it and nodeId is pid's home: score +1
+// (fx 'relayDeliver' { pid, node, score }), the token moves to the other spot, not live until the next
+// turn (fx 'relaySpot' { node, next }), then relayCheckWin.
+function relayVisit(state, pid, nodeId) {
+  var r = state.relay;
+  if (state.mode !== 'relay' || !r) return;
+  if (relayPickups(state).indexOf(nodeId) >= 0) {
+    r.carrier = pid;
+    r.at = null;
+    r.held = 0;
+    pushFx(state, { type: 'relayPick', pid: pid, node: nodeId });
+    state.log.push('P' + pid + ' picked up the primer at ' + nodeId);
+  }
+  if (r.carrier !== pid || nodeId !== state.players[pid].home) return;
+  r.score[pid]++;
+  pushFx(state, { type: 'relayDeliver', pid: pid, node: nodeId, score: r.score[pid] });
+  state.log.push('P' + pid + ' delivered the primer (' + r.score[pid] + ')');
+  r.spot = 1 - r.spot;
+  r.live = false;
+  r.carrier = null;
+  r.at = null;
+  r.held = 0;
+  var spots = relaySpots(state.map);
+  pushFx(state, { type: 'relaySpot', node: spots[r.spot], next: spots[1 - r.spot] });
+  relayCheckWin(state);
+}
+
+// relayReset(state) — the token goes back to its current spot (not carried, not dropped); fx 'relayReset' { node }.
+function relayReset(state) {
+  var r = state.relay;
+  r.carrier = null;
+  r.at = null;
+  r.held = 0;
+  var node = relaySpots(state.map)[r.spot];
+  pushFx(state, { type: 'relayReset', node: node });
+  state.log.push('primer reset to ' + node);
+}
+
+// relayHoldTick(state) — endTurn: the ending player carries the token → held++; at RELAY_HOLD it resets.
+function relayHoldTick(state) {
+  var r = state.relay;
+  if (!r || r.carrier === null || r.carrier !== state.turn) return;
+  if (++r.held >= RELAY_HOLD) relayReset(state);
+}
+
+// relayCheckWin(state) — a score of RELAY_WIN ends the game: multiplayer 'end' + winner; single-player
+// 'win' if P0 scored it, else 'lose'.
+function relayCheckWin(state) {
+  var sc = state.relay.score;
+  for (var i = 0; i < sc.length; i++) {
+    if (sc[i] < RELAY_WIN) continue;
+    if (state.multi) {
+      state.over = 'end';
+      state.winner = i;
+    } else {
+      state.over = i === 0 ? 'win' : 'lose';
+    }
+    return;
+  }
 }
 
 // --- infection (asymmetric 4-seat mode) ---

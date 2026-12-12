@@ -3425,7 +3425,7 @@ function pairState(G2, sNode, tNode, mNode) {   // P0 on sNode, teammate P2 on m
 
 test('teams: team field per mode, MODES exported', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
   const v = G2.newGame('ACTG', G2.makeRng(5));
   assert.deepStrictEqual(Array.from(v.players, p => p.team), [0, 1, 2, 3]);
   const c = G2.newGame('ACTG', G2.makeRng(5), null, { mode: 'coop' });
@@ -3965,7 +3965,7 @@ const fxTypes = s => plain(G.drainFx(s)).map(f => f.type);
 
 test('infection: constants and MODES', () => {
   const G2 = load();
-  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection']);
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
   assert.deepStrictEqual([G2.INFECT_ROUNDS, G2.INFECT_HP, G2.INFECT_BITE_CAP, G2.INFECT_LONE_DICE, G2.INFECT_PACK_DICE,
     G2.INFECT_PACK_PLUS, G2.INFECT_RESPAWN_D, G2.TEAM_H, G2.TEAM_I], [17, 4, 2, 2, 1, 1, 3, 0, 1]);
 });
@@ -4586,4 +4586,254 @@ test('infection: botZombieDmg(D, shc, dice, cap[, plus]): co-op (1, Infinity) eq
   assert.strictEqual(G2.botZombieDmg(7, 0, 2, 2), 1 / 16);
   // pack 1d4+1 = 2..5 from 3 away: 4 → 1, 5 → 2 → 3/4
   assert.strictEqual(G2.botZombieDmg(3, 0, 1, 2, 1), 0.75);
+});
+
+// --- relay (Primer Relay: carry the primer token home) ---
+// relayState: 4 human seats, relay, items/epics/mines cleared, P0 L1.P, P1 L3.P, P2 R1.P, P3 R3.P, token live on L1.B
+function relayState(G2) {
+  const s = G2.newGame('ACTG', G2.makeRng(1), [0, 1, 2, 3].map(i => ({ name: 'S' + i, human: true })), { mode: 'relay' });
+  s.items = {}; s.epics = []; s.mines = []; s.fx = [];
+  ['L1.P', 'L3.P', 'R1.P', 'R3.P'].forEach((n, i) => { s.players[i].node = n; s.players[i].home = n; });
+  s.players.forEach(p => { p.weapon = false; p.burst = 0; p.shield = false; p.speed = []; p.mines = 0; p.epic = null; p.alive = true; p.hp = G2.MAX_HP; });
+  s.relay = { spot: 0, live: true, carrier: null, at: null, held: 0, score: [0, 0, 0, 0] };
+  s.round = 3; s.turn = 0; s.actions = 6; s.freeMoves = 0; s.shots = 0;
+  return s;
+}
+// L1.B -> L1.P (P0's home) is 6 bonds: L1.B L1.C1 L1.O4 L1.C4 L1.C5 L1.O5 L1.P; L0.O3 lies one bond beyond L1.P
+const toHome = ['L1.B', 'L1.C1', 'L1.O4', 'L1.C4', 'L1.C5', 'L1.O5', 'L1.P'];
+
+test('relay: constants and MODES', () => {
+  const G2 = load();
+  assert.deepStrictEqual(Array.from(G2.MODES), ['versus', 'coop', 'teams', 'infection', 'relay']);
+  assert.deepStrictEqual([G2.RELAY_WIN, G2.RELAY_ROUNDS, G2.RELAY_HOLD, G2.RELAY_CARRIER_SLOW], [2, 24, 5, 0]);
+});
+
+test('relay: newGame fields', () => {
+  const G2 = load();
+  for (let seed = 1; seed <= 20; seed++) {
+    const r1 = G2.makeRng(seed), r2 = G2.makeRng(seed);
+    const v = G2.newGame('ACTG', r1), s = G2.newGame('ACTG', r2, null, { mode: 'relay' });
+    assert.strictEqual(s.mode, 'relay');
+    assert.deepStrictEqual(plain(s.players.map(p => p.node)).sort(), ['L1.P', 'L3.P', 'R1.P', 'R3.P']);
+    s.players.forEach(p => { assert.strictEqual(p.home, p.node); assert.strictEqual(p.team, p.id); });
+    // one weapon on an O of each phosphate nobody starts on (L0, L2, R0, R2)
+    const weapons = Object.keys(s.items).filter(k => s.items[k].type === 'weapon').map(k => k.split('.')[0]).sort();
+    assert.deepStrictEqual(weapons, ['L0', 'L2', 'R0', 'R2']);
+    assert.deepStrictEqual(plain(s.relay), { spot: 0, live: true, carrier: null, at: null, held: 0, score: [0, 0, 0, 0] });
+    // same draws as versus: profiles, item / epic streams and the rng left at the same point
+    assert.deepStrictEqual(plain(s.players.map(p => p.profile)), plain(v.players.map(p => p.profile)));
+    assert.deepStrictEqual([s.itemSeed, s.epicSeed], [v.itemSeed, v.epicSeed]);
+    assert.deepStrictEqual([r1(), r1()], [r2(), r2()]);
+    // the same seat permutation as versus (relayStarts[i] in place of map.starts[i])
+    const vs = Array.from(v.map.starts), rs = Array.from(G2.relayStarts(s.map));
+    assert.deepStrictEqual(plain(s.players.map(p => rs.indexOf(p.node))), plain(v.players.map(p => vs.indexOf(p.node))));
+  }
+  for (const mode of ['versus', 'coop', 'teams', 'infection']) {
+    const o = G2.newGame('ACTG', G2.makeRng(3), null, { mode });
+    assert.ok(!('relay' in o), mode + ' has no relay');
+    o.players.forEach(p => assert.ok(!('home' in p), mode + ' player has no home'));
+  }
+});
+
+test('relay: versus/coop/teams/infection starts, items, profiles and the next 20 dice identical to before relay', () => {
+  const G2 = load();
+  const crypto = require('crypto');
+  // digests taken at HEAD c7ded62 (before relay) with the same recipe
+  const want = { 'versus:1': 'e7358f3dd7176640', 'versus:7': 'e36938a8e57dc43f', 'versus:42': 'ec86f4b4fb560ddf',
+    'coop:1': '66f0bdb8f2d55479', 'coop:7': '013d04bf2e7513a5', 'coop:42': 'fbd9df190811de8b',
+    'teams:1': 'f726d9033d1338a8', 'teams:7': 'b0c1f7d7f94732df', 'teams:42': '6be400b9a3c5b0e8',
+    'infection:1': '3a62f41ea6407791', 'infection:7': 'a00e45f44a0debe8', 'infection:42': '4ceb168e49a4550d' };
+  for (const key in want) {
+    const [mode, seed] = key.split(':');
+    const rng = G2.makeRng(+seed);
+    const s = G2.newGame('ACTG', rng, null, { mode });
+    const dice = [];
+    for (let t = 0; t < 20; t++) { G2.rollActions(s, rng); dice.push(Array.from(s.lastDice)); G2.endTurn(s); }
+    const snap = JSON.stringify([s.players.map(p => [p.node, p.profile, p.team, p.hp]), s.items, s.itemSeed, s.epicSeed, dice, rng()]);
+    assert.strictEqual(crypto.createHash('sha256').update(snap).digest('hex').slice(0, 16), want[key], key);
+  }
+});
+
+test('relay: spots and distances', () => {
+  const G2 = load();
+  const map = G2.buildMap('ACTG');
+  assert.deepStrictEqual(Array.from(G2.relayStarts(map)), ['L1.P', 'L3.P', 'R1.P', 'R3.P']);
+  assert.deepStrictEqual(Array.from(G2.relaySpots(map)), ['L1.B', 'R1.B']);
+  const d = h => [G2.distances(map, h)['L1.B'], G2.distances(map, h)['R1.B']];
+  assert.deepStrictEqual([d('L1.P'), d('L3.P'), d('R1.P'), d('R3.P')], [[6, 13], [11, 6], [13, 6], [6, 11]]);
+  // general n: k = floor((n-1)/2)
+  const m6 = G2.buildMap('ACTGAC');
+  assert.deepStrictEqual(Array.from(G2.relayStarts(m6)), ['L2.P', 'L5.P', 'R2.P', 'R5.P']);
+  assert.deepStrictEqual(Array.from(G2.relaySpots(m6)), ['L2.B', 'R2.B']);
+});
+
+test('relay: pickup and pass-through home delivery', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), ['L1.B']);
+  assert.strictEqual(G2.relayTarget(s), null);
+  assert.ok(G2.move(s, 0, 'L1.B'));
+  assert.deepStrictEqual(plain(s.relay), { spot: 0, live: true, carrier: 0, at: null, held: 0, score: [0, 0, 0, 0] });
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), []);
+  assert.strictEqual(G2.relayTarget(s), 'L1.P');
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [{ type: 'relayPick', pid: 0, node: 'L1.B' }]);
+  // next own turn: carry it through home (L1.P) on to L0.O3: delivered on the way, the move goes on
+  s.turn = 0; s.actions = 7;
+  assert.ok(G2.move(s, 0, 'L0.O3'));
+  assert.strictEqual(s.players[0].node, 'L0.O3');
+  assert.strictEqual(s.actions, 0);
+  assert.deepStrictEqual(plain(s.relay), { spot: 1, live: false, carrier: null, at: null, held: 0, score: [1, 0, 0, 0] });
+  assert.deepStrictEqual(plain(G2.drainFx(s)), [
+    { type: 'relayDeliver', pid: 0, node: 'L1.P', score: 1 },
+    { type: 'relaySpot', node: 'R1.B', next: 'L1.B' }]);
+  assert.strictEqual(s.over, null);
+  // the new spot is not live until the next turn starts
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), []);
+  G2.endTurn(s);
+  assert.strictEqual(s.relay.live, true);
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), ['R1.B']);
+  // P2 collects on R1.B and ends on its home R1.P: spots alternate back to L1.B
+  s.turn = 2; s.actions = 6;
+  assert.ok(G2.move(s, 2, 'R1.B'));
+  assert.strictEqual(s.relay.carrier, 2);
+  s.actions = 6;
+  assert.ok(G2.move(s, 2, 'R1.P'));
+  assert.deepStrictEqual(plain(s.relay), { spot: 0, live: false, carrier: null, at: null, held: 0, score: [1, 0, 1, 0] });
+  G2.endTurn(s);
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), ['L1.B']);
+});
+
+test('relay: delivering elsewhere does nothing', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.turn = 1; s.players[1].node = 'L1.B'; s.relay.carrier = 1; s.actions = 7;
+  // P1 (home L3.P) carries it through P0's home L1.P (P0 standing there) to L0.O3
+  assert.ok(G2.move(s, 1, 'L0.O3'));
+  assert.deepStrictEqual(plain(s.relay), { spot: 0, live: true, carrier: 1, at: null, held: 0, score: [0, 0, 0, 0] });
+  assert.deepStrictEqual(fxTypes(s), []);
+  // a non-carrier visiting its own home is no delivery either
+  s.turn = 0; s.players[0].node = 'L0.O3'; s.players[1].node = 'L3.P'; s.actions = 1;
+  assert.ok(G2.move(s, 0, 'L1.P'));
+  assert.deepStrictEqual(plain(s.relay.score), [0, 0, 0, 0]);
+});
+
+test('relay: a dropped token (relay.at) is picked up by the next visitor, who carries it to their own home', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.relay.at = 'L1.C4';
+  assert.deepStrictEqual(plain(G2.relayPickups(s)), ['L1.C4']);
+  s.turn = 1; s.players[1].node = 'L1.C1'; s.actions = 2;
+  assert.ok(G2.move(s, 1, 'L1.C4'));
+  assert.deepStrictEqual([s.relay.carrier, s.relay.at], [1, null]);
+  assert.strictEqual(G2.relayTarget(s), 'L3.P');
+});
+
+test('relay: winning delivery ends the move', () => {
+  const G2 = load();
+  // lethal enemy mine and a heal beyond home: final node home, cost 6, no mine fx, no pickup, winner set
+  const s = relayState(G2);
+  s.players[0].node = 'L1.B'; s.relay.carrier = 0; s.relay.score = [1, 0, 0, 0];
+  s.players[0].hp = 1; s.actions = 8;
+  s.mines = [{ owner: 1, node: 'L0.O3', until: 99, hidden: false }];
+  s.items = { 'L0.O3': { type: 'heal', readyAt: 1 } };
+  assert.deepStrictEqual(plain(G2.walkedPath(s, 0, 'L0.O3')), toHome);
+  assert.deepStrictEqual(plain(G2.movePath(s, 0, 'L0.O3')), toHome.concat('L0.O3'));
+  assert.ok(G2.move(s, 0, 'L0.O3'));
+  assert.strictEqual(s.players[0].node, 'L1.P');
+  assert.strictEqual(s.actions, 2);
+  assert.strictEqual(s.players[0].hp, 1);
+  assert.strictEqual(s.mines.length, 1, 'the mine beyond stays');
+  assert.strictEqual(s.items['L0.O3'].readyAt, 1, 'the heal beyond stays');
+  assert.deepStrictEqual(plain(s.relay.score), [2, 0, 0, 0]);
+  assert.deepStrictEqual([s.over, s.winner], ['end', 0]);
+  assert.ok(!fxTypes(s).includes('mineHit'));
+  // single player: P0's win is 'win', a bot's is 'lose'
+  const w = relayState(G2); w.multi = false;
+  w.players[0].node = 'L1.B'; w.relay.carrier = 0; w.relay.score = [1, 0, 0, 0];
+  assert.ok(G2.move(w, 0, 'L1.P'));
+  assert.strictEqual(w.over, 'win');
+  const l = relayState(G2); l.multi = false;
+  l.turn = 2; l.players[2].node = 'R1.B'; l.relay.carrier = 2; l.relay.score = [0, 0, 1, 0];
+  assert.ok(G2.move(l, 2, 'R1.P'));
+  assert.strictEqual(l.over, 'lose');
+  // a pickup on the way counts: a carrier-to-be collecting L1.B then passing home with score 1 is cut at home
+  const p = relayState(G2);
+  p.relay.at = 'L1.C1'; p.players[0].node = 'L1.B'; p.relay.score = [1, 0, 0, 0]; p.actions = 8;
+  assert.deepStrictEqual(plain(G2.walkedPath(p, 0, 'L0.O3')), toHome);
+  // a non-carrier's path is never cut
+  const n = relayState(G2);
+  n.players[0].node = 'L1.B'; n.relay.live = false; n.relay.score = [1, 0, 0, 0]; n.actions = 8;
+  assert.deepStrictEqual(plain(G2.walkedPath(n, 0, 'L0.O3')), toHome.concat('L0.O3'));
+});
+
+test('relay: winning delivery ends a strike move at home (no strike)', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.players[0].node = 'L1.B'; s.relay.carrier = 0; s.relay.score = [1, 0, 0, 0]; s.actions = 8;
+  s.players[3].node = 'L0.O3';
+  G2.giveEpic(s, 0, { cat: 'sword', tier: 'gold' });
+  assert.ok(G2.strikeTargets(s, 0)['L0.O3'] !== undefined, 'L0.O3 is a strike target');
+  const path = plain(G2.walkedPath(s, 0, 'L0.O3'));
+  assert.strictEqual(path[path.length - 1], 'L1.P');
+  assert.ok(G2.move(s, 0, 'L0.O3'));
+  assert.strictEqual(s.players[0].node, 'L1.P');
+  assert.strictEqual(s.players[3].hp, G2.MAX_HP, 'no strike');
+  assert.strictEqual(s.actions, 8 - (path.length - 1));
+  assert.deepStrictEqual([s.over, s.winner], ['end', 0]);
+  assert.ok(!fxTypes(s).includes('swordHit'));
+});
+
+test('relay: occupied home', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.players[0].node = 'L1.B'; s.relay.carrier = 0; s.actions = 7;
+  s.players[3].node = 'L1.P';
+  assert.strictEqual(G2.reachable(s, 0)['L1.P'], undefined, 'occupied home is no move end');
+  assert.ok(G2.move(s, 0, 'L0.O3'));
+  assert.strictEqual(s.players[0].node, 'L0.O3');
+  assert.deepStrictEqual(plain(s.relay.score), [1, 0, 0, 0]);
+  assert.strictEqual(s.relay.carrier, null);
+});
+
+test('relay: mine on/after the winning home', () => {
+  const G2 = load();
+  // non-lethal enemy mine on home: the mine goes off first, the carrier survives and delivers (win)
+  const a = relayState(G2);
+  a.players[0].node = 'L1.B'; a.relay.carrier = 0; a.relay.score = [1, 0, 0, 0]; a.actions = 8;
+  a.mines = [{ owner: 1, node: 'L1.P', until: 99, hidden: false }];
+  assert.ok(G2.move(a, 0, 'L0.O3'));
+  assert.strictEqual(a.players[0].node, 'L1.P');
+  assert.strictEqual(a.players[0].hp, G2.MAX_HP - 1);
+  assert.deepStrictEqual(fxTypes(a), ['mineHit', 'relayDeliver', 'relaySpot']);
+  assert.deepStrictEqual([a.over, a.winner], ['end', 0]);
+  // lethal enemy mine on home: the carrier dies first, no delivery
+  const b = relayState(G2);
+  b.players[0].node = 'L1.B'; b.relay.carrier = 0; b.relay.score = [1, 0, 0, 0]; b.actions = 8; b.players[0].hp = 1;
+  b.mines = [{ owner: 1, node: 'L1.P', until: 99, hidden: false }];
+  assert.ok(G2.move(b, 0, 'L0.O3'));
+  assert.strictEqual(b.players[0].node, 'L1.P');
+  assert.strictEqual(b.players[0].alive, false);
+  assert.deepStrictEqual(plain(b.relay.score), [1, 0, 0, 0]);
+  assert.strictEqual(b.winner, undefined);
+  assert.ok(!fxTypes(b).includes('relayDeliver'));
+});
+
+test('relay: hold limit counts the carrier\'s own turn ends', () => {
+  const G2 = load();
+  const s = relayState(G2);
+  s.relay.carrier = 0; s.players[0].node = 'L1.C1';
+  for (let k = 1; k < G2.RELAY_HOLD; k++) {
+    s.turn = 0; G2.endTurn(s);
+    assert.strictEqual(s.relay.held, k);
+    G2.endTurn(s);   // other seats' turn ends do not count
+    assert.strictEqual(s.relay.held, k);
+  }
+  s.turn = 0; G2.drainFx(s); G2.endTurn(s);
+  assert.deepStrictEqual(plain(s.relay), { spot: 0, live: true, carrier: null, at: null, held: 0, score: [0, 0, 0, 0] });
+  assert.deepStrictEqual(plain(G2.drainFx(s)).filter(f => f.type === 'relayReset'), [{ type: 'relayReset', node: 'L1.B' }]);
+  // a pickup resets the counter
+  const p = relayState(G2);
+  p.relay.at = 'L1.C1'; p.relay.held = 3; p.players[0].node = 'L1.B'; p.actions = 1;
+  assert.ok(G2.move(p, 0, 'L1.C1'));
+  assert.deepStrictEqual([p.relay.carrier, p.relay.held], [0, 0]);
 });
