@@ -616,6 +616,7 @@ function rollActions(state, rng) {
   state.lastRoll = roll;
   state.lastDice = [d1, d2];
   state.actions = p.shield ? Math.max(1, roll - 1) : roll;
+  if (state.mode === 'relay' && state.relay.carrier === state.turn) state.actions = Math.max(1, state.actions - RELAY_CARRIER_SLOW);
   return state.actions;
 }
 
@@ -736,7 +737,8 @@ function canShoot(state, sid, tid) {
 
 // hitPlayer(state, tid, dmg) -> { damage, shielded, epicShield } — a hit (shot or mine) on tid:
 // a shield epic absorbs first (silver: EPIC_SHIELD_HITS times, fx 'epicAbsorb'), then the normal
-// shield (consumed); otherwise tid loses dmg HP and may die (a dead holder's epic: fx 'epicExpire' died).
+// shield (consumed); otherwise tid loses dmg HP and may die (a dead holder's epic: fx 'epicExpire' died;
+// relay: a dead carrier drops the token, relayDrop 'ko').
 function hitPlayer(state, tid, dmg) {
   var target = state.players[tid];
   var te = epicOf(state, tid);
@@ -759,6 +761,7 @@ function hitPlayer(state, tid, dmg) {
       pushFx(state, { type: 'epicExpire', pid: tid, cat: target.epic.cat, tier: target.epic.tier, died: true });
       target.epic = null;
     }
+    if (state.mode === 'relay' && state.relay.carrier === tid) relayDrop(state, tid, 'ko');
   }
   return { damage: dmg, shielded: false, epicShield: false };
 }
@@ -770,7 +773,9 @@ function hitPlayer(state, tid, dmg) {
 // by P0's team (P0 dead with its teammate alive plays on).
 // Infection: over ('end', winner null) once no TEAM_H player is left: winTeam TEAM_I, stats.roundsSurvived
 // = the rounds fully played; the humans' survival win is set in advanceTurn. No real-human rule.
+// Relay: never over by deaths (knocked-out players respawn).
 function checkOver(state) {
+  if (state.mode === 'relay') return;   // relay never ends by deaths (respawn): relayCheckWin / relayFinish
   if (state.mode === 'infection') {
     for (var hi0 = 0; hi0 < state.players.length; hi0++) if (teamOf(state, hi0) === TEAM_H) return;
     state.over = 'end';
@@ -1093,10 +1098,15 @@ function canSwordStrike(state, pid, tid) {
 
 // swordStrike(state, pid, tid) -> null | { damage, shielded, epicShield } — strike the figure sharing
 // pid's node for 1 action (null, no change, unless canSwordStrike).
+// Relay: a strike knocking out the carrier drops the token on this node and the striker collects it.
 function swordStrike(state, pid, tid) {
   if (!canSwordStrike(state, pid, tid)) return null;
   state.actions -= 1;
-  return strikeHit(state, pid, tid);
+  var wasCarrier = state.mode === 'relay' && state.relay.carrier === tid;
+  var hr = strikeHit(state, pid, tid);
+  var node = state.players[pid].node;
+  if (wasCarrier && state.relay.at === node) relayVisit(state, pid, node);
+  return hr;
 }
 
 // swordCheck(state, pid) — a live pid sharing a node while no one there holds a sword (its sword ended:
@@ -1208,6 +1218,7 @@ function wrapsRound(state) {
 // Infection: a down infected seat also gets its turn (seatActs) and respawns at its start (respawnInfected,
 // before the epics land); the wrap into round INFECT_ROUNDS + 1 ends the game first (humans win).
 function advanceTurn(state) {
+  if (state.mode === 'relay') { relayAdvance(state); return; }
   var n = state.players.length;
   for (var i = 1; i <= n; i++) {
     var next = (state.turn + i) % n;
@@ -1243,7 +1254,6 @@ function advanceTurn(state) {
         state.bites = 0;
         if (!state.players[next].alive) respawnInfected(state, next);
       }
-      if (state.mode === 'relay') state.relay.live = true;   // a spot set by a delivery goes live with the next turn
       landEpics(state);
       return;
     }
@@ -1325,6 +1335,7 @@ function jump(state, pid, toId) {
   var from = player.node;
   state.actions -= 1;
   state.jumped = true;
+  if (state.mode === 'relay' && state.relay.carrier === pid) relayDrop(state, pid, 'jump');   // dropped at takeoff
   player.node = toId;
   state.log.push('P' + pid + ' jumped ' + from + ' -> ' + toId);
   triggerMine(state, pid, toId);
@@ -1546,6 +1557,92 @@ function relayCheckWin(state) {
     } else {
       state.over = i === 0 ? 'win' : 'lose';
     }
+    return;
+  }
+}
+
+// relayDrop(state, pid, cause) — the carrier pid loses the token on its node (cause 'ko' | 'jump', before the
+// jump's move): it lies there (relay.at; fx 'relayDrop' { pid, node, cause }), or, on any start phosphate,
+// resets to its spot (relayReset).
+function relayDrop(state, pid, cause) {
+  var r = state.relay, node = state.players[pid].node;
+  if (relayStarts(state.map).indexOf(node) >= 0) { relayReset(state); return; }
+  r.carrier = null;
+  r.at = node;
+  r.held = 0;
+  pushFx(state, { type: 'relayDrop', pid: pid, node: node, cause: cause });
+  state.log.push('P' + pid + ' dropped the primer at ' + node + ' (' + cause + ')');
+}
+
+// relayRespawn(state, pid) — the knocked-out pid's turn is spent respawning: alive, MAX_HP, items kept, on its
+// home or (occupied) the nearest free node (BFS distance, ties by map node order). No move: no pickup, no
+// delivery; an enemy mine there goes off (triggerMine). fx 'relayRespawn' { pid, node }.
+function relayRespawn(state, pid) {
+  var p = state.players[pid], node = p.home;
+  if (occupied(state, node)) {
+    var dist = distances(state.map, p.home), bestD = Infinity;
+    for (var id in state.map.nodes) {
+      var d = dist[id];
+      if (d !== undefined && d > 0 && d < bestD && !occupied(state, id)) { node = id; bestD = d; }
+    }
+  }
+  p.node = node;
+  p.alive = true;
+  p.hp = MAX_HP;
+  pushFx(state, { type: 'relayRespawn', pid: pid, node: node });
+  state.log.push('P' + pid + ' respawned at ' + node);
+  triggerMine(state, pid, node);
+}
+
+// relayFinish(state) — the round cap: a unique top score wins, an equal top score is a draw (winner null);
+// multiplayer 'end' + winner; single-player 'win' / 'lose' / 'draw'.
+function relayFinish(state) {
+  var sc = state.relay.score, top = -1, winner = null;
+  for (var i = 0; i < sc.length; i++) {
+    if (sc[i] > top) { top = sc[i]; winner = i; }
+    else if (sc[i] === top) winner = null;
+  }
+  state.actions = 0;
+  state.freeMoves = 0;
+  if (state.multi) {
+    state.over = 'end';
+    state.winner = winner;
+  } else {
+    state.over = winner === null ? 'draw' : winner === 0 ? 'win' : 'lose';
+  }
+  state.log.push('round cap: ' + (winner === null ? 'draw' : 'P' + winner + ' wins'));
+}
+
+// relayAdvance(state) — advanceTurn in relay: a cursor steps one seat at a time from state.turn. Stepping onto
+// seat 0 is a wrap: at round RELAY_ROUNDS the game ends (relayFinish, round unchanged), else round++ and the
+// round's effects (expiry, vanish, epic schedule) before any respawn of that round. A knocked-out seat
+// respawns (relayRespawn) and the cursor moves on; the first alive seat gets the turn (per-turn resets and effects as in advanceTurn; the token goes live). Respawned seats
+// are alive, so it ends within 2·n steps even with every player down.
+function relayAdvance(state) {
+  var n = state.players.length, seat = state.turn;
+  for (var step = 0; step <= 2 * n; step++) {
+    seat = (seat + 1) % n;
+    if (seat === 0) {
+      if (state.round >= RELAY_ROUNDS) { relayFinish(state); return; }
+      state.round++;
+      // the round's effects in advanceTurn's order (scheduleEpic reads state.epics); rerun at the turn: no-ops
+      expireEpics(state);
+      vanishEpics(state);
+      expireMines(state);
+      if ((state.round + EPIC_WARN) % EPIC_EVERY === 0) scheduleEpic(state);
+    }
+    if (!state.players[seat].alive) { relayRespawn(state, seat); continue; }
+    state.turn = seat;
+    state.actions = 0;
+    state.freeMoves = 0;
+    state.shots = 0;
+    state.jumped = false;
+    state.struck = false;
+    expireEpics(state);
+    vanishEpics(state);
+    expireMines(state);
+    state.relay.live = true;   // a spot set by a delivery goes live with the next turn
+    landEpics(state);
     return;
   }
 }
